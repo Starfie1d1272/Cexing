@@ -14,7 +14,9 @@ PIN = ROOT / "scripts/ci/toolchain.json"
 
 def get(url):
     request = urllib.request.Request(url)
-    if url.startswith("https://api.github.com/") and (token := os.environ.get("GH_TOKEN")):
+    if url.startswith("https://api.github.com/") and (
+        token := os.environ.get("GH_TOKEN")
+    ):
         request.add_unredirected_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
