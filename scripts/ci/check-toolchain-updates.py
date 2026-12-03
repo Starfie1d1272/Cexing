@@ -13,7 +13,12 @@ PIN = ROOT / "scripts/ci/toolchain.json"
 
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=60) as response:
+    request = urllib.request.Request(url)
+    if url.startswith("https://api.github.com/") and (
+        token := os.environ.get("GH_TOKEN")
+    ):
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
 
 
@@ -31,7 +36,7 @@ go = [
 node = [
     r["version"].removeprefix("v")
     for r in get("https://nodejs.org/dist/index.json")
-    if re.fullmatch(r"v\d+\.\d+\.\d+", r["version"])
+    if r["lts"] and re.fullmatch(r"v26\.\d+\.\d+", r["version"])
 ]
 java = pin["javaMajor"]
 # Adoptium publishes stable releases in the official Temurin GitHub repositories.

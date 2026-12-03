@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/zashboard-portability.yml'
       - 'scripts/ci/toolchain.json'
+      - 'scripts/ci/package*.json'
+      - 'scripts/build-zashboard.sh'
       - 'scripts/zashboard-assets.py'
       - 'scripts/zashboard_notices.py'
       - 'third_party/zashboard/**'
@@ -31,7 +33,7 @@ jobs:
           pin = json.load(open('scripts/ci/toolchain.json'))
           print(f"node={pin['node']}")
           PYCODE
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
       - run: npm ci --prefix scripts/ci --ignore-scripts --no-audit --no-fund
