@@ -2,6 +2,9 @@
   "name": "cexing-ci",
   "private": true,
   "version": "1.0.0",
+  "engines": {
+    "node": "26.x"
+  },
   "description": "Host mock transpilation and source validation only; not an ArkTS SDK",
   "dependencies": {
     "json5": "2.2.3",

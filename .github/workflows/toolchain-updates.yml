@@ -22,6 +22,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - env:
+          GH_TOKEN: ${{ github.token }}
           CI_TOOLCHAIN_CANDIDATES_SUMMARY: ${{ runner.temp }}/toolchain-candidates.md
         run: python3 scripts/ci/check-toolchain-updates.py
       - name: Open upgrade PR when toolchain.json changes
