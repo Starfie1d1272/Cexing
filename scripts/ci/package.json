@@ -8,7 +8,7 @@
   "description": "Host mock transpilation and source validation only; not an ArkTS SDK",
   "dependencies": {
     "json5": "2.2.3",
-    "pnpm": "11.20.0",
+    "pnpm": "11.29.0",
     "typescript": "7.0.2",
     "yaml": "2.9.1"
   }
