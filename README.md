@@ -13,8 +13,8 @@
   </p>
 
   <p>
+    <a href="#简介">简介</a> ·
     <a href="#三步上手">快速上手</a> ·
-    <a href="#核心特性">核心特性</a> ·
     <a href="docs/how-to/device.md">签名与安装</a> ·
     <a href="docs/architecture.md">架构说明</a> ·
     <a href="docs/privacy.md">隐私声明</a> ·
@@ -24,17 +24,13 @@
 
 ## 简介
 
-策星是一款面向 HarmonyOS 6（API 22+）的开源代理客户端。导入自己的 Clash / Mihomo 订阅后，日常代理与分流由内置的 Mihomo Smart 统计策略自动接管；ChatGPT、Claude、Gemini、Copilot 等 AI 服务独立分组，可在首页按需固定节点。
+策星是一款面向 HarmonyOS 6（API 22+）的原生代理客户端，围绕全天后台常驻、准确分流与原生体验设计。导入自己的 Clash / Mihomo 订阅即可启用：
 
-原生界面保留连接、订阅、设置三个入口，覆盖日常开关、订阅管理、AI 出口选择和基础网络设置。需要查看实时连接、节点延迟、规则命中或日志时，可以直接打开随包内置的离线 Zashboard 面板。
-
-## 核心特性
-
-- **Smart 托管分流**：支持 URL、本地文件和剪贴板导入 Clash / Mihomo 订阅。导入时只提取可用节点，由内核统一生成 Mihomo Smart 统计选线策略，搭配编译内置的离线 `.mrs` 规则和 `geoip.metadb`，运行时不额外下载规则或模型。
-- **独立 AI 出口**：为 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务单独分组，默认跟随 Smart 自动选线，也支持在首页单独固定节点。订阅更新后若固定节点消失，对应 AI 组会降级为 `REJECT` 并提示重选，避免静默回落直连。
-- **HarmonyOS 原生架构**：独立 `CexingVpnAbility` 持有系统 TUN（系统与 Go 侧统一 MTU 1400、`OH_NetConn_BindSocket` 物理网口防环路、可选双栈 IPv6），经 C++ 单线程 NAPI worker 隔离 Go runtime（4 个 C ABI），配合实况窗、长时任务与最近有效配置（LKG）回滚。
-- **内置离线 Zashboard**：基于自维护 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard)（`cexing-host` 分支，同步上游 v3.31.0）构建并随 HAP 离线打包，通过回环地址与随机 32 字节 Bearer Secret 鉴权。
-- **本地存储与脱敏诊断**：订阅、节点与偏好均保存在应用私有沙箱，无遥测上报；「设置 → 诊断」可按需导出结构化支持包，自动脱敏订阅 URL、节点凭据、认证头与控制面令牌，详见 [隐私声明](docs/privacy.md)。
+- **适合全天常驻**：针对 Wi-Fi 与蜂窝切换、长时间息屏与订阅更新等日常场景优化，减少切网后手动重连或假在线的困扰；异常中断时按策略恢复，用户主动断开则保持断开。
+- **Smart 自动分流，避免流量误走直连**：支持 URL、本地文件与剪贴板导入订阅，导入时仅提取可用节点，由内置 Mihomo Smart 统计策略搭配离线 `.mrs` 规则与 `geoip.metadb` 统一接管国内外分流，无需维护复杂 YAML 或联网拉取规则；代理规则兜底拦截，防止异常时静默回落直连。
+- **AI 服务独立出口**：为 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务单独分组，默认自动选线，也支持在首页单独固定节点。订阅更新后若固定节点失效，对应 AI 组会降级为 `REJECT` 并提示重新选择，避免静默切换地区或回落直连。
+- **原生鸿蒙体验与离线面板**：纯 ArkUI 实现，保留连接、订阅、设置三个核心入口，支持实况窗与桌面卡片；需要查看实时连接、节点延迟、规则命中或日志时，可直接打开随包内置的离线 Zashboard 面板（基于 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard) `cexing-host` 分支，同步上游 v3.31.0）。
+- **本地存储与脱敏诊断**：订阅、节点与偏好均保存在本机私有沙箱，无遥测上报；「设置 → 诊断」可按需导出结构化支持包，自动脱敏订阅 URL、节点凭据、认证头与控制面令牌，详见 [隐私声明](docs/privacy.md)。
 
 ## 三步上手
 
