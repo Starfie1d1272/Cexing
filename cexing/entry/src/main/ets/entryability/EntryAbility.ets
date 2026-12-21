@@ -21,8 +21,13 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    AppStorage.setOrCreate('appForeground', true);
     AppStorage.setOrCreate('subscriptionStatusEpoch', Date.now());
     AppRuntime.foreground();
+  }
+
+  onBackground(): void {
+    AppStorage.setOrCreate('appForeground', false);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

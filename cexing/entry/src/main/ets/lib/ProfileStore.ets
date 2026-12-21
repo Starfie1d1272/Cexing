@@ -20,6 +20,28 @@ const STORE_DIR = 'profiles-v2';
 const ITEMS_DIR = 'items';
 const INDEX_FILE = 'index.json';
 
+export type ProfileStrategy = 'auto' | 'smart' | 'original';
+export type ResolvedStrategy = 'smart' | 'original';
+export type AiPolicyMode = 'auto' | 'fixed' | 'paused';
+
+export interface AiServiceOverrides {
+  openai?: string;
+  claude?: string;
+  gemini?: string;
+}
+
+export interface AiPolicy {
+  mode: AiPolicyMode;
+  fixedProxy?: string;
+  serviceOverrides?: AiServiceOverrides;
+}
+
+export interface ProfileRoutingConfig {
+  strategy: ProfileStrategy;
+  aiPolicy: AiPolicy;
+  manualOnlyProxies: string[];
+}
+
 export interface ProfileMeta {
   file: string;
   name: string;
@@ -27,6 +49,7 @@ export interface ProfileMeta {
   mtime: number;
   active: boolean;
   verified?: boolean;
+  strategy?: ProfileStrategy;
 }
 
 /** 订阅流量信息（来自 HTTP 响应头 subscription-userinfo） */
@@ -74,6 +97,9 @@ interface StoredProfileRecord {
   size: number;
   mtime: number;
   updateState: ProfileUpdateState;
+  strategy?: ProfileStrategy;
+  aiPolicy?: AiPolicy;
+  manualOnlyProxies?: string[];
 }
 
 interface StoreIndex {
@@ -187,6 +213,58 @@ export namespace ProfileStore {
     }
   }
 
+  function normalizeStrategy(value: string | undefined): ProfileStrategy {
+    if (value === 'auto' || value === 'smart' || value === 'original') {
+      return value;
+    }
+    return 'original';
+  }
+
+  function cloneAiPolicy(policy: AiPolicy | undefined): AiPolicy {
+    if (policy === undefined || policy === null) {
+      return { mode: 'auto' };
+    }
+    const mode: AiPolicyMode = (policy.mode === 'fixed' || policy.mode === 'paused') ? policy.mode : 'auto';
+    const out: AiPolicy = { mode: mode };
+    if (typeof policy.fixedProxy === 'string' && policy.fixedProxy.trim().length > 0) {
+      out.fixedProxy = policy.fixedProxy.trim();
+    }
+    if (policy.serviceOverrides !== undefined && policy.serviceOverrides !== null) {
+      const overrides: AiServiceOverrides = {};
+      let hasAny = false;
+      if (typeof policy.serviceOverrides.openai === 'string' && policy.serviceOverrides.openai.trim().length > 0) {
+        overrides.openai = policy.serviceOverrides.openai.trim();
+        hasAny = true;
+      }
+      if (typeof policy.serviceOverrides.claude === 'string' && policy.serviceOverrides.claude.trim().length > 0) {
+        overrides.claude = policy.serviceOverrides.claude.trim();
+        hasAny = true;
+      }
+      if (typeof policy.serviceOverrides.gemini === 'string' && policy.serviceOverrides.gemini.trim().length > 0) {
+        overrides.gemini = policy.serviceOverrides.gemini.trim();
+        hasAny = true;
+      }
+      if (hasAny) {
+        out.serviceOverrides = overrides;
+      }
+    }
+    return out;
+  }
+
+  function sanitizeManualOnlyList(list: string[] | undefined): string[] {
+    if (!Array.isArray(list)) { return []; }
+    const out: string[] = [];
+    for (const item of list) {
+      if (typeof item === 'string') {
+        const trimmed = item.trim();
+        if (trimmed.length > 0 && out.indexOf(trimmed) < 0) {
+          out.push(trimmed);
+        }
+      }
+    }
+    return out;
+  }
+
   export function list(context: common.Context): ProfileMeta[] {
     const idx = readIndex(context);
     const out: ProfileMeta[] = [];
@@ -198,11 +276,70 @@ export namespace ProfileStore {
         size: rec.size,
         mtime: rec.mtime,
         active: file === idx.active,
-        verified: rec.verified
+        verified: rec.verified,
+        strategy: normalizeStrategy(rec.strategy)
       });
     }
     out.sort((a, b) => b.mtime - a.mtime);
     return out;
+  }
+
+  /** Read per-profile Smart/AI routing config. Legacy records without strategy default to 'original'. */
+  export function getProfileRouting(context: common.Context, file: string): ProfileRoutingConfig {
+    assertValidFile(file);
+    const idx = readIndex(context);
+    const rec = idx.profiles[file];
+    if (rec === undefined) {
+      return { strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] };
+    }
+    return {
+      strategy: normalizeStrategy(rec.strategy),
+      aiPolicy: cloneAiPolicy(rec.aiPolicy),
+      manualOnlyProxies: sanitizeManualOnlyList(rec.manualOnlyProxies)
+    };
+  }
+
+  /** Atomically persist per-profile routing config without affecting any other profile. */
+  export function updateProfileRouting(context: common.Context, file: string,
+    patch: Partial<ProfileRoutingConfig>): ProfileRoutingConfig {
+    assertValidFile(file);
+    const idx = readIndex(context);
+    const rec = idx.profiles[file];
+    if (rec === undefined) {
+      throw new Error('配置文件不存在');
+    }
+    if (patch.strategy !== undefined) {
+      if (patch.strategy !== 'auto' && patch.strategy !== 'smart' && patch.strategy !== 'original') {
+        throw new Error('无效的分流策略');
+      }
+      rec.strategy = patch.strategy;
+    }
+    if (patch.aiPolicy !== undefined) {
+      rec.aiPolicy = cloneAiPolicy(patch.aiPolicy);
+    }
+    if (patch.manualOnlyProxies !== undefined) {
+      rec.manualOnlyProxies = sanitizeManualOnlyList(patch.manualOnlyProxies);
+    }
+    writeIndex(context, idx);
+    return {
+      strategy: normalizeStrategy(rec.strategy),
+      aiPolicy: cloneAiPolicy(rec.aiPolicy),
+      manualOnlyProxies: sanitizeManualOnlyList(rec.manualOnlyProxies)
+    };
+  }
+
+  /** Lock an 'auto' profile strategy to Go's first resolved outcome; never overwrites an explicit choice. */
+  export function lockResolvedStrategy(context: common.Context, file: string,
+    resolved: ResolvedStrategy): boolean {
+    assertValidFile(file);
+    const idx = readIndex(context);
+    const rec = idx.profiles[file];
+    if (rec === undefined) { return false; }
+    if (rec.strategy !== 'auto') { return false; }
+    rec.strategy = resolved;
+    writeIndex(context, idx);
+    Logger.info(TAG, `strategy locked ${file} -> ${resolved}`);
+    return true;
   }
 
   export function getMeta(context: common.Context): Record<string, ProfileMetaExt> {
@@ -491,7 +628,8 @@ export namespace ProfileStore {
     return file;
   }
 
-  function save(context: common.Context, name: string, content: string, meta: ProfileMetaExt): string {
+  function save(context: common.Context, name: string, content: string, meta: ProfileMetaExt,
+    initialStrategy: ProfileStrategy = 'auto'): string {
     const file = allocateFileName(context, name);
     pendingImports.push(file);
     try {
@@ -507,7 +645,10 @@ export namespace ProfileStore {
         hasLkg: false,
         size: size,
         mtime: Math.floor(Date.now() / 1000),
-        updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 }
+        updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 },
+        strategy: initialStrategy,
+        aiPolicy: { mode: 'auto' },
+        manualOnlyProxies: []
       };
       if (idx.active.length === 0) { idx.active = file; }
       writeIndex(context, idx);
@@ -518,7 +659,7 @@ export namespace ProfileStore {
   }
 
   async function saveAsync(context: common.Context, name: string, content: string, meta: ProfileMetaExt,
-    current?: () => boolean): Promise<string> {
+    current?: () => boolean, initialStrategy: ProfileStrategy = 'auto'): Promise<string> {
     checkImport(current);
     const file = allocateFileName(context, name);
     pendingImports.push(file);
@@ -561,7 +702,10 @@ export namespace ProfileStore {
         hasLkg: false,
         size: written,
         mtime: Math.floor(Date.now() / 1000),
-        updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 }
+        updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 },
+        strategy: initialStrategy,
+        aiPolicy: { mode: 'auto' },
+        manualOnlyProxies: []
       };
       if (idx.active.length === 0) { idx.active = file; }
       writeIndex(context, idx);
@@ -577,7 +721,8 @@ export namespace ProfileStore {
     }
   }
 
-  export async function importFromUrl(context: common.Context, url: string, current?: () => boolean): Promise<string> {
+  export async function importFromUrl(context: common.Context, url: string, current?: () => boolean,
+    initialStrategy: ProfileStrategy = 'auto'): Promise<string> {
     let req: http.HttpRequest | null = null;
     let stage = 'request';
     try {
@@ -600,32 +745,33 @@ export namespace ProfileStore {
       stage = 'prepare';
       const name = suggestProfileName(resp.header as Record<string, Object>,
         profileNameFromUrl(url, '新订阅'));
-      return await saveAsync(context, name, content, metaEntryFromResp(resp, url), current);
+      return await saveAsync(context, name, content, metaEntryFromResp(resp, url), current, initialStrategy);
     } catch (error) { throw ImportFailures.from(error as Error, stage); }
     finally {
       try { req?.destroy(); } catch (_) { Logger.warn(TAG, 'stage=request kind=network status=0'); }
     }
   }
 
-  export function importContent(context: common.Context, name: string, content: string): string {
+  export function importContent(context: common.Context, name: string, content: string,
+    initialStrategy: ProfileStrategy = 'auto'): string {
     let stage = 'validate';
     try {
       const clean = sanitizeConfigContent(content);
       validateConfigLight(clean);
       stage = 'prepare';
-      return save(context, name, clean, localImportMeta());
+      return save(context, name, clean, localImportMeta(), initialStrategy);
     } catch (error) { throw ImportFailures.from(error as Error, stage); }
   }
 
   export async function importContentAsync(context: common.Context, name: string, content: string,
-    current?: () => boolean): Promise<string> {
+    current?: () => boolean, initialStrategy: ProfileStrategy = 'auto'): Promise<string> {
     let stage = 'validate';
     try {
       checkImport(current);
       const clean = sanitizeConfigContent(content);
       validateConfigLight(clean);
       stage = 'prepare';
-      return await saveAsync(context, name, clean, localImportMeta(), current);
+      return await saveAsync(context, name, clean, localImportMeta(), current, initialStrategy);
     } catch (error) { throw ImportFailures.from(error as Error, stage); }
   }
 

@@ -20,7 +20,7 @@ import { process, util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import core from 'libentry.so';
 import { Logger } from '../lib/Logger';
-import { ProfileStore } from '../lib/ProfileStore';
+import { ProfileStore, ProfileStrategy, AiPolicy } from '../lib/ProfileStore';
 import { CoreApi } from '../lib/CoreApi';
 import { ConnectionFailures } from '../lib/ConnectionFailure';
 
@@ -76,6 +76,10 @@ interface UserOverrides {
   mode: string;
   /** 内核日志是否落盘 mihomo.log（false=仅系统 hilog；wrapper 消费，不进 mihomo 配置） */
   logToFile: boolean;
+  strategy?: ProfileStrategy;
+  aiPolicy?: AiPolicy;
+  manualOnlyProxies?: string[];
+  directDns?: string[];
 }
 
 interface SelectedProfileConfig {
@@ -225,7 +229,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
 
       // 用户覆写合并进内核配置：覆写项 > 订阅配置同名键（IPv6 使用本次系统 TUN 快照）
       const hostSettings = want.parameters?.[HOST_SETTINGS_PARAM];
-      if (typeof hostSettings !== 'string' || hostSettings.length > 4096) {
+      if (typeof hostSettings !== 'string' || hostSettings.length > 16384) {
         throw new Error('启动设置未确认，请重新连接');
       }
       const s = JSON.parse(hostSettings) as UserOverrides;
@@ -243,9 +247,21 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
         mode: s.mode,
         logToFile: s.logToFile
       };
+      if (s.strategy === 'auto' || s.strategy === 'smart' || s.strategy === 'original') {
+        overrides.strategy = s.strategy;
+      }
+      if (s.aiPolicy !== undefined && s.aiPolicy !== null) {
+        overrides.aiPolicy = s.aiPolicy;
+      }
+      if (Array.isArray(s.manualOnlyProxies)) {
+        overrides.manualOnlyProxies = s.manualOnlyProxies.filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0);
+      }
+      if (Array.isArray(s.directDns)) {
+        overrides.directDns = s.directDns.filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0);
+      }
       const overridesJson = JSON.stringify(overrides);
       Logger.info(TAG,
-        `user overrides: mixedPort=${s.mixedPort} logLevel=${s.logLevel} allowLan=${s.allowLan} mode=${s.mode} logToFile=${s.logToFile}`);
+        `user overrides: mixedPort=${s.mixedPort} logLevel=${s.logLevel} allowLan=${s.allowLan} mode=${s.mode} logToFile=${s.logToFile} strategy=${overrides.strategy ?? 'original'}`);
 
       this.startupPhase = 'config';
       const selected = await this.buildCoreConfig();

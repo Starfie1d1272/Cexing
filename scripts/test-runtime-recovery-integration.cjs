@@ -45,6 +45,20 @@ function fixture() {
         getControllerSession: async () => '0123456789abcdef0123456789abcdef'
       }
     },
+    './ProfileStore': {
+      ProfileStore: {
+        getActiveFile: () => '',
+        getProfileRouting: () => ({ strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+      }
+    },
+    './ManagedRouting': {
+      ManagedRouting: {
+        buildStartupHostSettings: s => JSON.stringify({
+          mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile
+        }),
+        lockAutoStrategyIfNeeded: async () => null
+      }
+    },
     './Settings': { Settings: { load: () => settings } },
     './Logger': logger,
     './ConnectionFailure': failure,
@@ -55,6 +69,20 @@ function fixture() {
     './ConnectionCards': { ConnectionCards: { publish() {} } },
     './DiagnosticsService': { DiagnosticsService: { initialize: async () => true, observe: () => () => {}, record: async () => true } },
     './VpnController': controller,
+    './ProfileStore': {
+      ProfileStore: {
+        getActiveFile: () => '',
+        getProfileRouting: () => ({ strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+      }
+    },
+    './ManagedRouting': {
+      ManagedRouting: {
+        buildStartupHostSettings: s => JSON.stringify({
+          mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile
+        }),
+        lockAutoStrategyIfNeeded: async () => null
+      }
+    },
     './Settings': { Settings: { load: () => settings } },
     './Logger': logger,
     './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, ensure() {},

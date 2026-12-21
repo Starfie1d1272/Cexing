@@ -29,31 +29,17 @@ export interface ControllerUiStatus {
   error: string;
 }
 
-export interface SmartModelStatus {
-  state: string;
-  sha256: string;
-  predictions: number;
-  networkDownload: boolean;
-  restartRequired: boolean;
-}
+export type ManagedStrategy = 'original' | 'smart';
+export type ManagedAiStatus = 'auto' | 'fixed' | 'paused' | 'needs_selection' | 'not_applicable';
 
-export interface SmartGroupStatus {
-  useLightGBM: boolean;
-}
-
-export interface SmartStatus {
-  schemaVersion: number;
-  core: string;
-  groups: Record<string, SmartGroupStatus>;
-  model: SmartModelStatus;
-  message: string;
-}
-
-export interface SmartModelImport {
-  installed: boolean;
-  sha256: string;
-  restartRequired: boolean;
-  message: string;
+export interface ManagedStatus {
+  strategy: ManagedStrategy;
+  totalProxies: number;
+  normalAutoCount: number;
+  aiAutoCount: number;
+  aiStatus: ManagedAiStatus;
+  managedGroups: string[];
+  serviceTargets?: Record<string, string>;
 }
 
 export interface DelayHistory {
@@ -271,15 +257,23 @@ export namespace CoreApi {
 
 
   /** A transport failure cannot establish whether the core accepted the request. */
-  export async function applyConfigText(content: string, expectedSession?: string): Promise<ConfigApplyResult> {
+  export async function applyConfigText(content: string, expectedSession?: string, overrides?: string): Promise<ConfigApplyResult> {
     const access = getControllerAccess();
     if (access === null) { return 'unknown'; }
     const req = http.createHttp();
     try {
+      const body: Record<string, string> = {};
+      body['payload'] = content;
+      if (expectedSession !== undefined && expectedSession.length > 0) {
+        body['expectedSession'] = expectedSession;
+      }
+      if (overrides !== undefined) {
+        body['overrides'] = overrides;
+      }
       const resp = await req.request(BASE + '/configs?force=true', {
         method: http.RequestMethod.PUT,
         header: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${access.secret}` },
-        extraData: JSON.stringify({ payload: content, expectedSession: expectedSession }),
+        extraData: JSON.stringify(body),
         connectTimeout: TIMEOUT,
         readTimeout: TIMEOUT
       });
@@ -291,22 +285,44 @@ export namespace CoreApi {
     }
   }
 
-  export async function getSmartStatus(): Promise<SmartStatus | null> {
-    const result = await request(http.RequestMethod.GET, '/smart/status');
+  /** Read-only managed routing snapshot from Go (GET /ohos/managed-status). */
+  export async function getManagedStatus(): Promise<ManagedStatus | null> {
+    const result = await request(http.RequestMethod.GET, '/ohos/managed-status');
     if (result === null) { return null; }
     try {
-      const status = JSON.parse(result) as SmartStatus;
-      return status.schemaVersion === 1 ? status : null;
-    } catch (_) { return null; }
-  }
-
-  export async function importSmartModel(bytes: ArrayBuffer): Promise<SmartModelImport | null> {
-    if (bytes.byteLength !== 9345218) { return null; }
-    const result = await request(http.RequestMethod.POST, '/smart/model', bytes, 'application/octet-stream');
-    if (result === null) { return null; }
-    try {
-      const imported = JSON.parse(result) as SmartModelImport;
-      return imported.installed === true ? imported : null;
+      const parsed = JSON.parse(result) as Record<string, Object>;
+      const strategy = parsed['strategy'];
+      const aiStatus = parsed['aiStatus'];
+      if ((strategy !== 'original' && strategy !== 'smart') ||
+        (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
+          aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable')) {
+        return null;
+      }
+      const groupsRaw = parsed['managedGroups'];
+      const managedGroups: string[] = Array.isArray(groupsRaw)
+        ? (groupsRaw as Object[]).filter((item: Object): boolean => typeof item === 'string').map((item: Object): string => item as string)
+        : [];
+      const out: ManagedStatus = {
+        strategy: strategy as ManagedStrategy,
+        totalProxies: typeof parsed['totalProxies'] === 'number' ? (parsed['totalProxies'] as number) : 0,
+        normalAutoCount: typeof parsed['normalAutoCount'] === 'number' ? (parsed['normalAutoCount'] as number) : 0,
+        aiAutoCount: typeof parsed['aiAutoCount'] === 'number' ? (parsed['aiAutoCount'] as number) : 0,
+        aiStatus: aiStatus as ManagedAiStatus,
+        managedGroups: managedGroups
+      };
+      const targetsRaw = parsed['serviceTargets'];
+      if (targetsRaw !== null && targetsRaw !== undefined && typeof targetsRaw === 'object' && !Array.isArray(targetsRaw)) {
+        const targets: Record<string, string> = {};
+        const src = targetsRaw as Record<string, Object>;
+        for (const key of Object.keys(src)) {
+          const val = src[key];
+          if (typeof val === 'string') {
+            targets[key] = val;
+          }
+        }
+        out.serviceTargets = targets;
+      }
+      return out;
     } catch (_) { return null; }
   }
 

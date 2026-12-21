@@ -22,6 +22,8 @@ import { rpc } from '@kit.IPCKit';
 import { Settings } from './Settings';
 import { ConnectionFailure, ConnectionFailures } from './ConnectionFailure';
 import { VpnPhase, VpnPhaseOutcome } from './VpnPhases';
+import { ProfileStore, ProfileRoutingConfig } from './ProfileStore';
+import { ManagedRouting } from './ManagedRouting';
 
 const TAG = 'vpnCtrl';
 const VPN_ABILITY_NAME = 'CexingVpnAbility';
@@ -393,6 +395,13 @@ export namespace VpnController {
         } catch (_) {
           Logger.error(TAG, 'connection preference save failed');
         }
+        try {
+          const activeFile = ProfileStore.getActiveFile(context);
+          await ManagedRouting.lockAutoStrategyIfNeeded(context, activeFile);
+          AppStorage.setOrCreate('managedStatusEpoch', Date.now());
+        } catch (_) {
+          Logger.warn(TAG, 'managed status sync after connect failed');
+        }
         return true;
       }
       const saved = ConnectionFailures.decode(readLastStartError(context), instanceId);
@@ -569,13 +578,16 @@ export namespace VpnController {
         vpnConfig.blockedApplications = applications.blockedApplications;
       }
       pendingSettings = Settings.restartKey(s, context.applicationInfo.name);
-      const hostSettings = JSON.stringify({
-        mixedPort: s.mixedPort,
-        logLevel: s.logLevel,
-        allowLan: s.allowLan,
-        mode: s.mode,
-        logToFile: s.logToFile
-      });
+      const activeFile = ProfileStore.getActiveFile(context);
+      const defaultRouting: ProfileRoutingConfig = {
+        strategy: 'original',
+        aiPolicy: { mode: 'auto' },
+        manualOnlyProxies: []
+      };
+      const routing: ProfileRoutingConfig = activeFile.length > 0
+        ? ProfileStore.getProfileRouting(context, activeFile)
+        : defaultRouting;
+      const hostSettings = ManagedRouting.buildStartupHostSettings(s, routing);
       const params: Record<string, Object> = {};
       params[EXPLICIT_START_PARAM] = true;
       params[SESSION_ID_PARAM] = instanceId;
