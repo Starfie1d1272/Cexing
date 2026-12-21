@@ -304,15 +304,21 @@ export namespace ProfileStore {
     return getProfileContent(context, file);
   }
 
-  export function getProfileContent(context: common.Context, file: string): string | null {
+  /** 读取指定配置当前快照（不回退）。 */
+  export function getCurrentContent(context: common.Context, file: string): string | null {
     try {
       const p = itemPath(context, file);
       if (fileIo.accessSync(p)) {
         return sanitizeConfigContent(fileIo.readTextSync(p));
       }
     } catch (e) {
-      Logger.warn(TAG, `read current ${file} failed, trying LKG: ${(e as Error).message ?? JSON.stringify(e)}`);
+      Logger.warn(TAG, `read current ${file} failed: ${(e as Error).message ?? JSON.stringify(e)}`);
     }
+    return null;
+  }
+
+  /** 读取同一配置的 LKG（上一份可用快照）。 */
+  export function getLkgContent(context: common.Context, file: string): string | null {
     try {
       const backup = lkgPath(context, file);
       if (fileIo.accessSync(backup)) {
@@ -322,6 +328,12 @@ export namespace ProfileStore {
       Logger.error(TAG, `read LKG ${file} failed: ${(e as Error).message ?? JSON.stringify(e)}`);
     }
     return null;
+  }
+
+  export function getProfileContent(context: common.Context, file: string): string | null {
+    const current = getCurrentContent(context, file);
+    if (current !== null) { return current; }
+    return getLkgContent(context, file);
   }
 
   export async function getProfileContentAsync(context: common.Context, file: string,

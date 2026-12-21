@@ -1,8 +1,17 @@
 /*
- * VpnController.ets - 主进程 VPN 启停(M0 最小状态机)
+ * VpnController.ets - 主进程 VPN 启停控制（Wave 1B 单队列模型）
  *
- * start: startVpnExtensionAbility(触发系统授权弹窗) -> connectServiceExtensionAbility(带 VPN_CONFIG)
- * stop:  disconnectServiceExtensionAbility -> stopVpnExtensionAbility
+ * 收敛为：
+ *   - 一份用户连接意愿（userWantsConnected，配合 Settings.vpnWasConnected 持久化）
+ *   - 一个当前实例标识（currentInstanceId）
+ *   - 一条串行操作队列（operationQueue）
+ *
+ * 启动路径：startVpnExtensionAbility(带 EXPLICIT_START/SESSION_ID/VPN_CONFIG/HOST_SETTINGS)
+ *           -> 轻量 connectServiceExtensionAbility（仅进程优先级绑定与存活观察）
+ *           -> 回环认证 Controller 就绪检查（/version + /ohos/session）。
+ * 停止路径：撤销意愿 -> 解绑 -> stopVpnExtensionAbility。
+ * 移除 CoreStatusRemote 三操作码 IPC、RECOVER_ONLY、last_stop_result.json、
+ * session-applied-settings.json 与 unknown 持久锁定态。
  */
 import { vpnExtension, connection } from '@kit.NetworkKit';
 import { common, Want } from '@kit.AbilityKit';
@@ -12,20 +21,20 @@ import { CoreApi } from './CoreApi';
 import { rpc } from '@kit.IPCKit';
 import { Settings } from './Settings';
 import { ConnectionFailure, ConnectionFailures } from './ConnectionFailure';
-import { ProfileStore } from './ProfileStore';
-import { VpnPhase, VpnPhaseOutcome, NativeVpnPhases, VpnPhases } from './VpnPhases';
+import { VpnPhase, VpnPhaseOutcome } from './VpnPhases';
 
 const TAG = 'vpnCtrl';
 const VPN_ABILITY_NAME = 'CexingVpnAbility';
-// 与 vpnability/CexingVpnAbility.ets 的 LAST_ERROR_FILE 一致（同一应用沙箱共享 filesDir）
+// 与 vpnability/CexingVpnAbility.ets 的 LAST_ERROR_FILE / 参数键一致
 const LAST_ERROR_FILE = 'last_start_error.txt';
-const LAST_STOP_FILE = 'last_stop_result.json';
-const STOP_COMPLETION_TIMEOUT_MS = 15000;
-
-interface StopResult {
-  session: string;
-  completed: boolean;
-}
+const EXPLICIT_START_PARAM = 'EXPLICIT_START';
+const SESSION_ID_PARAM = 'SESSION_ID';
+const VPN_CONFIG_PARAM = 'VPN_CONFIG';
+const HOST_SETTINGS_PARAM = 'HOST_SETTINGS';
+const TUN_MTU = 1400;
+const CORE_READY_TIMEOUT_MS = 120000;
+const CORE_POLL_INTERVAL_MS = 500;
+const BIND_TIMEOUT_MS = 5000;
 
 export enum VpnStatus {
   Disconnected = 0,
@@ -33,6 +42,8 @@ export enum VpnStatus {
   Connected = 2,
   Disconnecting = 3
 }
+
+export type DisconnectReason = 'none' | 'user' | 'revoked' | 'other_vpn' | 'abnormal';
 
 type StatusListener = (s: VpnStatus) => void;
 
@@ -66,17 +77,10 @@ export function buildVpnApplicationPolicy(mode: string, list: string[], self: st
   return { blockedApplications: [self, ...names] };
 }
 
-// Preserved compatibility table from 964774595feab1c96382fb00f885cce5ca4a11bf.
-// All matching traffic bypasses TUN, not only HTTPDNS. Per-CIDR device A/B is pending.
-const HTTPDNS_ROUTE_EXCEPTIONS: string[] = [
-  '139.9.98.98/32', '139.9.99.99/32',
-  '139.9.0.0/16', '49.4.0.0/16', '121.36.0.0/16',
-  '125.88.0.0/16', '119.147.0.0/16', '183.61.0.0/16'
-];
+// Wave 1B: 默认移除 6 个 /16 与 2 个 /32 HTTPDNS 路由例外，所有流量统一进 TUN 由规则分流。
+export function vpnRouteExceptions(): string[] { return []; }
 
-export function vpnRouteExceptions(): string[] { return [...HTTPDNS_ROUTE_EXCEPTIONS]; }
-
-// The optional list is for synthetic A/B fixtures only. Production always uses defaults.
+// 默认全量走 TUN；可选 excludedCidrs 仅用于合成 A/B 对照测试。
 export function buildVpnRoutes(ipv6: boolean, excludedCidrs: string[] = vpnRouteExceptions()): connection.RouteInfo[] {
   const routes: connection.RouteInfo[] = [];
   routes.push({
@@ -116,33 +120,16 @@ function readLastStartError(context: common.UIAbilityContext): string {
     if (fileIo.accessSync(p)) {
       return fileIo.readTextSync(p).trim();
     }
-  } catch (e) {
-    // 忽略
-  }
+  } catch (_) {}
   return '';
 }
 
-function readStopResult(context: common.UIAbilityContext, session: string): boolean | null {
-  try {
-    const path = `${context.filesDir}/${LAST_STOP_FILE}`;
-    if (fileIo.accessSync(path)) {
-      const result = JSON.parse(fileIo.readTextSync(path)) as StopResult;
-      if (result.session === session && typeof result.completed === 'boolean') {
-        return result.completed;
-      }
-    }
-  } catch (_) {}
-  return null;
-}
-
-async function waitForStopResult(context: common.UIAbilityContext, session: string): Promise<boolean> {
-  const deadline = Date.now() + STOP_COMPLETION_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const result = readStopResult(context, session);
-    if (result !== null) { return result; }
-    await new Promise<void>((resolve) => { setTimeout(resolve, 100); });
-  }
-  return false;
+function classifyDisconnectReason(failure: ConnectionFailure | null): DisconnectReason {
+  if (failure === null) { return 'abnormal'; }
+  const code = failure.code ?? '';
+  if (code === '2203002') { return 'other_vpn'; }
+  if (failure.phase === 'authorization') { return 'revoked'; }
+  return 'abnormal';
 }
 
 export namespace VpnController {
@@ -150,64 +137,50 @@ export namespace VpnController {
   /** 最近一次内核启动失败原因（空串=正常）。UI 读取后调用 consumeLastStartError 清空。 */
   export let lastStartError: string = '';
   export let lastStartFailure: ConnectionFailure | null = null;
-  // Independent observations from this start attempt, not claims of live forwarding.
+  export let lastDisconnectReason: DisconnectReason = 'none';
+
+  // 单一连接意愿、单一当前实例标识、单一串行操作队列
+  let userWantsConnected: boolean = false;
+  let currentInstanceId: string = '';
+  let instanceSequence: number = 0;
+  let operationQueue: Promise<void> = Promise.resolve();
+  let startPending: Promise<boolean> | null = null;
+  let stopPending: Promise<boolean> | null = null;
+  let recoveryAttempt: number = 0;
+  let configurationHolders: number = 0;
+
   let tunCreateObserved: boolean = false;
   let kernelReadyReported: boolean = false;
   let serviceId: number = -1;
   let serviceContext: common.UIAbilityContext | null = null;
   let serviceRemote: rpc.IRemoteObject | null = null;
-  let recoveryBinding: Promise<rpc.IRemoteObject | null> | null = null;
-  let authorization: Promise<void> | null = null;
-  let stopPending: Promise<boolean> | null = null;
-  // Retain an unconfirmed stop across the Disconnected UI transition in this
-  // process. Disconnected alone does not establish native cleanup.
-  let lastStopCompleted: boolean | null = null;
-  const listeners: StatusListener[] = [];
-  let startAttempt = 0;
-  let configurationHolders: number = 0;
-  let startSession: string = '';
-  let recoveryAttempt = 0;
-  const phaseListeners: ((phase: VpnPhase) => void)[] = [];
-  let nativeSequence: number = 0;
-  let nativeSession: string = '';
-  let nativeRemote: rpc.IRemoteObject | null = null;
-  let diagnosticUnknownObject: string = 'unidentified-vpn-session';
-  let collectingNative: boolean = false;
-  let nativeGapReported: boolean = false;
+  let bindingPending: Promise<rpc.IRemoteObject | null> | null = null;
+  let controllerSession: string = '';
 
+  // 仅保留进程内存中的会话已应用设置键，不再写 session-applied-settings.json
   let pendingSettings: string = '';
   let appliedSettings: string = '';
-  const APPLIED_SETTINGS_FILE = 'session-applied-settings.json';
 
-  /** This records what was sent to this session, never the settings at callback
-   * time. An accepted start or an unconfirmed reconnect cannot acknowledge it. */
-  function acknowledgeSettings(context: common.Context): void {
-    appliedSettings = pendingSettings;
-    if (appliedSettings.length === 0) { return; }
-    try {
-      const path = `${context.filesDir}/${APPLIED_SETTINGS_FILE}`;
-      const file = fileIo.openSync(`${path}.pending`, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-      try { fileIo.writeSync(file.fd, JSON.stringify({ session: startSession, key: appliedSettings })); }
-      finally { fileIo.closeSync(file); }
-      fileIo.moveFileSync(`${path}.pending`, path);
-    } catch (_) { Logger.warn(TAG, 'applied settings receipt unavailable'); }
+  const listeners: StatusListener[] = [];
+  const phaseListeners: ((phase: VpnPhase) => void)[] = [];
+
+  export function wantsConnected(): boolean {
+    return userWantsConnected;
   }
-  function recoverSettings(context: common.Context): void {
-    appliedSettings = '';
-    try {
-      const text = fileIo.readTextSync(`${context.filesDir}/${APPLIED_SETTINGS_FILE}`);
-      if (text.length > 32768) { return; }
-      const saved = JSON.parse(text) as Record<string, string>;
-      if (saved['session'] === startSession && typeof saved['key'] === 'string') { appliedSettings = saved['key']; }
-    } catch (_) {}
+
+  export function revokeIntent(reason: DisconnectReason = 'user'): void {
+    userWantsConnected = false;
+    lastDisconnectReason = reason;
+    cancelRecovery();
   }
+
   export function settingsNeedReconnect(context: common.UIAbilityContext): boolean {
     return status === VpnStatus.Connected && appliedSettings.length > 0 &&
       Settings.restartKey(Settings.load(context), context.applicationInfo.name) !== appliedSettings;
   }
 
-  /** Identity verified by the extension, never inferred from cumulative values. */
-  export function trafficSession(): string { return startSession; }
+  /** 当前实例标识 */
+  export function trafficSession(): string { return currentInstanceId; }
 
   export function onPhase(listener: (phase: VpnPhase) => void): () => void {
     phaseListeners.push(listener);
@@ -218,83 +191,19 @@ export namespace VpnController {
   }
 
   function phase(stage: string, outcome: VpnPhaseOutcome, session: string,
-    code: string = '', durationMs: number = 0, reason: string = '', object: string = ''): void {
-    const event: VpnPhase = { operation: 'vpn', stage, outcome,
-      object: object.length > 0 ? object : (session.length > 0 ? `vpn-session:${session}` : diagnosticUnknownObject),
-      code, reason, durationMs: Math.max(0, durationMs) };
-    for (const listener of phaseListeners) { try { listener(event); } catch (_) {} }
-  }
-
-  function nativePhases(remote: rpc.IRemoteObject, session: string, attempt: number,
-    stopSnapshot: boolean = false): (() => void) | null {
-    if (phaseListeners.length === 0) { return null; }
-    const object = session.length > 0 ? `vpn-session:${session}` : diagnosticUnknownObject;
-    if (collectingNative) {
-      if (stopSnapshot) {
-        phase('native_evidence', 'unknown', session, 'NATIVE_STOP_SNAPSHOT_PENDING', 0,
-          'snapshot_missing_at_stop_return', object);
-      }
-      return null;
-    }
-    let finished = false;
-    collectingNative = true;
-    (async (): Promise<void> => {
-      let data: rpc.MessageSequence | null = null;
-      let reply: rpc.MessageSequence | null = null;
-      try {
-        data = rpc.MessageSequence.create();
-        reply = rpc.MessageSequence.create();
-        const result = await remote.sendMessageRequest(3, data, reply, new rpc.MessageOption());
-        if (result.errCode !== 0) { throw new Error('native evidence unavailable'); }
-        const text = result.reply.readString();
-        if (text.length > 16384) { throw new Error('native evidence oversized'); }
-        const snapshot = JSON.parse(text) as NativeVpnPhases;
-        if (attempt !== startAttempt) {
-          phase('native_evidence', 'unknown', session, 'NATIVE_EVIDENCE_SUPERSEDED', 0,
-            'retired_request_not_collected', object);
-          return;
-        }
-        if (snapshot.session !== session || !Array.isArray(snapshot.events)) {
-          phase('native_evidence', 'unknown', session, 'NATIVE_EVIDENCE_SCOPE_MISMATCH', 0,
-            'native_snapshot_not_collected', object);
-          return;
-        }
-        if (nativeSession !== session || (session.length === 0 && nativeRemote !== remote)) { nativeSession = session; nativeRemote = remote; nativeSequence = 0; nativeGapReported = false; }
-        if ((snapshot.dropped > 0 || snapshot.events.length > 32) && !nativeGapReported) {
-          nativeGapReported = true;
-          phase('native_evidence', 'unknown', session, 'NATIVE_EVENTS_TRUNCATED', 0, '', object);
-        }
-        for (const event of snapshot.events.slice(0, 32)) {
-          if (!VpnPhases.valid(event)) {
-            if (!nativeGapReported) { nativeGapReported = true; phase('native_evidence', 'unknown', session, 'NATIVE_EVENT_INVALID', 0, '', object); }
-            continue;
-          }
-          if (event.sequence <= nativeSequence) { continue; }
-          phase(event.stage, event.outcome, session, event.code, event.durationMs, 'extension_event_via_ipc', object);
-          nativeSequence = event.sequence;
-        }
-      } catch (_) {
-        if (attempt !== startAttempt) {
-          phase('native_evidence', 'unknown', session, 'NATIVE_EVIDENCE_SUPERSEDED', 0,
-            'retired_request_not_collected', object);
-        } else if (!nativeGapReported) {
-          nativeGapReported = true;
-          phase('native_evidence', 'unknown', session, 'NATIVE_EVENTS_UNAVAILABLE', 0, '', object);
-        }
-      } finally {
-        try { data?.reclaim(); } catch (_) {}
-        try { reply?.reclaim(); } catch (_) {}
-        collectingNative = false;
-        finished = true;
-      }
-    })();
-    if (!stopSnapshot) { return null; }
-    return (): void => {
-      if (!finished) {
-        phase('native_evidence', 'unknown', session, 'NATIVE_STOP_SNAPSHOT_PENDING', 0,
-          'snapshot_missing_at_stop_return', object);
-      }
+    code: string = '', durationMs: number = 0, reason: string = ''): void {
+    const event: VpnPhase = {
+      operation: 'vpn',
+      stage,
+      outcome,
+      object: session.length > 0 ? `vpn-session:${session}` : 'unidentified-vpn-session',
+      code,
+      reason,
+      durationMs: Math.max(0, durationMs)
     };
+    for (const listener of phaseListeners) {
+      try { listener(event); } catch (_) {}
+    }
   }
 
   export function onChanged(cb: StatusListener): void {
@@ -328,165 +237,19 @@ export namespace VpnController {
     return kernelReadyReported;
   }
 
+  /** Wave 1B 已移除持久 unknown 锁定态；保留签名以兼容现有调用方。 */
   export function getLastStopCompleted(): boolean | null {
-    return lastStopCompleted;
+    return null;
+  }
+
+  /** Wave 1B 已移除持久 unknown 锁定态；不再阻塞下一次启动。 */
+  export function needsStop(): boolean {
+    return false;
   }
 
   function recordFailure(failure: ConnectionFailure): void {
     lastStartFailure = failure;
     lastStartError = ConnectionFailures.label(failure);
-  }
-
-  /**
-   * 冷启动恢复：UI 进程重建后探测内核是否仍在（REST 不证明系统 TUN 健康）。
-   * 可选完成回调 onDone(alive)：探活落定后（含非断开态早退场景）回调，供调用方在
-   * Controller 探活完成后再决策；系统会话健康需另外核对。
-   * 被取消/取代的探活不提交状态，也不回调过期 onDone。
-   */
-  export function recover(onDone?: (alive: boolean) => void,
-    context?: common.UIAbilityContext): void {
-    if (configurationHolders > 0) { if (onDone !== undefined) { onDone(false); } return; }
-    if (status !== VpnStatus.Disconnected) {
-      if (onDone !== undefined) { onDone(status === VpnStatus.Connected); }
-      return;
-    }
-    const attempt = ++recoveryAttempt;
-    diagnosticUnknownObject = `vpn-recovery:${Date.now()}:${attempt}`;
-    phase('recovery_probe', 'started', '');
-    if (context !== undefined) { CoreApi.bindContext(context); }
-    (async (): Promise<void> => {
-      const alive = await CoreApi.isAlive();
-      if (attempt !== recoveryAttempt) { return; }
-      phase('recovery_probe', alive ? 'success' : 'unknown', '', alive ? '' : 'CONTROLLER_PROBE_UNCONFIRMED');
-      let confirmed = false;
-      if (alive && context !== undefined) {
-        const remote = await bindExistingService(context);
-        if (attempt !== recoveryAttempt) { return; }
-        if (remote !== null) {
-          try {
-            const observation = await readService(remote);
-            if (attempt !== recoveryAttempt) { return; }
-            startSession = observation.session;
-            nativePhases(remote, observation.session, startAttempt);
-            if (observation.ready && observation.tun && observation.session.length > 0) {
-              startSession = observation.session;
-              tunCreateObserved = true;
-              kernelReadyReported = true;
-              lastStopCompleted = null;
-              lastStartFailure = null;
-              lastStartError = '';
-              confirmed = true;
-              recoverSettings(context);
-              setStatus(VpnStatus.Connected);
-            }
-          } catch (_) {}
-        }
-        if (!confirmed) {
-          lastStopCompleted = false;
-          recordFailure(ConnectionFailures.classify('service', 'recovery unavailable'));
-          phase('recovery_validation', 'unknown', startSession, 'VPN_SESSION_UNCONFIRMED');
-          notifyStatus();
-        }
-      }
-      if (attempt === recoveryAttempt && onDone !== undefined) { onDone(confirmed); }
-    })().catch(() => {
-      if (attempt === recoveryAttempt && onDone !== undefined) { onDone(false); }
-    });
-  }
-
-  interface ServiceObservation { ready: boolean; error: string; session: string; tun: boolean; }
-
-  async function readService(remote: rpc.IRemoteObject): Promise<ServiceObservation> {
-    const data = rpc.MessageSequence.create();
-    const reply = rpc.MessageSequence.create();
-    try {
-      const result = await remote.sendMessageRequest(1, data, reply, new rpc.MessageOption());
-      if (result.errCode !== 0) { throw new Error('service unavailable'); }
-      return { ready: result.reply.readBoolean(), error: result.reply.readString(),
-        session: result.reply.readString(), tun: result.reply.readBoolean() };
-    } finally { data.reclaim(); reply.reclaim(); }
-  }
-
-  function bindExistingService(context: common.UIAbilityContext): Promise<rpc.IRemoteObject | null> {
-    if (serviceRemote !== null) { return Promise.resolve(serviceRemote); }
-    if (recoveryBinding !== null) { return recoveryBinding; }
-    const attempt = startAttempt;
-    serviceContext = context;
-    phase('recovery_binding', 'started', startSession);
-    recoveryBinding = new Promise<rpc.IRemoteObject | null>((resolve) => {
-      const timer = setTimeout(() => resolve(null), 5000);
-      try {
-        serviceId = context.connectServiceExtensionAbility({
-          bundleName: context.applicationInfo.name, abilityName: VPN_ABILITY_NAME,
-          parameters: { RECOVER_ONLY: true }
-        }, {
-          onConnect: (_element, remote: rpc.IRemoteObject) => {
-            clearTimeout(timer);
-            if (attempt !== startAttempt) { resolve(remote); return; }
-            serviceRemote = remote;
-            phase('recovery_binding', 'success', startSession);
-            resolve(remote);
-          },
-          onDisconnect: () => {
-            clearTimeout(timer); resolve(null);
-            serviceLost(attempt);
-          },
-          onFailed: (_code: number) => {
-            phase('recovery_binding', 'failed', startSession, `${_code}`);
-            clearTimeout(timer); resolve(null);
-            serviceLost(attempt);
-          }
-        });
-        if (serviceId < 0) { clearTimeout(timer); resolve(null); }
-      } catch (e) { phase('recovery_binding', 'failed', startSession, VpnPhases.code(e, 'SERVICE_BIND_FAILED')); clearTimeout(timer); resolve(null); }
-    });
-    const binding = recoveryBinding;
-    binding.then(() => {
-      if (recoveryBinding === binding && serviceRemote === null && serviceId < 0) {
-        recoveryBinding = null;
-      }
-    });
-    return binding;
-  }
-
-  function serviceLost(attempt: number, detached: boolean = true): void {
-    if (attempt !== startAttempt) { return; }
-    if (detached) {
-      serviceId = -1;
-      serviceContext = null;
-      serviceRemote = null;
-      recoveryBinding = null;
-    }
-    if (status === VpnStatus.Connected) {
-      lastStopCompleted = false;
-      recordFailure(ConnectionFailures.classify('service', 'disconnect'));
-      setStatus(VpnStatus.Disconnected);
-    }
-  }
-
-  /** Recheck the bound session; a Controller response alone cannot verify it. */
-  export async function verify(context: common.UIAbilityContext): Promise<void> {
-    if (status !== VpnStatus.Connected || serviceRemote === null) { return; }
-    const remote = serviceRemote;
-    const attempt = startAttempt;
-    let valid = false;
-    try {
-      const observation = await readService(remote);
-      valid = observation.ready && observation.tun && observation.session === startSession &&
-        await CoreApi.isAlive();
-    } catch (_) {}
-    if (attempt !== startAttempt || status !== VpnStatus.Connected || serviceRemote !== remote) { return; }
-    if (!valid) { phase('runtime_validation', 'unknown', startSession, 'VPN_SESSION_UNCONFIRMED'); serviceLost(attempt, false); }
-  }
-
-  /** 使在途冷恢复失效；运行时取消恢复/当前 Ability 销毁可调用，不停止 VPN。 */
-  export function cancelRecovery(): void {
-    recoveryAttempt++;
-  }
-
-  export function needsStop(): boolean {
-    return lastStopCompleted === false ||
-      (status === VpnStatus.Disconnected && serviceId >= 0);
   }
 
   function notifyStatus(): void {
@@ -502,32 +265,252 @@ export namespace VpnController {
     notifyStatus();
   }
 
-  /** Prevent a new connection from overtaking an in-flight config publication.
-   * Stop remains immediate and invalidates the captured lifecycle epoch.
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = operationQueue.then(task, task);
+    operationQueue = run.then((): void => {}, (): void => {});
+    return run;
+  }
+
+  function clearBindingRefs(): void {
+    serviceId = -1;
+    serviceContext = null;
+    serviceRemote = null;
+    bindingPending = null;
+  }
+
+  function isCurrentInstance(instanceId: string): boolean {
+    return instanceId.length > 0 && currentInstanceId === instanceId;
+  }
+
+  /**
+   * 仅作进程优先级绑定与存活观察：不携带 EXPLICIT_START / VPN_CONFIG，
+   * 即使扩展被绑定回调触发 onCreate 也不会拉起 TUN。
    */
-  export function configurationEpoch(): number { return startAttempt; }
+  function bindObservationService(context: common.UIAbilityContext, instanceId: string): Promise<rpc.IRemoteObject | null> {
+    if (serviceRemote !== null) { return Promise.resolve(serviceRemote); }
+    if (bindingPending !== null) { return bindingPending; }
+    serviceContext = context;
+    phase('service_binding', 'started', instanceId);
+    const pending = new Promise<rpc.IRemoteObject | null>((resolve) => {
+      const timer = setTimeout(() => {
+        if (bindingPending === pending) { bindingPending = null; }
+        resolve(null);
+      }, BIND_TIMEOUT_MS);
+      try {
+        const id = context.connectServiceExtensionAbility({
+          bundleName: context.applicationInfo.name,
+          abilityName: VPN_ABILITY_NAME
+        }, {
+          onConnect: (_element, remote: rpc.IRemoteObject) => {
+            clearTimeout(timer);
+            if (!isCurrentInstance(instanceId)) {
+              resolve(null);
+              return;
+            }
+            serviceRemote = remote;
+            phase('service_binding', 'success', instanceId);
+            resolve(remote);
+          },
+          onDisconnect: () => {
+            clearTimeout(timer);
+            if (!isCurrentInstance(instanceId)) {
+              resolve(null);
+              return;
+            }
+            clearBindingRefs();
+            resolve(null);
+            handleUnexpectedDisconnect(context, instanceId);
+          },
+          onFailed: (code: number) => {
+            clearTimeout(timer);
+            if (!isCurrentInstance(instanceId)) {
+              resolve(null);
+              return;
+            }
+            clearBindingRefs();
+            phase('service_binding', 'failed', instanceId, `${code}`);
+            resolve(null);
+          }
+        });
+        serviceId = id;
+        if (id < 0) {
+          clearTimeout(timer);
+          clearBindingRefs();
+          resolve(null);
+        }
+      } catch (e) {
+        clearTimeout(timer);
+        clearBindingRefs();
+        phase('service_binding', 'failed', instanceId, 'SERVICE_BIND_FAILED');
+        resolve(null);
+      }
+    });
+    bindingPending = pending;
+    pending.then(() => {
+      if (bindingPending === pending && serviceRemote === null && serviceId < 0) {
+        bindingPending = null;
+      }
+    });
+    return pending;
+  }
+
+  function handleUnexpectedDisconnect(context: common.UIAbilityContext, instanceId: string): void {
+    if (!isCurrentInstance(instanceId)) { return; }
+    if (status === VpnStatus.Disconnecting || status === VpnStatus.Disconnected) { return; }
+    const saved = ConnectionFailures.decode(readLastStartError(context), instanceId);
+    const failure = saved ?? ConnectionFailures.classify('service', 'disconnect');
+    recordFailure(failure);
+    const reason = classifyDisconnectReason(failure);
+    if (reason === 'other_vpn' || reason === 'revoked') {
+      userWantsConnected = false;
+    }
+    lastDisconnectReason = reason;
+    kernelReadyReported = false;
+    tunCreateObserved = false;
+    appliedSettings = '';
+    setStatus(VpnStatus.Disconnected);
+  }
+
+  async function waitForControllerReady(context: common.UIAbilityContext, instanceId: string): Promise<boolean> {
+    const deadline = Date.now() + CORE_READY_TIMEOUT_MS;
+    while (isCurrentInstance(instanceId) && status === VpnStatus.Connecting) {
+      const alive = await CoreApi.isAlive();
+      if (!isCurrentInstance(instanceId) || status !== VpnStatus.Connecting) { return false; }
+      if (alive) {
+        controllerSession = (await CoreApi.getControllerSession()) ?? '';
+        if (!isCurrentInstance(instanceId) || status !== VpnStatus.Connecting) { return false; }
+        tunCreateObserved = true;
+        kernelReadyReported = true;
+        lastStartError = '';
+        lastStartFailure = null;
+        lastDisconnectReason = 'none';
+        appliedSettings = pendingSettings;
+        phase('kernel_readiness', 'success', instanceId);
+        setStatus(VpnStatus.Connected);
+        try {
+          const settings = Settings.load(context);
+          settings.vpnWasConnected = true;
+          await Settings.save(context, settings, ['vpnWasConnected']);
+        } catch (_) {
+          Logger.error(TAG, 'connection preference save failed');
+        }
+        return true;
+      }
+      const saved = ConnectionFailures.decode(readLastStartError(context), instanceId);
+      if (saved !== null) {
+        recordFailure(saved);
+        const reason = classifyDisconnectReason(saved);
+        if (reason === 'other_vpn' || reason === 'revoked') {
+          userWantsConnected = false;
+        }
+        lastDisconnectReason = reason;
+        return false;
+      }
+      if (Date.now() >= deadline) {
+        recordFailure(ConnectionFailures.classify('readiness', 'timeout'));
+        lastDisconnectReason = 'abnormal';
+        return false;
+      }
+      await new Promise<void>((resolve) => { setTimeout(resolve, CORE_POLL_INTERVAL_MS); });
+    }
+    return false;
+  }
+
+  /**
+   * 冷启动 / 回前台会话核查：
+   * 先通过回环认证 Controller 确认内核是否存活，存活则直接重绑 HostBinding，
+   * 不重新授权或新建 TUN。
+   */
+  export function recover(onDone?: (alive: boolean) => void,
+    context?: common.UIAbilityContext): void {
+    if (configurationHolders > 0) {
+      if (onDone !== undefined) { onDone(false); }
+      return;
+    }
+    if (status !== VpnStatus.Disconnected) {
+      if (onDone !== undefined) { onDone(status === VpnStatus.Connected); }
+      return;
+    }
+    const attempt = ++recoveryAttempt;
+    phase('recovery_probe', 'started', currentInstanceId);
+    if (context !== undefined) {
+      CoreApi.bindContext(context);
+      try { userWantsConnected = Settings.load(context).vpnWasConnected; } catch (_) {}
+    }
+    (async (): Promise<void> => {
+      const alive = await CoreApi.isAlive();
+      if (attempt !== recoveryAttempt || status !== VpnStatus.Disconnected) { return; }
+      phase('recovery_probe', alive ? 'success' : 'unknown', currentInstanceId,
+        alive ? '' : 'CONTROLLER_PROBE_UNCONFIRMED');
+      let confirmed = false;
+      if (alive) {
+        const probeSession = await CoreApi.getControllerSession();
+        if (attempt !== recoveryAttempt || status !== VpnStatus.Disconnected) { return; }
+        controllerSession = probeSession ?? '';
+        const instanceId = currentInstanceId.length > 0 ? currentInstanceId : `${Date.now()}-r${++instanceSequence}`;
+        currentInstanceId = instanceId;
+        if (context !== undefined) {
+          await bindObservationService(context, instanceId);
+          if (attempt !== recoveryAttempt || !isCurrentInstance(instanceId) || status !== VpnStatus.Disconnected) {
+            return;
+          }
+        }
+        tunCreateObserved = true;
+        kernelReadyReported = true;
+        lastStartFailure = null;
+        lastStartError = '';
+        lastDisconnectReason = 'none';
+        confirmed = true;
+        setStatus(VpnStatus.Connected);
+      }
+      if (attempt === recoveryAttempt && onDone !== undefined) { onDone(confirmed); }
+    })().catch(() => {
+      if (attempt === recoveryAttempt && onDone !== undefined) { onDone(false); }
+    });
+  }
+
+  /** 在途会话核实：仅依赖回环认证 Controller，不依赖旧 IPC 轮询。 */
+  export async function verify(context: common.UIAbilityContext): Promise<void> {
+    if (status !== VpnStatus.Connected) { return; }
+    const instanceId = currentInstanceId;
+    const alive = await CoreApi.isAlive();
+    if (!isCurrentInstance(instanceId) || status !== VpnStatus.Connected) { return; }
+    if (!alive) {
+      phase('runtime_validation', 'unknown', instanceId, 'VPN_SESSION_UNCONFIRMED');
+      clearBindingRefs();
+      handleUnexpectedDisconnect(context, instanceId);
+    }
+  }
+
+  /** 使在途冷恢复失效；不停止已建立的 VPN。 */
+  export function cancelRecovery(): void {
+    recoveryAttempt++;
+  }
+
+  export function configurationEpoch(): number { return instanceSequence; }
   export function holdConfiguration(): () => void {
     configurationHolders++;
     let released = false;
     return () => { if (!released) { released = true; configurationHolders--; } };
   }
 
+  /**
+   * 显式启动 VPN：重复调用合并到当前连接操作，经串行队列执行。
+   */
   export function start(context: common.UIAbilityContext): boolean {
     if (Settings.isLanPersistenceUncertain()) {
-      lastStartError = '共享设置未确认，请重试保存'; notifyStatus(); return false;
-    }
-    if (configurationHolders > 0) {
-      lastStartError = '配置正在保存，请稍后重试'; notifyStatus(); return false;
-    }
-    if (status !== VpnStatus.Disconnected) {
-      Logger.warn(TAG, `start ignored, status=${VpnStatus[status]}`);
-      return false;
-    }
-    if (needsStop() || stopPending !== null) {
-      phase('start_precondition', 'skipped', startSession, 'STOP_NOT_CONFIRMED');
-      lastStartError = '请先重试断开，确认当前连接已结束';
+      lastStartError = '共享设置未确认，请重试保存';
       notifyStatus();
       return false;
+    }
+    if (configurationHolders > 0) {
+      lastStartError = '配置正在保存，请稍后重试';
+      notifyStatus();
+      return false;
+    }
+    if (status === VpnStatus.Connected || status === VpnStatus.Connecting || startPending !== null) {
+      Logger.warn(TAG, `start coalesced, status=${VpnStatus[status]}`);
+      return true;
     }
     try {
       const settings = Settings.load(context);
@@ -538,320 +521,180 @@ export namespace VpnController {
       return false;
     }
     cancelRecovery();
-    pendingSettings = ''; appliedSettings = '';
-    lastStopCompleted = null;
+    userWantsConnected = true;
+    lastDisconnectReason = 'none';
     lastStartError = '';
     lastStartFailure = null;
+    pendingSettings = '';
+    appliedSettings = '';
     tunCreateObserved = false;
     kernelReadyReported = false;
+    controllerSession = '';
     CoreApi.bindContext(context);
+
+    const instanceId = `${Date.now()}-${++instanceSequence}`;
+    currentInstanceId = instanceId;
     setStatus(VpnStatus.Connecting);
-    const attempt = ++startAttempt;
-    startSession = `${Date.now()}-${attempt}`;
-    const session = startSession;
-    const authorizationAt = Date.now();
-    nativeSession = session; nativeSequence = 0; nativeGapReported = false;
-    phase('authorization', 'started', session);
-    const want: Want = { bundleName: context.applicationInfo.name, abilityName: VPN_ABILITY_NAME };
-    Logger.info(TAG, 'startVpnExtensionAbility...');
-    try { authorization = vpnExtension.startVpnExtensionAbility(want); }
-    catch (e) {
-      phase('authorization', 'failed', session, VpnPhases.code(e, 'AUTHORIZATION_FAILED'), Date.now() - authorizationAt);
-      recordFailure(ConnectionFailures.classify('authorization', JSON.stringify(e)));
-      setStatus(VpnStatus.Disconnected);
-      return false;
-    }
-    authorization.then(async () => {
-      if (attempt !== startAttempt || status !== VpnStatus.Connecting) { phase('authorization', 'cancelled', session, 'START_SUPERSEDED'); return; }
-      Settings.load(context);
+
+    const pending = enqueue(async (): Promise<boolean> => {
+      if (!isCurrentInstance(instanceId) || !userWantsConnected) {
+        return false;
+      }
+      const s = Settings.load(context);
       await Settings.idle();
-      if (attempt !== startAttempt || status !== VpnStatus.Connecting) { return; }
-      phase('authorization', 'success', session, '', Date.now() - authorizationAt);
-      connectService(context, want);
-    }).catch((e: Object) => {
-      if (attempt !== startAttempt || status !== VpnStatus.Connecting) { return; }
-      phase('authorization', 'failed', session, VpnPhases.code(e, 'AUTHORIZATION_FAILED'), Date.now() - authorizationAt);
-      recordFailure(ConnectionFailures.classify('authorization', JSON.stringify(e)));
-      Logger.error(TAG, `startVpnExtensionAbility failed: ${lastStartError}`);
-      setStatus(VpnStatus.Disconnected);
+      if (!isCurrentInstance(instanceId) || !userWantsConnected) {
+        return false;
+      }
+      let applications: VpnApplicationPolicy;
+      try {
+        applications = buildVpnApplicationPolicy(s.accessMode, s.accessList, context.applicationInfo.name);
+      } catch (e) {
+        lastStartError = (e as Error).message;
+        setStatus(VpnStatus.Disconnected);
+        return false;
+      }
+      const vpnConfig: vpnExtension.VpnConfig = {
+        addresses: s.ipv6 ? [
+          { address: { address: '172.19.0.1', family: 1 }, prefixLength: 30 },
+          { address: { address: 'fdfe:dcba:9876::1', family: 2 }, prefixLength: 126 }
+        ] : [{ address: { address: '172.19.0.1', family: 1 }, prefixLength: 30 }],
+        mtu: TUN_MTU,
+        dnsAddresses: s.ipv6 ? ['223.5.5.5', '8.8.8.8', 'fdfe:dcba:9876::2'] : ['223.5.5.5', '8.8.8.8'],
+        routes: buildVpnRoutes(s.ipv6),
+        isIPv4Accepted: true,
+        isIPv6Accepted: s.ipv6
+      };
+      if (applications.trustedApplications !== undefined) {
+        vpnConfig.trustedApplications = applications.trustedApplications;
+      } else {
+        vpnConfig.blockedApplications = applications.blockedApplications;
+      }
+      pendingSettings = Settings.restartKey(s, context.applicationInfo.name);
+      const hostSettings = JSON.stringify({
+        mixedPort: s.mixedPort,
+        logLevel: s.logLevel,
+        allowLan: s.allowLan,
+        mode: s.mode,
+        logToFile: s.logToFile
+      });
+      const params: Record<string, Object> = {};
+      params[EXPLICIT_START_PARAM] = true;
+      params[SESSION_ID_PARAM] = instanceId;
+      params[VPN_CONFIG_PARAM] = vpnConfig;
+      params[HOST_SETTINGS_PARAM] = hostSettings;
+      const want: Want = {
+        bundleName: context.applicationInfo.name,
+        abilityName: VPN_ABILITY_NAME,
+        parameters: params
+      };
+      const authorizationAt = Date.now();
+      phase('authorization', 'started', instanceId);
+      try {
+        await vpnExtension.startVpnExtensionAbility(want);
+      } catch (e) {
+        if (!isCurrentInstance(instanceId)) { return false; }
+        const code = (e as Record<string, Object>)?.['code'];
+        phase('authorization', 'failed', instanceId, code !== undefined ? `${code}` : 'AUTHORIZATION_FAILED',
+          Date.now() - authorizationAt);
+        const failure = ConnectionFailures.classify('authorization', JSON.stringify(e));
+        recordFailure(failure);
+        const reason = classifyDisconnectReason(failure);
+        userWantsConnected = false;
+        lastDisconnectReason = reason;
+        setStatus(VpnStatus.Disconnected);
+        return false;
+      }
+      if (!isCurrentInstance(instanceId) || !userWantsConnected) {
+        phase('authorization', 'cancelled', instanceId, 'START_SUPERSEDED');
+        return false;
+      }
+      phase('authorization', 'success', instanceId, '', Date.now() - authorizationAt);
+      // 建立轻量观察绑定（不影响扩展启动）
+      bindObservationService(context, instanceId).catch(() => {});
+      const ready = await waitForControllerReady(context, instanceId);
+      if (!ready && isCurrentInstance(instanceId) && status === VpnStatus.Connecting) {
+        setStatus(VpnStatus.Disconnected);
+      }
+      return ready;
+    });
+    startPending = pending;
+    pending.then(() => {
+      if (startPending === pending) { startPending = null; }
+    }, () => {
+      if (startPending === pending) { startPending = null; }
     });
     return true;
   }
 
-  function connectService(context: common.UIAbilityContext, want: Want): void {
-    const s = Settings.load(context);
-    let applications: VpnApplicationPolicy;
-    try { applications = buildVpnApplicationPolicy(s.accessMode, s.accessList, context.applicationInfo.name); }
-    catch (e) {
-      lastStartError = (e as Error).message;
-      setStatus(VpnStatus.Disconnected);
-      return;
+  /**
+   * 显式停止 VPN：立即撤销意愿并取消恢复，经串行队列解绑并调用 stopVpnExtensionAbility。
+   */
+  export function stop(context: common.UIAbilityContext, preserveFailure: boolean = false): Promise<boolean> {
+    if (stopPending !== null) {
+      return stopPending;
     }
-    const vpnConfig: vpnExtension.VpnConfig = {
-      addresses: s.ipv6 ? [
-        { address: { address: '172.19.0.1', family: 1 }, prefixLength: 30 },
-        { address: { address: 'fdfe:dcba:9876::1', family: 2 }, prefixLength: 126 }
-      ] : [{ address: { address: '172.19.0.1', family: 1 }, prefixLength: 30 }],
-      // 与内核 gVisor 栈 MTU（core/engine.go defaultTunExt 9000）保持一致，
-      // 避免 gVisor 产出 9KB 帧打进 1500 MTU 设备被丢弃
-      mtu: 9000,
-      dnsAddresses: s.ipv6 ? ['223.5.5.5', '8.8.8.8', 'fdfe:dcba:9876::2'] : ['223.5.5.5', '8.8.8.8'],
-      // Preserve the tested compatibility scope; excluded CIDRs bypass all TUN traffic.
-      routes: buildVpnRoutes(s.ipv6),
-      isIPv4Accepted: true,
-      isIPv6Accepted: s.ipv6
-    };
-    if (applications.trustedApplications !== undefined) {
-      vpnConfig.trustedApplications = applications.trustedApplications;
-    } else { vpnConfig.blockedApplications = applications.blockedApplications; }
-    pendingSettings = Settings.restartKey(s, context.applicationInfo.name);
-    const hostSettings = JSON.stringify({ mixedPort: s.mixedPort, logLevel: s.logLevel,
-      allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile });
-    const params: Record<string, Object> = { 'VPN_CONFIG': vpnConfig, 'SESSION_ID': startSession,
-      'HOST_SETTINGS': hostSettings };
-    const connectWant: Want = {
-      bundleName: want.bundleName,
-      abilityName: want.abilityName,
-      parameters: params
-    };
-    const attempt = startAttempt;
-    const session = startSession;
-    phase('service_binding', 'started', session);
-    try {
-      serviceContext = context;
-      serviceId = context.connectServiceExtensionAbility(connectWant, {
-        onConnect: (element, remote: rpc.IRemoteObject) => {
-          if (attempt !== startAttempt || status !== VpnStatus.Connecting) { return; }
-          serviceRemote = remote;
-          phase('service_binding', 'success', session);
-          Logger.info(TAG, 'service connected');
-          waitForCore(context, remote, attempt).catch((e: Object) => {
-            Logger.error(TAG, `core readiness failed: ${JSON.stringify(e)}`);
-          });
-        },
-        onDisconnect: () => {
-          if (attempt !== startAttempt) {
-            return;
-          }
-          serviceId = -1;
-          serviceRemote = null;
-          if (status === VpnStatus.Connected) {
-            lastStopCompleted = false;
-            recordFailure(ConnectionFailures.classify('service', 'disconnect'));
-          }
-          Logger.warn(TAG, 'service disconnected unexpectedly');
-          if (status === VpnStatus.Connecting) {
-            const saved = ConnectionFailures.decode(readLastStartError(context), startSession);
-            recordFailure(saved ?? ConnectionFailures.classify('service', 'disconnect'));
-          }
-          setStatus(VpnStatus.Disconnected);
-        },
-        onFailed: (code: number) => {
-          if (attempt !== startAttempt) {
-            return;
-          }
-          serviceId = -1;
-          serviceRemote = null;
-          phase('service_binding', 'failed', session, `${code}`);
-          Logger.error(TAG, `service connect failed: ${code}`);
-          const saved = ConnectionFailures.decode(readLastStartError(context), startSession);
-          recordFailure(saved ?? ConnectionFailures.systemCode('service', code));
-          setStatus(VpnStatus.Disconnected);
-        }
-      });
-    } catch (e) {
-      phase('service_binding', 'failed', session, VpnPhases.code(e, 'SERVICE_BIND_FAILED'));
-      recordFailure(ConnectionFailures.classify('service', JSON.stringify(e)));
-      Logger.error(TAG, `connectServiceExtensionAbility failed: ${lastStartError}`);
-      setStatus(VpnStatus.Disconnected);
-    }
-  }
-
-  async function waitForCore(context: common.UIAbilityContext, remote: rpc.IRemoteObject,
-    attempt: number): Promise<void> {
-    const deadline = Date.now() + 120000;
-    while (status === VpnStatus.Connecting && attempt === startAttempt) {
-      const data = rpc.MessageSequence.create();
-      const reply = rpc.MessageSequence.create();
-      let ready = false;
-      let error = '';
-      try {
-        const result = await remote.sendMessageRequest(1, data, reply, new rpc.MessageOption());
-        if (result.errCode !== 0) {
-          throw new Error(`启动状态读取失败 (${result.errCode})`);
-        }
-        ready = result.reply.readBoolean();
-        error = result.reply.readString();
-        const remoteSession = result.reply.readString();
-        const remoteTunCreated = result.reply.readBoolean();
-        if (remoteSession !== startSession) {
-          error = 'service session mismatch';
-          ready = false;
-        } else if (remoteTunCreated && attempt === startAttempt && status === VpnStatus.Connecting) {
-          tunCreateObserved = true;
-        }
-      } catch (e) {
-        error = (e as Error).message ?? '启动状态读取失败';
-      } finally {
-        data.reclaim();
-        reply.reclaim();
-      }
-      if (status !== VpnStatus.Connecting || attempt !== startAttempt) {
-        return;
-      }
-      nativePhases(remote, startSession, attempt);
-      if (ready) {
-        phase('kernel_readiness', 'success', startSession);
-        kernelReadyReported = true;
-        lastStartError = '';
-        lastStartFailure = null;
-        acknowledgeSettings(context);
-        setStatus(VpnStatus.Connected);
-        const settings = Settings.load(context);
-        settings.vpnWasConnected = true;
-        try { await Settings.save(context, settings, ['vpnWasConnected']); }
-        catch (_) { Logger.error(TAG, 'connection preference save failed'); }
-        return;
-      }
-      if (error.length > 0 || Date.now() >= deadline) {
-        const failure = error.length > 0 ? ConnectionFailures.decode(error, startSession) :
-          ConnectionFailures.classify('readiness', 'timeout');
-        if (failure === null && error.startsWith('{') && Date.now() < deadline) {
-          await new Promise<void>((resolve) => { setTimeout(resolve, 500); });
-          continue;
-        }
-        recordFailure(failure ?? ConnectionFailures.classify('readiness', error));
-        stop(context, true);
-        return;
-      }
-      await new Promise<void>((resolve) => { setTimeout(resolve, 500); });
-    }
-  }
-
-  async function requestCleanup(remote: rpc.IRemoteObject, session: string,
-    request: string): Promise<boolean> {
-    const data = rpc.MessageSequence.create();
-    const reply = rpc.MessageSequence.create();
-    try {
-      data.writeString(session);
-      data.writeString(request);
-      const result = await remote.sendMessageRequest(2, data, reply, new rpc.MessageOption());
-      return result.errCode === 0 && result.reply.readString() === request && result.reply.readBoolean();
-    } catch (_) { return false; }
-    finally { data.reclaim(); reply.reclaim(); }
-  }
-
-  async function boundedCleanup(remote: rpc.IRemoteObject, session: string,
-    request: string): Promise<boolean> {
-    let timer: number = -1;
-    try {
-      return await Promise.race([
-        requestCleanup(remote, session, request),
-        new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), STOP_COMPLETION_TIMEOUT_MS); })
-      ]);
-    } finally { if (timer >= 0) { clearTimeout(timer); } }
-  }
-
-  /** True means this session's extension cleanup and system stop both completed. False is unknown. */
-  export function stop(context: common.UIAbilityContext, preserveFailure: boolean = false, confirmUnknown: boolean = false): Promise<boolean> {
-    cancelRecovery();
-    if (stopPending !== null) { return stopPending; }
-    if (!confirmUnknown && status !== VpnStatus.Connected && status !== VpnStatus.Connecting && serviceId < 0 && lastStopCompleted !== false) {
-      Logger.warn(TAG, `stop ignored, status=${VpnStatus[status]}`);
-      return Promise.resolve(false);
-    }
-    const retryUnknown = confirmUnknown || lastStopCompleted === false;
-    const attempt = ++startAttempt;
-    let session = startSession;
-    const pendingAuthorization = authorization;
-    const pendingBinding = recoveryBinding;
-    const boundRemote = serviceRemote;
-    const stoppingAt = Date.now();
-    phase('stop', 'started', startSession);
-    let connectedService = serviceId >= 0;
-    // Only a pre-binding Connecting cancellation proves native startup was never entered.
-    // Lost bindings still require system stop and the retained session cleanup receipt.
-    const nativeNotEntered = status === VpnStatus.Connecting && !connectedService;
-    let stoppingServiceId = serviceId;
-    let stoppingContext = serviceContext ?? context;
-    lastStopCompleted = false;
-    // 用户主动停止：清除「会话曾连接」标记（冷启动不再自动恢复）
-    const preferenceSave = (async (): Promise<boolean> => {
-      try {
-        const s = Settings.load(context); s.vpnWasConnected = false;
-        await Settings.save(context, s, ['vpnWasConnected']); return true;
-      } catch (_) { Logger.error(TAG, 'disconnect preference save failed'); return false; }
-    })();
-    // 用户主动停止：清除残留失败信息，避免断开回调误报
+    revokeIntent('user');
     if (!preserveFailure) {
       lastStartError = '';
       lastStartFailure = null;
     }
+    const instanceId = currentInstanceId;
+    currentInstanceId = '';
+    const stoppingAt = Date.now();
+    phase('stop', 'started', instanceId);
+    const hadSession = status !== VpnStatus.Disconnected || serviceId >= 0 || serviceRemote !== null;
+    if (!hadSession) {
+      try {
+        const s = Settings.load(context);
+        s.vpnWasConnected = false;
+        Settings.save(context, s, ['vpnWasConnected']).catch(() => {});
+      } catch (_) {}
+      return Promise.resolve(true);
+    }
+    const stoppingServiceId = serviceId;
+    const stoppingContext = serviceContext ?? context;
+    clearBindingRefs();
+    appliedSettings = '';
+    pendingSettings = '';
+    tunCreateObserved = false;
+    kernelReadyReported = false;
+    controllerSession = '';
     setStatus(VpnStatus.Disconnecting);
-    const want: Want = { bundleName: context.applicationInfo.name, abilityName: VPN_ABILITY_NAME };
-    stopPending = (async (): Promise<boolean> => {
-      let extensionCompleted = nativeNotEntered;
-      let remote = boundRemote;
-      let disconnectedBinding = false;
-      let reportPendingNativeStop: (() => void) | null = null;
-      if (remote === null && retryUnknown && serviceId < 0) {
-        remote = await bindExistingService(context);
-        connectedService = serviceId >= 0;
-        stoppingServiceId = serviceId;
-        stoppingContext = serviceContext ?? context;
-        if (remote !== null) {
-          try { session = (await readService(remote)).session; startSession = session; } catch (_) {}
+
+    const pending = enqueue(async (): Promise<boolean> => {
+      const want: Want = { bundleName: context.applicationInfo.name, abilityName: VPN_ABILITY_NAME };
+      if (stoppingServiceId >= 0) {
+        try {
+          await stoppingContext.disconnectServiceExtensionAbility(stoppingServiceId);
+        } catch (_) {
+          Logger.warn(TAG, 'service disconnect failed');
         }
-      }
-      if (remote === null && pendingBinding !== null) { remote = await pendingBinding; }
-      if (session.length === 0 && remote !== null) {
-        try { session = (await readService(remote)).session; } catch (_) {}
-      }
-      // The request-scoped IPC ACK covers even an empty recovered session ID.
-      // It cannot be replaced by an old file receipt or a late ACK from another stop.
-      const cleanup = remote !== null ? boundedCleanup(remote, session, `${Date.now()}-stop-${attempt}`) : null;
-      if (cleanup !== null) { extensionCompleted = await cleanup; if (remote !== null) { reportPendingNativeStop = nativePhases(remote, session, attempt, true); } }
-      if (connectedService) {
-        try { await stoppingContext.disconnectServiceExtensionAbility(stoppingServiceId); disconnectedBinding = true; }
-        catch (_) { Logger.error(TAG, 'service disconnect failed'); }
       }
       let systemStopped = false;
       try {
         await vpnExtension.stopVpnExtensionAbility(want);
         systemStopped = true;
-      } catch (_) { Logger.error(TAG, 'VPN Extension stop failed'); }
-      // Even a failed early stop must reclaim a late authorization launch.
-      if (nativeNotEntered && pendingAuthorization !== null) {
-        try { await pendingAuthorization; } catch (_) {}
-        try {
-          await vpnExtension.stopVpnExtensionAbility(want);
-          systemStopped = true;
-        } catch (_) {
-          systemStopped = false;
-          Logger.error(TAG, 'late VPN Extension stop failed');
-        }
+      } catch (_) {
+        Logger.error(TAG, 'VPN Extension stop failed');
       }
-      if (cleanup === null && !nativeNotEntered && systemStopped && session.length > 0) {
-        extensionCompleted = await waitForStopResult(context, session);
+      try {
+        const s = Settings.load(context);
+        s.vpnWasConnected = false;
+        await Settings.save(context, s, ['vpnWasConnected']);
+      } catch (_) {
+        Logger.error(TAG, 'disconnect preference save failed');
       }
-      // Retain the unknown result after failure; a released binding is reacquired
-      // by an explicit retry. Late cleanup cannot clear this result.
-      reportPendingNativeStop?.();
-      const saved = await preferenceSave;
-      const completed = saved && extensionCompleted && systemStopped;
-      lastStopCompleted = completed;
-      phase('stop', completed ? 'success' : 'unknown', session, completed ? '' : 'STOP_NOT_CONFIRMED', Date.now() - stoppingAt);
-      if (completed || disconnectedBinding) {
-        serviceId = -1;
-        serviceContext = null;
-        serviceRemote = null;
-        recoveryBinding = null;
-        if (completed) { authorization = null; }
-      }
-      stopPending = null;
+      phase('stop', systemStopped ? 'success' : 'failed', instanceId,
+        systemStopped ? '' : 'STOP_NOT_CONFIRMED', Date.now() - stoppingAt);
       setStatus(VpnStatus.Disconnected);
-      return completed;
-    })();
-    return stopPending;
+      return systemStopped;
+    });
+    stopPending = pending;
+    pending.then(() => {
+      if (stopPending === pending) { stopPending = null; }
+    }, () => {
+      if (stopPending === pending) { stopPending = null; }
+    });
+    return pending;
   }
 }

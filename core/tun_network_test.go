@@ -10,7 +10,7 @@ import (
 func TestSystemTunNetworkContract(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		opts := defaultTunOptions(37, enabled)
-		if opts.MTU != 9000 || opts.FileDescriptor != 37 || opts.AutoRoute || opts.AutoDetectInterface || opts.Stack != constant.TunGvisor {
+		if opts.MTU != 1400 || opts.FileDescriptor != 37 || opts.AutoRoute || opts.AutoDetectInterface || opts.Stack != constant.TunGvisor {
 			t.Fatal("system-fd ownership, matching MTU or gVisor changed")
 		}
 		if len(opts.Inet4Address) != 1 || opts.Inet4Address[0] != netip.MustParsePrefix("172.19.0.1/30") {
