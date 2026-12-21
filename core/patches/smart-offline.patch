@@ -1,18 +1,19 @@
 --- a/component/smart/lightgbm/lightgbm.go
 +++ b/component/smart/lightgbm/lightgbm.go
-@@ -1,11 +1,9 @@
+@@ -1,21 +1,15 @@
  package lightgbm
  
  import (
 -	"context"
  	"fmt"
- 	"io"
+-	"io"
  	"math"
 -	"net/http"
  	"net/netip"
- 	"os"
+-	"os"
  	"regexp"
-@@ -14,8 +12,6 @@
+ 	"strconv"
+ 	"strings"
  	"sync"
  	"time"
  
@@ -21,7 +22,7 @@
  	"github.com/metacubex/mihomo/component/smart"
  	C "github.com/metacubex/mihomo/constant"
  	"github.com/metacubex/mihomo/log"
-@@ -44,7 +40,6 @@
+@@ -44,7 +38,6 @@
  
  var (
  	smartModel  *WeightModel
@@ -29,7 +30,7 @@
  	modelOnce   sync.Once
  	lgbmUrl     string
  
-@@ -536,52 +531,12 @@
+@@ -536,52 +529,12 @@
  	}
  }
  
@@ -85,7 +86,7 @@
  }
  
  func (m *WeightModel) loadModel(path string) error {
-@@ -624,25 +579,7 @@
+@@ -624,25 +577,7 @@
  }
  
  func ReloadModel() {
@@ -112,7 +113,7 @@
  }
  
  func SetLgbmUrl(newUrl string) {
-@@ -653,29 +590,9 @@
+@@ -653,29 +588,9 @@
  	return lgbmUrl
  }
  
