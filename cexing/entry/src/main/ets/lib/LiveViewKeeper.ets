@@ -8,7 +8,7 @@ import { UiText } from './UiText';
  * 复用同一套运行逻辑；未授权或设备不支持时自动回落至 dataTransfer 普通路径。
  */
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { wantAgent, common } from '@kit.AbilityKit';
+import { wantAgent, WantAgent, common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { CoreApi, formatRate } from './CoreApi';
 import { Settings } from './Settings';
@@ -133,18 +133,14 @@ export namespace LiveViewKeeper {
   const reapplyLog: number[] = [];
 
   async function requestBackgroundTask(ctx: common.UIAbilityContext,
-    agent: object): Promise<backgroundTaskManager.ContinuousTaskNotification> {
+    agent: WantAgent): Promise<backgroundTaskManager.ContinuousTaskNotification> {
     if (TASK_KEEPING_ENABLED) {
       try {
-        const modes = backgroundTaskManager.BackgroundTaskMode as unknown as Record<string, number>;
-        const taskKeepingMode = modes['MODE_TASK_KEEPING'];
-        if (typeof taskKeepingMode === 'number') {
-          const enhanced = new backgroundTaskManager.ContinuousTaskRequest();
-          enhanced.backgroundTaskModes = [taskKeepingMode as backgroundTaskManager.BackgroundTaskMode];
-          enhanced.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_LIVE_VIEW_NOTIFICATION];
-          enhanced.wantAgent = agent as common.WantAgent;
-          return await backgroundTaskManager.startBackgroundRunning(ctx, enhanced);
-        }
+        const enhanced = new backgroundTaskManager.ContinuousTaskRequest();
+        enhanced.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_TASK_KEEPING];
+        enhanced.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_LIVE_VIEW_NOTIFICATION];
+        enhanced.wantAgent = agent;
+        return await backgroundTaskManager.startBackgroundRunning(ctx, enhanced);
       } catch (e) {
         Logger.warn(TAG, 'taskKeeping unavailable, falling back to dataTransfer: ' + errMsg(e));
       }
@@ -152,7 +148,7 @@ export namespace LiveViewKeeper {
     const request = new backgroundTaskManager.ContinuousTaskRequest();
     request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_DATA_TRANSFER];
     request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_LIVE_VIEW_NOTIFICATION];
-    request.wantAgent = agent as common.WantAgent;
+    request.wantAgent = agent;
     return await backgroundTaskManager.startBackgroundRunning(ctx, request);
   }
 

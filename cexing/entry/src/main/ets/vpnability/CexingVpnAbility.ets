@@ -250,14 +250,16 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       this.startupPhase = 'config';
       const selected = await this.buildCoreConfig();
       activeFile = selected.file;
+      let usedLkg = selected.isLkg;
 
       this.startupPhase = 'core-start';
       let startErr: string = await core.startTun(fd, selected.content, overridesJson);
-      if (startErr && !selected.isLkg && activeFile.length > 0) {
+      if (startErr && !usedLkg && activeFile.length > 0) {
         // 当前快照损坏时，自动回退同一配置的 LKG 快照重试一次。
         const lkg = ProfileStore.getLkgContent(this.context, activeFile);
         if (lkg !== null && lkg.length > 0) {
           Logger.warn(TAG, `current snapshot failed (${activeFile}), falling back to LKG`);
+          usedLkg = true;
           startErr = await core.startTun(fd, lkg, overridesJson);
         }
       }
@@ -266,7 +268,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
         throw new Error(startErr);
       }
       this.coreStarted = true;
-      if (activeFile.length > 0) {
+      if (!usedLkg && activeFile.length > 0) {
         try {
           ProfileStore.markVerified(this.context, activeFile);
         } catch (e) {
