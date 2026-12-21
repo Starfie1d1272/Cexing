@@ -22,24 +22,19 @@
   </p>
 </div>
 
-## 为什么做策星
+## 简介
 
-手机代理工具最常让人疲惫的两件事，一是**在手机上折腾复杂的 YAML 规则和几十个策略组**，二是**切网、息屏或机场改名后断连、卡死甚至把 AI 流量漏到直连**。
+策星是一款面向 HarmonyOS 6（API 22+）的开源代理客户端。导入自己的 Clash / Mihomo 订阅后，日常代理与分流由内置的 Mihomo Smart 统计策略自动接管；ChatGPT、Claude、Gemini、Copilot 等 AI 服务独立分组，可在首页按需固定节点。
 
-策星不做全能 YAML 编辑器，而是把重心收束到一件事：**为 HarmonyOS 6（API 22+）提供一套“导入即用、后台克制、AI 出口可控”的原生代理体验**。原生界面只保留连接、订阅、设置三个清爽入口；复杂规则由内核统一托管；需要看实时连接、测速、日志或手工干预时，一键打开随包内置的离线 Zashboard 面板。
+原生界面保留连接、订阅、设置三个入口，覆盖日常开关、订阅管理、AI 出口选择和基础网络设置。需要查看实时连接、节点延迟、规则命中或日志时，可以直接打开随包内置的离线 Zashboard 面板。
 
 ## 核心特性
 
-- **导入即用的纯 Smart 托管分流**
-  导入任意 Clash / Mihomo 订阅（URL、本地文件或剪贴板）时，策星自动提取有效节点，丢弃容易冲突的上游规则与 DNS 覆盖，由内核统一渲染 **Mihomo Smart 统计选线策略** 与编译内置的离线 `.mrs` 规则 + `geoip.metadb`。无需下载外部模型，也不依赖运行时联网拉取规则。
-- **独立 AI 出口与防泄漏兜底**
-  针对 ChatGPT / OpenAI、Claude、Gemini、Copilot 等主流 AI 服务提供独立出口分组：默认自动择优，也可在首页一键为单个或全部 AI 服务固定指定节点。订阅更新后若固定节点被移除，受影响的 AI 组会安全降级为 `REJECT` 并提示重新选择，避免阻断冷启动或静默回落直连。
-- **面向鸿蒙原生的底层架构**
-  独立 `CexingVpnAbility` 持有系统 TUN（系统与 Go 两端统一 MTU 1400、`OH_NetConn_BindSocket` 物理网口防环路、可选双栈 IPv6），经 C++ 单线程 NAPI worker 隔离 Go runtime（仅保留 4 个最小 C ABI）；配合实况窗、长时任务与最近有效配置（LKG）回滚机制，让切网恢复和异常排查更可控。
-- **随包内置离线 Zashboard 面板**
-  基于自维护 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard)（`cexing-host` 分支，同步上游 v3.31.0）构建并随 HAP 离线打包，经回环地址与随机 32 字节 Bearer Secret 鉴权，不依赖外部图床、CDN 或运行时下载。
-- **本地优先与脱敏诊断**
-  订阅、节点与偏好全部保存在本机应用私有沙箱，零遥测、零云端上传。遇到异常时可在「设置 → 诊断」一键导出结构化脱敏支持包（自动脱敏订阅 URL、节点凭据、认证头与控制面令牌），详见 [隐私声明](docs/privacy.md)。
+- **Smart 托管分流**：支持 URL、本地文件和剪贴板导入 Clash / Mihomo 订阅。导入时只提取可用节点，由内核统一生成 Mihomo Smart 统计选线策略，搭配编译内置的离线 `.mrs` 规则和 `geoip.metadb`，运行时不额外下载规则或模型。
+- **独立 AI 出口**：为 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务单独分组，默认跟随 Smart 自动选线，也支持在首页单独固定节点。订阅更新后若固定节点消失，对应 AI 组会降级为 `REJECT` 并提示重选，避免静默回落直连。
+- **HarmonyOS 原生架构**：独立 `CexingVpnAbility` 持有系统 TUN（系统与 Go 侧统一 MTU 1400、`OH_NetConn_BindSocket` 物理网口防环路、可选双栈 IPv6），经 C++ 单线程 NAPI worker 隔离 Go runtime（4 个 C ABI），配合实况窗、长时任务与最近有效配置（LKG）回滚。
+- **内置离线 Zashboard**：基于自维护 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard)（`cexing-host` 分支，同步上游 v3.31.0）构建并随 HAP 离线打包，通过回环地址与随机 32 字节 Bearer Secret 鉴权。
+- **本地存储与脱敏诊断**：订阅、节点与偏好均保存在应用私有沙箱，无遥测上报；「设置 → 诊断」可按需导出结构化支持包，自动脱敏订阅 URL、节点凭据、认证头与控制面令牌，详见 [隐私声明](docs/privacy.md)。
 
 ## 三步上手
 
