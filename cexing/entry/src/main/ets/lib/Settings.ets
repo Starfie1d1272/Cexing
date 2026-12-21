@@ -20,8 +20,8 @@ export class AppSettings {
   accessList: string[] = [];
   /** 后台实况窗记忆的 Selector 名 */
   mainGroup: string = '';
-  /** 内核运行模式 rule|global|direct；空串=未显式选择，沿用激活配置自带 mode */
-  mode: string = '';
+  /** 内核运行模式 rule|global|direct；默认 rule */
+  mode: string = 'rule';
   /** 订阅自动更新开关 */
   autoUpdate: boolean = false;
   /** 自动更新间隔（小时） */
@@ -88,7 +88,8 @@ export namespace Settings {
       s.accessMode = p.getSync('accessMode', 'all') as string;
       s.accessList = p.getSync('accessList', [] as string[]) as string[];
       s.mainGroup = p.getSync('mainGroup', '') as string;
-      s.mode = p.getSync('mode', '') as string;
+      const savedMode = p.getSync('mode', 'rule') as string;
+      s.mode = (savedMode === 'rule' || savedMode === 'global' || savedMode === 'direct') ? savedMode : 'rule';
       s.autoUpdate = p.getSync('autoUpdate', false) as boolean;
       s.autoUpdateIntervalHours = p.getSync('autoUpdateIntervalHours', 24) as number;
       s.autoRestore = p.getSync('autoRestore', true) as boolean;

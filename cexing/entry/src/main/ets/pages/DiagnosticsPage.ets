@@ -243,85 +243,90 @@ export struct DiagnosticsPage {
   }
 
   build() {
-    Column({ space: 20 }) {
+    Column({ space: 16 }) {
       Scroll() {
         Column({ space: 16 }) {
           BackgroundNotice({ status: this.status, detailsOpen: this.detailsOpen })
           Text(UiText.get($r('app.string.diag_connection_check'))).fontSize(26).fontWeight(FontWeight.Bold).fontColor(UI.ink).width('100%')
+
           Column() {
             Row({ space: 16 }) {
               Text(UiText.get($r('app.string.home_connection_state'))).fontSize(15).fontColor(UI.ink).layoutWeight(1)
               Text(this.connection()).fontSize(14).fontColor(UI.muted).textAlign(TextAlign.End)
-            }.width('100%').constraintSize({ minHeight: 64 }).padding(18)
+            }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 18, right: 18, top: 14, bottom: 14 })
             Divider().color(UI.line).margin({ left: 18, right: 18 })
-            Column({ space: 8 }) {
-              Text(UiText.get($r('app.string.diag_local_service'))).fontSize(13).fontColor(UI.muted)
-              Text(this.status === VpnStatus.Connected ? this.control : UiText.get($r('app.string.diag_offline'))).fontSize(17).fontColor(UI.ink).width('100%')
-            }.width('100%').padding(18).alignItems(HorizontalAlign.Start)
+            Row({ space: 16 }) {
+              Text(UiText.get($r('app.string.diag_local_service'))).fontSize(15).fontColor(UI.ink).layoutWeight(1)
+              Text(this.status === VpnStatus.Connected ? this.control : UiText.get($r('app.string.diag_offline')))
+                .fontSize(14).fontColor(this.control === UiText.get($r('app.string.diag_timeout')) ? UI.error : UI.muted).textAlign(TextAlign.End)
+            }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 18, right: 18, top: 14, bottom: 14 })
           }.width('100%').borderRadius(24).backgroundColor(UI.surface)
+
           if (this.control === UiText.get($r('app.string.diag_timeout'))) {
-            Text(UiText.get($r('app.string.diag_retry_timeout'))).fontSize(14).fontColor(UI.error).width('100%')
+            Text(UiText.get($r('app.string.diag_retry_timeout'))).fontSize(13).fontColor(UI.error).width('100%')
           }
           if (VpnController.getLastStartFailure() !== null) {
             Text(UiText.get($r('app.string.diag_last_failure'), ConnectionFailures.label(VpnController.getLastStartFailure()!)))
-              .fontSize(14).fontColor(UI.error).width('100%')
+              .fontSize(13).fontColor(UI.error).width('100%')
           }
-          Button(this.detailsOpen ? UiText.get($r('app.string.diag_collapse')) : UiText.get($r('app.string.diag_details'))).constraintSize({ minHeight: 48 })
-            .backgroundColor(UI.surface).fontColor(UI.accentText).accessibilityDescription(this.detailsOpen ? UiText.get($r('app.string.a11y_expanded')) : UiText.get($r('app.string.a11y_collapsed')))
+          if (this.checkLines.length > 0) {
+            Column({ space: 6 }) {
+              ForEach(this.checkLines, (line: string) => {
+                Text(line).fontSize(13).fontColor(UI.muted).width('100%')
+              }, (line: string) => line)
+            }.width('100%').padding(14).borderRadius(18).backgroundColor(UI.surface)
+          }
+
+          Button(this.busy ? UiText.get($r('app.string.action_working')) : UiText.get($r('app.string.diag_check_service')))
+            .width('100%').constraintSize({ minHeight: 52 })
+            .backgroundColor(UI.action).fontColor(UI.onAccent)
+            .enabled(!this.busy && this.status === VpnStatus.Connected)
+            .onClick(() => this.check())
+
+          Button(UiText.get($r('app.string.diag_save_bundle')))
+            .width('100%').constraintSize({ minHeight: 48 })
+            .backgroundColor(UI.soft).fontColor(UI.accentText)
+            .enabled(!this.busy)
+            .onClick(() => this.exportSupport(false))
+
+          if (this.exportMessage !== '') {
+            Text(this.exportMessage).fontSize(13).fontColor(UI.muted).width('100%')
+          }
+
+          Button(this.detailsOpen ? '收起更多工具' : '更多工具')
+            .width('100%').constraintSize({ minHeight: 46 })
+            .backgroundColor(UI.surface).fontColor(UI.muted)
+            .accessibilityDescription(this.detailsOpen ? UiText.get($r('app.string.a11y_expanded')) : UiText.get($r('app.string.a11y_collapsed')))
             .onClick(() => { this.detailsOpen = !this.detailsOpen; })
+
           if (this.detailsOpen) {
-            LiveViewStrategyPicker({ status: this.status })
-            if (this.checkedAt !== '') {
-              Text(UiText.get($r('app.string.diag_checked_at'), this.checkedAt)).fontSize(12).fontColor(UI.muted).width('100%')
-            }
-            Text(UiText.get($r('app.string.diag_check_scope')))
-              .fontSize(14).fontColor(UI.muted).width('100%')
-            Button(UiText.get($r('app.string.diag_check_dns'))).backgroundColor(UI.soft).fontColor(UI.ink).constraintSize({ minHeight: 48 }).enabled(!this.busy && this.status === VpnStatus.Connected).onClick(() => this.check('dns'))
-            Button(UiText.get($r('app.string.diag_read_proxies'))).backgroundColor(UI.soft).fontColor(UI.ink).constraintSize({ minHeight: 48 }).enabled(!this.busy && this.status === VpnStatus.Connected).onClick(() => this.chooseProxy())
-            if (this.proxyNames.length > 0) {
-              Select(this.proxyNames.map((name: string): SelectOption => ({ value: name }))).constraintSize({ minHeight: 48 }).backgroundColor(UI.soft).fontColor(UI.ink)
-                .accessibilityText(UiText.get($r('app.string.diag_choose_proxy')))
-                .selected(this.proxyNames.indexOf(this.proxyName)).value(this.proxyName || UiText.get($r('app.string.diag_choose_proxy')))
-                .onSelect((index: number) => { this.proxyName = this.proxyNames[index]; })
-            }
-            Button(UiText.get($r('app.string.diag_check_proxy'))).backgroundColor(UI.soft).fontColor(UI.ink).constraintSize({ minHeight: 48 }).enabled(!this.busy && this.status === VpnStatus.Connected && this.proxyName.length > 0)
-              .accessibilityDescription(this.status !== VpnStatus.Connected ? UiText.get($r('app.string.diag_connect_first')) :
-                (this.proxyName.length === 0 ? UiText.get($r('app.string.diag_proxy_first')) : ''))
-              .onClick(() => this.check('connection'))
-            Button(UiText.get($r('app.string.diag_check_delay'))).backgroundColor(UI.soft).fontColor(UI.ink).constraintSize({ minHeight: 48 }).enabled(!this.busy && this.status === VpnStatus.Connected && this.proxyName.length > 0)
-              .accessibilityDescription(this.status !== VpnStatus.Connected ? UiText.get($r('app.string.diag_connect_first')) :
-                (this.proxyName.length === 0 ? UiText.get($r('app.string.diag_proxy_first')) : ''))
-              .onClick(() => this.check('delay'))
-            ForEach(this.checkLines, (line: string) => { Text(line).fontSize(13).fontColor(UI.muted).width('100%') })
-            Text(UiText.get($r('app.string.diag_bandwidth_not_run'))).fontSize(13).fontColor(UI.muted).width('100%')
-            Text(UiText.get($r('app.string.diag_visit_site')))
-              .fontSize(14).fontColor(UI.muted).width('100%')
-            Text(VpnController.getKernelReadyReported() ? UiText.get($r('app.string.diag_kernel_ready')) : UiText.get($r('app.string.diag_kernel_waiting')))
-              .fontSize(14).fontColor(UI.muted).width('100%')
-      Button(UiText.get($r('app.string.diag_share'))).width('100%').constraintSize({ minHeight: 48 }).enabled(!this.busy)
-        .backgroundColor(UI.soft).fontColor(UI.accentText).onClick(() => this.exportSupport(true))
-      Button(UiText.get($r('app.string.diag_copy_summary'))).width('100%').constraintSize({ minHeight: 48 })
-        .backgroundColor(UI.soft).fontColor(UI.accentText).onClick(() => this.copySummary())
-      Button(UiText.get($r('app.string.diag_feedback'))).width('100%').constraintSize({ minHeight: 48 })
-        .backgroundColor(UI.soft).fontColor(UI.accentText).onClick(() => this.openFeedback())
+            Column({ space: 10 }) {
+              Button(UiText.get($r('app.string.diag_check_dns'))).width('100%').constraintSize({ minHeight: 46 })
+                .backgroundColor(UI.soft).fontColor(UI.ink).enabled(!this.busy && this.status === VpnStatus.Connected)
+                .onClick(() => this.check('dns'))
+              Button(UiText.get($r('app.string.diag_share'))).width('100%').constraintSize({ minHeight: 46 })
+                .backgroundColor(UI.soft).fontColor(UI.accentText).enabled(!this.busy)
+                .onClick(() => this.exportSupport(true))
+              Button(UiText.get($r('app.string.diag_repair_resources'))).width('100%').constraintSize({ minHeight: 46 })
+                .backgroundColor(UI.soft).fontColor(UI.ink).enabled(!this.busy)
+                .onClick(() => { this.navStack.pushPath({ name: 'resources' }); })
+              Button(UiText.get($r('app.string.diag_copy_summary'))).width('100%').constraintSize({ minHeight: 46 })
+                .backgroundColor(UI.soft).fontColor(UI.ink)
+                .onClick(() => this.copySummary())
+              Button(UiText.get($r('app.string.diag_feedback'))).width('100%').constraintSize({ minHeight: 46 })
+                .backgroundColor(UI.soft).fontColor(UI.ink)
+                .onClick(() => this.openFeedback())
+              if (this.bundleFacts.length > 0) {
+                Column({ space: 4 }) {
+                  ForEach(this.bundleFacts, (fact: string) => {
+                    Text(fact).fontSize(12).fontColor(UI.muted).width('100%')
+                  }, (fact: string) => fact)
+                }.width('100%').padding({ top: 4 })
+              }
+            }.width('100%').padding(14).borderRadius(20).backgroundColor(UI.surface)
           }
-      Button(this.busy ? UiText.get($r('app.string.action_working')) : UiText.get($r('app.string.diag_check_service'))).width('100%').constraintSize({ minHeight: 56 })
-        .backgroundColor(UI.action).fontColor(UI.onAccent).enabled(!this.busy && this.status === VpnStatus.Connected).onClick(() => this.check())
-      Button(UiText.get($r('app.string.diag_repair_resources'))).width('100%').constraintSize({ minHeight: 48 })
-        .backgroundColor(UI.soft).fontColor(UI.ink).enabled(!this.busy)
-        .onClick(() => { this.navStack.pushPath({ name: 'resources' }); })
-      Button(UiText.get($r('app.string.diag_save_bundle'))).width('100%').constraintSize({ minHeight: 48 }).enabled(!this.busy)
-        .backgroundColor(UI.soft).fontColor(UI.accentText).onClick(() => this.exportSupport(false))
-      if (this.exportMessage !== '') { Text(this.exportMessage).fontSize(14).fontColor(UI.muted).width('100%') }
-      if (this.detailsOpen && this.bundleFacts.length > 0) {
-        Text(UiText.get($r('app.string.diag_evidence_scope'))).fontSize(16).fontColor(UI.ink).width('100%')
-        ForEach(this.bundleFacts, (fact: string) => { Text(fact).fontSize(13).fontColor(UI.muted).width('100%') })
-      }
-      Button(UiText.get($r('app.string.action_open_panel'))).width('100%').constraintSize({ minHeight: 48 })
-        .backgroundColor(UI.soft).fontColor(UI.accentText).enabled(this.status === VpnStatus.Connected)
-        .onClick(() => { this.navStack.pushPath({ name: 'zashboard' }); })
         }.width('100%')
-      }.width('100%').layoutWeight(1)
+      }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
     }.width('100%').height('100%').padding(24).backgroundColor(UI.paper).constraintSize({ maxWidth: 760 }).alignSelf(ItemAlign.Center)
   }
 }

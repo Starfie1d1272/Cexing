@@ -72,8 +72,7 @@ export struct HomePage {
   @State aiNodes: string[] = [];
   @State aiNodesLoading: boolean = false;
   @State aiSaving: boolean = false;
-  @State showServiceOverrides: boolean = false;
-  @State activeServicePicker: string = ''; // '' | 'openai' | 'claude' | 'gemini'
+  @State aiPickerTarget: string = ''; // '' | 'default' | 'openai' | 'claude' | 'gemini'
 
   private lastTrafficAt: number = 0;
   private freshnessTimer: number = -1;
@@ -316,7 +315,7 @@ export struct HomePage {
   }
 
   private openAiSheet(): void {
-    this.activeServicePicker = '';
+    this.aiPickerTarget = '';
     this.showAiSheet = true;
     this.loadAiNodes();
   }
@@ -398,6 +397,7 @@ export struct HomePage {
     if (mode === 'fixed' && fixedProxy !== undefined && fixedProxy.length > 0) {
       next.fixedProxy = fixedProxy;
     }
+    this.aiPickerTarget = '';
     this.saveAiPolicy(next);
   }
 
@@ -415,8 +415,30 @@ export struct HomePage {
       fixedProxy: this.aiFixedProxy.length > 0 ? this.aiFixedProxy : undefined,
       serviceOverrides: nextOverrides
     };
-    this.activeServicePicker = '';
+    this.aiPickerTarget = '';
     this.saveAiPolicy(next);
+  }
+
+  private pickerTitle(): string {
+    if (this.aiPickerTarget === 'openai') { return 'ChatGPT / OpenAI'; }
+    if (this.aiPickerTarget === 'claude') { return 'Claude'; }
+    if (this.aiPickerTarget === 'gemini') { return 'Gemini'; }
+    return '指定默认 AI 节点';
+  }
+
+  private isNodeSelectedForTarget(node: string): boolean {
+    if (this.aiPickerTarget === 'default') {
+      return this.aiPolicyMode === 'fixed' && this.aiFixedProxy === node;
+    }
+    return this.serviceOverrideValue(this.aiPickerTarget) === node;
+  }
+
+  private selectNodeForTarget(node: string): void {
+    if (this.aiPickerTarget === 'default') {
+      this.setTopAiMode('fixed', node);
+    } else if (this.aiPickerTarget.length > 0) {
+      this.setServiceOverride(this.aiPickerTarget, node);
+    }
   }
 
   private serviceOverrideValue(serviceKey: string): string {
@@ -576,92 +598,80 @@ export struct HomePage {
 
   @Builder
   ServiceOverrideRow(serviceKey: string, title: string) {
-    Column({ space: 6 }) {
-      Button({ type: ButtonType.Normal }) {
-        Row() {
-          Text(title).fontSize(15).fontColor(UI.ink).layoutWeight(1)
-          Text(this.serviceOverrideLabel(serviceKey)).fontSize(13).fontColor(UI.muted)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ right: 6 })
-          SymbolGlyph(this.activeServicePicker === serviceKey ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
-            .fontSize(14).fontColor([UI.muted]).accessibilityLevel('no')
-        }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 46 })
-      .borderRadius(14)
-      .backgroundColor(UI.soft)
-      .onClick(() => {
-        this.activeServicePicker = this.activeServicePicker === serviceKey ? '' : serviceKey;
-      })
-
-      if (this.activeServicePicker === serviceKey) {
-        Column({ space: 4 }) {
-          this.AiSheetOption('继承默认', this.serviceOverrideValue(serviceKey) === '',
-            () => { this.setServiceOverride(serviceKey, ''); })
-          this.AiSheetOption('自动优选', this.serviceOverrideValue(serviceKey) === 'auto',
-            () => { this.setServiceOverride(serviceKey, 'auto'); })
-          this.AiSheetOption('暂停此服务', this.serviceOverrideValue(serviceKey) === 'paused',
-            () => { this.setServiceOverride(serviceKey, 'paused'); })
-          ForEach(this.aiNodes, (node: string) => {
-            this.AiSheetOption(node, this.serviceOverrideValue(serviceKey) === node,
-              () => { this.setServiceOverride(serviceKey, node); })
-          }, (node: string) => `${serviceKey}-${node}`)
-        }.width('100%').padding({ left: 8, right: 8 })
-      }
-    }.width('100%')
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 8 }) {
+        Text(title).fontSize(15).fontColor(UI.ink).layoutWeight(1)
+        Text(this.serviceOverrideLabel(serviceKey))
+          .fontSize(13)
+          .fontColor(this.serviceOverrideValue(serviceKey).length > 0 ? UI.accentText : UI.muted)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '48%' })
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(14).fontColor([UI.muted]).accessibilityLevel('no')
+      }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 48 })
+    .borderRadius(16)
+    .backgroundColor(Color.Transparent)
+    .enabled(!this.aiSaving)
+    .onClick(() => { this.aiPickerTarget = serviceKey; })
   }
 
   @Builder
   AiEgressSheet() {
-    Scroll() {
-      Column({ space: 14 }) {
+    Column({ space: 14 }) {
+      if (this.aiPickerTarget.length === 0) {
         Text('AI 出口').fontSize(20).fontWeight(FontWeight.Bold).fontColor(UI.ink).width('100%')
-        if (this.managedStatus?.aiStatus === 'needs_selection') {
-          Text('当前订阅无推荐的非香港地区节点，请指定信任节点或仅暂停 AI 出口。')
-            .fontSize(13).fontColor(UI.error).width('100%')
-        }
-        Column({ space: 4 }) {
-          this.AiSheetOption('自动优选', this.aiPolicyMode === 'auto', () => { this.setTopAiMode('auto'); })
-          this.AiSheetOption('暂停 AI 出口', this.aiPolicyMode === 'paused', () => { this.setTopAiMode('paused'); })
-        }.width('100%').padding(6).backgroundColor(UI.surface).borderRadius(20)
-
-        Column({ space: 6 }) {
-          Row() {
-            Text('指定节点').fontSize(13).fontColor(UI.muted).layoutWeight(1)
-            if (this.aiNodesLoading) {
-              LoadingProgress().width(14).height(14).color(UI.accent)
+        Scroll() {
+          Column({ space: 14 }) {
+            if (this.managedStatus?.aiStatus === 'needs_selection') {
+              Text('当前订阅无推荐的非香港地区节点，请指定信任节点或暂停 AI 出口。')
+                .fontSize(13).fontColor(UI.error).width('100%')
             }
-          }.width('100%').padding({ left: 6, right: 6 })
-          if (this.status !== VpnStatus.Connected) {
-            Text('连接后可从当前订阅的全部节点中直接选择。').fontSize(13).fontColor(UI.muted).width('100%').padding({ left: 6 })
-          } else if (!this.aiNodesLoading && this.aiNodes.length === 0) {
-            Text('未获取到可选节点。').fontSize(13).fontColor(UI.muted).width('100%').padding({ left: 6 })
-          } else {
-            ForEach(this.aiNodes, (node: string) => {
-              this.AiSheetOption(node, this.aiPolicyMode === 'fixed' && this.aiFixedProxy === node,
-                () => { this.setTopAiMode('fixed', node); })
-            }, (node: string) => node)
-          }
-        }.width('100%').padding(6).backgroundColor(UI.surface).borderRadius(20)
+            Column({ space: 4 }) {
+              Text('默认 AI 出口').fontSize(12).fontColor(UI.muted).width('100%').padding({ left: 10, top: 4, bottom: 2 })
+              this.AiSheetOption('自动优选', this.aiPolicyMode === 'auto', () => { this.setTopAiMode('auto'); })
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 8 }) {
+                  Text('固定节点')
+                    .fontSize(15)
+                    .fontColor(this.aiPolicyMode === 'fixed' ? UI.accentText : UI.ink)
+                    .fontWeight(this.aiPolicyMode === 'fixed' ? FontWeight.Medium : FontWeight.Regular)
+                    .layoutWeight(1)
+                  Text(this.aiPolicyMode === 'fixed' && this.aiFixedProxy.length > 0 ? this.aiFixedProxy : '选择节点')
+                    .fontSize(13)
+                    .fontColor(this.aiPolicyMode === 'fixed' ? UI.accentText : UI.muted)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: '48%' })
+                  SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([UI.muted]).accessibilityLevel('no')
+                }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 })
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 48 })
+              .borderRadius(16)
+              .backgroundColor(this.aiPolicyMode === 'fixed' ? UI.soft : Color.Transparent)
+              .enabled(!this.aiSaving)
+              .onClick(() => { this.aiPickerTarget = 'default'; })
+              this.AiSheetOption('暂停 AI 出口', this.aiPolicyMode === 'paused', () => { this.setTopAiMode('paused'); })
+            }.width('100%').padding(6).backgroundColor(UI.surface).borderRadius(20)
 
-        Column({ space: 8 }) {
-          Button({ type: ButtonType.Normal }) {
-            Row() {
-              Text('按服务覆盖').fontSize(15).fontWeight(FontWeight.Medium).fontColor(UI.ink).layoutWeight(1)
-              SymbolGlyph(this.showServiceOverrides ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
-                .fontSize(14).fontColor([UI.muted]).accessibilityLevel('no')
-            }.width('100%').padding({ left: 8, right: 8, top: 6, bottom: 6 })
-          }
-          .width('100%')
-          .backgroundColor(Color.Transparent)
-          .onClick(() => { this.showServiceOverrides = !this.showServiceOverrides; })
-
-          if (this.showServiceOverrides) {
-            this.ServiceOverrideRow('openai', 'OpenAI / ChatGPT')
-            this.ServiceOverrideRow('claude', 'Claude')
-            this.ServiceOverrideRow('gemini', 'Gemini')
-          }
-        }.width('100%').padding(8).backgroundColor(UI.surface).borderRadius(20)
+            Column({ space: 2 }) {
+              Text('按服务单独指定').fontSize(12).fontColor(UI.muted).width('100%').padding({ left: 10, top: 4, bottom: 2 })
+              this.ServiceOverrideRow('openai', 'ChatGPT / OpenAI')
+              Divider().color(UI.line).margin({ left: 14, right: 14 })
+              this.ServiceOverrideRow('claude', 'Claude')
+              Divider().color(UI.line).margin({ left: 14, right: 14 })
+              this.ServiceOverrideRow('gemini', 'Gemini')
+            }.width('100%').padding(6).backgroundColor(UI.surface).borderRadius(20)
+          }.width('100%').padding({ bottom: 8 })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .nestedScroll({ scrollForward: NestedScrollMode.PARENT_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
 
         Button('完成')
           .width('100%')
@@ -669,8 +679,74 @@ export struct HomePage {
           .backgroundColor(UI.action)
           .fontColor(UI.onAccent)
           .onClick(() => { this.showAiSheet = false; })
-      }.width('100%').padding(20)
-    }.width('100%')
+      } else {
+        Row({ space: 10 }) {
+          Button('返回', { type: ButtonType.Normal })
+            .constraintSize({ minHeight: 36 })
+            .padding({ left: 12, right: 12 })
+            .borderRadius(14)
+            .fontSize(14)
+            .backgroundColor(UI.soft)
+            .fontColor(UI.ink)
+            .onClick(() => { this.aiPickerTarget = ''; })
+          Text(this.pickerTitle())
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(UI.ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (this.aiNodesLoading) {
+            LoadingProgress().width(16).height(16).color(UI.accent)
+          }
+        }.width('100%')
+
+        List({ space: 4 }) {
+          if (this.aiPickerTarget !== 'default') {
+            ListItem() {
+              this.AiSheetOption('继承默认 AI 出口', this.serviceOverrideValue(this.aiPickerTarget) === '',
+                () => { this.setServiceOverride(this.aiPickerTarget, ''); })
+            }
+            ListItem() {
+              this.AiSheetOption('自动优选', this.serviceOverrideValue(this.aiPickerTarget) === 'auto',
+                () => { this.setServiceOverride(this.aiPickerTarget, 'auto'); })
+            }
+            ListItem() {
+              this.AiSheetOption('暂停此服务', this.serviceOverrideValue(this.aiPickerTarget) === 'paused',
+                () => { this.setServiceOverride(this.aiPickerTarget, 'paused'); })
+            }
+          } else {
+            ListItem() {
+              this.AiSheetOption('自动优选', this.aiPolicyMode === 'auto', () => { this.setTopAiMode('auto'); })
+            }
+          }
+          if (this.status !== VpnStatus.Connected) {
+            ListItem() {
+              Text('连接后可从当前订阅的全部节点中直接选择。')
+                .fontSize(13).fontColor(UI.muted).width('100%').padding(12)
+            }
+          } else if (!this.aiNodesLoading && this.aiNodes.length === 0) {
+            ListItem() {
+              Text('未获取到可选节点。')
+                .fontSize(13).fontColor(UI.muted).width('100%').padding(12)
+            }
+          } else {
+            ForEach(this.aiNodes, (node: string) => {
+              ListItem() {
+                this.AiSheetOption(node, this.isNodeSelectedForTarget(node), () => { this.selectNodeForTarget(node); })
+              }
+            }, (node: string) => `${this.aiPickerTarget}-${node}`)
+          }
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .padding(6)
+        .backgroundColor(UI.surface)
+        .borderRadius(20)
+        .scrollBar(BarState.Auto)
+        .nestedScroll({ scrollForward: NestedScrollMode.PARENT_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
+      }
+    }.width('100%').height('100%').padding({ left: 20, right: 20, top: 16, bottom: 20 })
   }
 
   @Builder

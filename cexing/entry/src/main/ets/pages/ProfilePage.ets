@@ -139,11 +139,19 @@ export struct ProfilePage {
 
   private finishImport(file: string, enableAutoUpdate: boolean = false): void {
     const context = getContext(this) as common.UIAbilityContext;
+    const s = Settings.load(context);
+    const saveFields: string[] = [];
+    if (this.importStrategy !== 'original' && s.mode !== 'rule') {
+      s.mode = 'rule';
+      saveFields.push('mode');
+    }
     if (enableAutoUpdate) {
-      const s = Settings.load(context);
       s.autoUpdate = true;
       s.autoUpdateIntervalHours = 24;
-      Settings.save(context, s, ['autoUpdate', 'autoUpdateIntervalHours']).catch(() => {});
+      saveFields.push('autoUpdate', 'autoUpdateIntervalHours');
+    }
+    if (saveFields.length > 0) {
+      Settings.save(context, s, saveFields).catch(() => {});
     }
     this.releaseExternalImport();
     this.changed();
