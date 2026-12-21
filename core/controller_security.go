@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"core/configpipeline"
-
 	"github.com/metacubex/chi"
 	MHTTP "github.com/metacubex/http"
 	"github.com/metacubex/mihomo/config"
@@ -366,8 +364,8 @@ func parsePlatformConfig(text, overrides string, runtime bool) (*config.Config, 
 	cfg, err := config.ParseRawConfig(raw)
 	if err != nil {
 		if !runtime {
-			if code := configpipeline.MissingGeoSiteCode(err); code != "" {
-				return nil, configpipeline.NewValidationFailure(code)
+			if code := missingGeoSiteCode(err); code != "" {
+				return nil, newValidationFailure(code)
 			}
 		}
 		return nil, errors.New("configuration validation failed")
@@ -524,7 +522,6 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	}
 	// executor does not recreate Controller; system-fd TUN stays host-owned.
 	executor.ApplyConfig(cfg, true)
-	observeAIProbeConfig(text)
 	applyLogOverride(overrides)
 	activeOverrides = overrides
 	kernelDiagnostic("config_reload", "completed", nil, nil)

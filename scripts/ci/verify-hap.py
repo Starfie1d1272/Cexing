@@ -285,24 +285,9 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
             == (root / "third_party/routing-rules" / notice).read_bytes(),
             "bundled routing rule notice: " + notice,
         )
-    model_pin = json.loads((root / "third_party/smart-model/source.json").read_text())
-    model_path = "resources/rawfile/smart/Model.bin"
-    notice_path = "resources/rawfile/smart/LICENSE"
     require(
-        {n for n in names if pathlib.PurePosixPath(n).name.casefold() == "model.bin"}
-        == {model_path},
-        "unreviewed bundled Model.bin path",
-    )
-    require(
-        len(archive.read(model_path)) == model_pin["assetSize"]
-        and sha(archive.read(model_path)) == model_pin["assetSha256"],
-        "bundled Smart model digest",
-    )
-    require(
-        sha(archive.read(notice_path))
-        == model_pin["licenseSha256"]
-        == sha((root / "third_party/smart-model/LICENSE").read_bytes()),
-        "bundled Smart model GPL notice",
+        not [n for n in names if pathlib.PurePosixPath(n).name.casefold() == "model.bin"],
+        "unexpected bundled Model.bin in HAP",
     )
 report.mkdir(parents=True, exist_ok=True)
 identity = {

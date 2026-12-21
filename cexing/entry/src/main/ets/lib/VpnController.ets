@@ -848,10 +848,6 @@ export namespace VpnController {
         recoveryBinding = null;
         if (completed) { authorization = null; }
       }
-      if (completed) {
-        try { ProfileStore.clearApplyUncertain(context); }
-        catch (_) { Logger.error(TAG, 'confirmed stop marker cleanup failed'); }
-      }
       stopPending = null;
       setStatus(VpnStatus.Disconnected);
       return completed;

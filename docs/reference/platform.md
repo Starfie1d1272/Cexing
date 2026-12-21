@@ -2,7 +2,7 @@
 
 ## ABI 与线程
 
-`core/main.go` 保留四个基础兼容导出，同时生产 bridge 必须加载三个扩展；缺少任一个均不可用。
+`core/main.go` 仅保留四个 C ABI 导出，生产 bridge 精确加载并校验全部四项；缺少任一个均不可用。
 
 | ABI | 职责 |
 |---|---|
@@ -10,13 +10,10 @@
 | `mihomoStartTun(fd, config, overrides)` | 使用宿主复制的系统 TUN fd 启动 |
 | `mihomoStop()` | 停止业务监听与 TUN，保留 Go runtime |
 | `mihomoFree(p)` | 释放 Go 返回的 C 字符串 |
-| `mihomoValidateOffline(home, config, overrides)` | 离线完整候选校验/缓存回执，不启动监听 |
-| `mihomoPreviewMerge(home, original, overlay, overrides)` | 返回脱敏合并摘要，不应用配置 |
-| `mihomoVersionAction(home, action)` | 既有版本事务及结构化诊断动作，返回 JSON |
 
 以 Go 声明、生成头文件和 `bridge.cpp` 函数指针为接口事实来源。`scripts/ci/abi_contract.py`
-检查生产符号集与 bridge 类型，Full 检查全部七个生成头文件原型及 ELF 导出。返回的非空
-C 字符串统一由 `mihomoFree` 释放；扩展不绕过 worker 或另建配置发布系统。
+检查生产符号集与 bridge 类型，Full 检查全部四个生成头文件原型及 ELF 导出。返回的非空
+C 字符串统一由 `mihomoFree` 释放；扩展不绕过 worker，UI 层零 `libentry.so` 依赖。
 
 鸿蒙 musl 的主线程 TLS 与 pthread 不同。Go c-shared 调用必须通过 `cpp/bridge.cpp` 单 worker 串行化，NAPI 用 async work，不在主线程直调，不 `dlclose` Go runtime。停止函数只停止业务监听及 TUN。
 

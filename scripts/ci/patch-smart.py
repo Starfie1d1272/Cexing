@@ -33,8 +33,6 @@ patch = Path(__file__).resolve().parents[2] / "core/patches/smart-offline.patch"
 paths = [
     "component/smart/lightgbm/lightgbm.go",
     "component/updater/update_lgbm.go",
-    "hub/route/ohos_smart.go",
-    "hub/route/server.go",
 ]
 download = json.loads(
     subprocess.check_output(
@@ -110,7 +108,6 @@ else:
         file.parent.chmod(file.parent.stat().st_mode | 0o200)
         if file.exists():
             file.chmod(file.stat().st_mode | 0o200)
-    (directory / "hub/route").chmod((directory / "hub/route").stat().st_mode | 0o200)
     subprocess.check_call(
         [
             "patch",

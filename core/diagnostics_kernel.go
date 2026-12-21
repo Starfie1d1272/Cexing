@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,68 +12,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-type diagnosticAction struct {
-	Op               string         `json:"op"`
-	ContextCollected *bool          `json:"contextCollected"`
-	Operation        string         `json:"operation"`
-	Stage            string         `json:"stage"`
-	Outcome          string         `json:"outcome"`
-	Object           string         `json:"object"`
-	Reason           string         `json:"reason"`
-	Code             string         `json:"code"`
-	DurationMS       int64          `json:"durationMs"`
-	Environment      map[string]any `json:"environment"`
-	Settings         map[string]any `json:"settings"`
-	Observations     map[string]any `json:"observations"`
-}
-
-func coreDiagnosticAction(home, input string) string {
-	if len(input) > 16384 || !filepath.IsAbs(home) {
-		return `{"error":"DIAGNOSTICS_INVALID"}`
-	}
-	var a diagnosticAction
-	if json.Unmarshal([]byte(input), &a) != nil {
-		return `{"error":"DIAGNOSTICS_INVALID"}`
-	}
-	if a.Op == "diagnostics-export" {
-		bundle, e := diagnosticBundleForContext(home, a.ContextCollected)
-		if e != nil {
-			return `{"error":"DIAGNOSTICS_EXPORT_FAILED"}`
-		}
-		return bundle
-	}
-	s, err := getDiagnosticStore(home, "host")
-	if err != nil {
-		return `{"error":"DIAGNOSTICS_STORAGE_UNAVAILABLE"}`
-	}
-	switch a.Op {
-	case "diagnostics-record":
-		e := diagnosticEvent{Operation: a.Operation, Stage: a.Stage, Outcome: a.Outcome, Object: a.Object, Reason: a.Reason, DurationMS: a.DurationMS}
-		// No arbitrary error message/object/exception crosses this API. Platform and
-		// network business errors expose numeric/fixed codes; kernel causes collected
-		// in the kernel process use the separately bounded redactor.
-		e.Error = s.hostCode(a.Code)
-		e.Details = map[string]any{}
-		s.environment(e.Details, a.Environment)
-		s.observations(e.Details, a.Observations)
-		settings := map[string]any{}
-		s.settings(settings, a.Settings)
-		if len(settings) > 0 {
-			e.Details["hostSettings"] = settings
-			e.Details["settingsSource"] = "host_preferences_not_runtime_confirmation"
-		}
-		if err = s.record(e); err != nil {
-			return `{"error":"DIAGNOSTICS_WRITE_FAILED"}`
-		}
-		return `{"recorded":true}`
-	default:
-		return `{"error":"DIAGNOSTICS_INVALID"}`
-	}
-}
-
 // Allowlisted topology, no YAML/headers/URL/credentials. This describes the
-// wrapper input and final platform projection; source.json is read only for
-// fixed strategy flags, never subscription metadata or origin.
+// wrapper input and final platform projection.
 func diagnosticConfigSnapshot(home, text, overrides string) map[string]any {
 	s, err := getDiagnosticStore(home, "kernel")
 	if err != nil {
@@ -113,16 +51,12 @@ func diagnosticConfigSnapshot(home, text, overrides string) map[string]any {
 		}
 		origins[key] = source
 	}
-	// The host defaults LAN to closed before applying a confirmed boolean
-	// setting. A subscription's allow-lan value never owns the final value.
 	origins["allow-lan"] = "host_default_closed"
 	if _, ok := ov["allowLan"].(bool); ok {
 		origins["allow-lan"] = "host_override"
 	}
 	origins["dns.listen"] = "core_default"
 	if dns, ok := input["dns"].(map[string]any); ok && dns != nil {
-		// projectPlatformConfig overwrites this field even when the profile
-		// supplied its own listener or happened to use the same address.
 		origins["dns.listen"] = "platform_constraint"
 	}
 	origins["tun"] = "system_vpn_gvisor"
@@ -176,7 +110,6 @@ func diagnosticConfigSnapshot(home, text, overrides string) map[string]any {
 		out[section] = summary
 		out[section+"Omitted"] = max(0, len(items)-64)
 	}
-	// Presence/counts diagnose empty providers without exporting subscription URLs.
 	for _, section := range []string{"proxy-providers", "rule-providers"} {
 		m, _ := input[section].(map[string]any)
 		out[section+"Count"] = len(m)
@@ -185,69 +118,17 @@ func diagnosticConfigSnapshot(home, text, overrides string) map[string]any {
 	out["ruleCount"] = len(rules)
 	return out
 }
+
 func diagnosticRecordConfig(text, overrides string) {
 	kernelDiagnostic("effective_config", "projected", nil, diagnosticConfigSnapshot(diagnosticKernelDirectory(), text, overrides))
 }
 
-// Named operational errors are retained, successful or generic connection
-// records are excluded. This journal is additional to user-controlled logToFile.
 func diagnosticStartResult(stage string, err error) {
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
 	}
 	kernelDiagnostic(stage, outcome, err, nil)
-}
-func diagnosticReadVersion(home string) map[string]any {
-	result := map[string]any{"effectiveVersion": "unknown"}
-	data, err := os.ReadFile(filepath.Join(home, "profile-versions", "state.json"))
-	if err != nil {
-		return result
-	}
-	var state struct {
-		Current *struct{ ID, ProfileID string }
-	}
-	if len(data) > 1024*1024 || json.Unmarshal(data, &state) != nil || state.Current == nil {
-		return result
-	}
-	key, err := os.ReadFile(filepath.Join(home, "diagnostics", "correlation-key"))
-	if err != nil || len(key) != 32 {
-		return result
-	}
-	s := &diagnosticStore{key: key}
-	result["effectiveVersion"] = s.object(state.Current.ID)
-	result["profile"] = s.object(state.Current.ProfileID)
-	if !strings.HasPrefix(state.Current.ID, "version-") || filepath.Base(state.Current.ID) != state.Current.ID {
-		return result
-	}
-	if st, e := os.Stat(filepath.Join(home, "profile-versions", state.Current.ID, "overlay.yaml")); e == nil {
-		result["profileOverlayPresent"] = st.Size() > 0
-	} else {
-		result["profileOverlayPresent"] = false
-	}
-	result["provenanceOrder"] = "original_then_global_merge_then_profile_overlay_then_strategy_then_host_overrides_then_platform"
-	result["sourceMetadata"] = "unknown"
-	data, err = os.ReadFile(filepath.Join(home, "profile-versions", state.Current.ID, "source.json"))
-	if err != nil || len(data) > 128*1024 {
-		return result
-	}
-	var source struct {
-		SmartConversion bool
-		RegionPlan      *struct {
-			Enable bool
-			Mode   string
-		}
-	}
-	if json.Unmarshal(data, &source) != nil {
-		return result
-	}
-	result["sourceMetadata"] = "available"
-	result["smartConversion"] = source.SmartConversion
-	if source.RegionPlan != nil {
-		result["regionEnabled"] = source.RegionPlan.Enable
-		s.enumField(result, "regionMode", source.RegionPlan.Mode, "region all")
-	}
-	return result
 }
 
 func (s *diagnosticStore) endpoint(value string) map[string]any {

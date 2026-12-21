@@ -1,10 +1,9 @@
-/* Local support evidence on the existing Go worker. No upload, raw YAML,
- * subscription metadata, credentials or successful connection history. */
+/* Local support evidence without libentry.so. Reads only host redacted events
+ * and authenticated runtime Controller read-only info; offline export never wakes Go. */
 import { common, bundleManager } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { http } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
-import core from 'libentry.so';
 import { CoreApi } from './CoreApi';
 import { Settings } from './Settings';
 import { VpnController, VpnStatus } from './VpnController';
@@ -41,129 +40,156 @@ export interface DiagnosticExport {
   path: string;
   fileName: string;
 }
-interface DiagnosticEnvironment {
+interface HostEvent {
+  at: string;
+  operation: string;
+  stage: string;
+  outcome: string;
+  code?: string;
+  reason?: string;
+  durationMs?: number;
+}
+interface HostSnapshot {
   appVersion: string;
   versionCode: number;
   sdkVersion: number;
   osVersion: string;
   deviceType: string;
   abi: string;
+  settings: Record<string, Object>;
 }
-interface DiagnosticSettings {
-  keepAlive: boolean;
-  ipv6: boolean;
-  allowLan: boolean;
-  logToFile: boolean;
-  smartAutoConvert: boolean;
-  autoUpdate: boolean;
-  autoRestore: boolean;
-  mixedPort: number;
-  autoUpdateIntervalHours: number;
-  accessMode: string;
-  mode: string;
-  logLevel: string;
-}
-interface DiagnosticObservations {
-  vpnState: string;
-  tunCreateObserved: boolean;
-  kernelReadyReported: boolean;
-  stopOutcome: string;
-  substageCoverage: string;
-  failureCategory?: string;
-}
-interface DiagnosticRequest {
-  op: string;
-  contextCollected?: boolean;
-  operation?: string;
-  stage?: string;
-  outcome?: string;
-  object?: string;
-  reason?: string;
-  code?: string;
-  durationMs?: number;
-  environment?: DiagnosticEnvironment;
-  settings?: DiagnosticSettings;
-  observations?: DiagnosticObservations;
-}
-interface DiagnosticResponse { error?: string; recorded?: boolean; schema?: string; }
+
+const MAX_HOST_EVENTS = 128;
 
 export namespace DiagnosticsService {
   let initializedDir: string = '';
-  let initializing: Promise<boolean> | null = null;
+  let cachedEvents: HostEvent[] = [];
+  let cachedSnapshot: HostSnapshot | null = null;
 
-  async function call(context: common.Context, request: DiagnosticRequest): Promise<string> {
-    return core.versionAction(context.filesDir, JSON.stringify(request));
+  function journalDir(context: common.Context): string {
+    const dir = `${context.filesDir}/diagnostics`;
+    if (!fileIo.accessSync(dir)) { fileIo.mkdirSync(dir, true); }
+    return dir;
   }
 
-  /** Called once by AppRuntime before recovery; repeated calls are idempotent.
-   * Export also calls it, retaining previous sessions even if UI opened first. */
+  function journalPath(context: common.Context): string {
+    return `${journalDir(context)}/host-events.json`;
+  }
+
+  function loadEvents(context: common.Context): HostEvent[] {
+    try {
+      const p = journalPath(context);
+      if (!fileIo.accessSync(p)) { return []; }
+      const parsed = JSON.parse(fileIo.readTextSync(p)) as HostEvent[];
+      return Array.isArray(parsed) ? parsed.slice(-MAX_HOST_EVENTS) : [];
+    } catch (_) { return []; }
+  }
+
+  function saveEvents(context: common.Context, events: HostEvent[]): boolean {
+    const p = journalPath(context);
+    const temp = `${p}.pending`;
+    try {
+      const file = fileIo.openSync(temp, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      try { fileIo.writeSync(file.fd, JSON.stringify(events.slice(-MAX_HOST_EVENTS))); }
+      finally { fileIo.closeSync(file); }
+      fileIo.moveFileSync(temp, p);
+      return true;
+    } catch (_) {
+      try { if (fileIo.accessSync(temp)) { fileIo.unlinkSync(temp); } } catch (_) {}
+      return false;
+    }
+  }
+
   export async function initialize(context: common.Context): Promise<boolean> {
     if (initializedDir === context.filesDir) { return true; }
-    if (initializing !== null) { return initializing; }
-    initializing = snapshot(context).then((ok: boolean) => {
-      if (ok) { initializedDir = context.filesDir; }
-      return ok;
-    }).finally(() => { initializing = null; });
-    return initializing;
+    cachedEvents = loadEvents(context);
+    snapshot(context);
+    initializedDir = context.filesDir;
+    return true;
   }
 
-  /** AppRuntime owns this subscription; dispose only at process/runtime teardown,
-   * never at a page teardown. Reads getters without consuming or controlling VPN. */
   export function observe(context: common.Context): () => void {
     const capture = (status: VpnStatus): void => {
       const names = ['disconnected', 'connecting', 'connected', 'disconnecting'];
       const failure = VpnController.getLastStartFailure();
-      const stop = VpnController.getLastStopCompleted();
-      const observations: DiagnosticObservations = {
-        vpnState: names[status] ?? 'unknown', tunCreateObserved: VpnController.getTunCreateObserved(),
-        kernelReadyReported: VpnController.getKernelReadyReported(),
-        stopOutcome: stop === null ? 'not_reported' : stop ? 'completed' : 'unknown',
-        substageCoverage: 'system_authorization_binding_protect_assets_not_observable_via_status_getters'
-      };
-      if (failure !== null) { observations.failureCategory = failure.category; }
-      const request: DiagnosticRequest = { op: 'diagnostics-record', operation: 'vpn',
-        stage: failure?.phase ?? 'state_observation', outcome: failure === null ? 'observed' : 'failed',
-        code: failure === null || failure.code === 0 ? undefined : `${failure.code}`, observations: observations };
-      call(context, request).catch(() => {});
+      record(context, {
+        operation: 'vpn',
+        stage: failure?.phase ?? 'state_observation',
+        outcome: failure === null ? 'success' : 'failed',
+        reason: names[status] ?? 'unknown',
+        code: failure === null || failure.code === 0 ? undefined : `${failure.code}`
+      }).catch(() => {});
     };
     initialize(context).then(() => capture(VpnController.status)).catch(() => {});
     VpnController.onChanged(capture);
     return (): void => { VpnController.offChanged(capture); };
   }
 
-  /** Structured codes only. Never pass exception.message, Wants or raw config.
-   * Failure is observable but must not change VPN control state. */
   export async function record(context: common.Context, phase: DiagnosticPhase): Promise<boolean> {
     try {
-      const text = await call(context, { op: 'diagnostics-record', operation: phase.operation,
-        stage: phase.stage, outcome: phase.outcome, object: phase.object, reason: phase.reason,
-        code: phase.code, durationMs: phase.durationMs });
-      return (JSON.parse(text) as DiagnosticResponse).recorded === true;
+      const events = cachedEvents.length > 0 ? cachedEvents : loadEvents(context);
+      const next: HostEvent = {
+        at: new Date().toISOString(),
+        operation: phase.operation,
+        stage: phase.stage,
+        outcome: phase.outcome
+      };
+      if (phase.code !== undefined && /^[0-9a-zA-Z_:\-]{1,64}$/.test(phase.code)) { next.code = phase.code; }
+      if (phase.reason !== undefined && /^[0-9a-zA-Z_:\-]{1,64}$/.test(phase.reason)) { next.reason = phase.reason; }
+      if (phase.durationMs !== undefined && Number.isFinite(phase.durationMs)) { next.durationMs = phase.durationMs; }
+      events.push(next);
+      cachedEvents = events.slice(-MAX_HOST_EVENTS);
+      return saveEvents(context, cachedEvents);
     } catch (_) { return false; }
   }
 
-  async function snapshot(context: common.Context): Promise<boolean> {
+  function snapshot(context: common.Context): boolean {
     try {
       const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
       const settings = Settings.load(context);
-      const text = await call(context, { op: 'diagnostics-record', operation: 'host',
-        stage: 'environment', outcome: 'success', environment: {
-          appVersion: info.versionName, versionCode: info.versionCode,
-          sdkVersion: deviceInfo.sdkApiVersion, osVersion: deviceInfo.osFullName,
-          deviceType: deviceInfo.deviceType, abi: deviceInfo.abiList
-        }, settings: {
-          keepAlive: settings.keepAlive, ipv6: settings.ipv6, allowLan: settings.allowLan,
-          logToFile: settings.logToFile, smartAutoConvert: settings.smartAutoConvert,
-          autoUpdate: settings.autoUpdate, autoRestore: settings.autoRestore,
-          mixedPort: settings.mixedPort, autoUpdateIntervalHours: settings.autoUpdateIntervalHours,
-          accessMode: settings.accessMode, mode: settings.mode, logLevel: settings.logLevel
-        } });
-      return (JSON.parse(text) as DiagnosticResponse).recorded === true;
+      cachedSnapshot = {
+        appVersion: info.versionName,
+        versionCode: info.versionCode,
+        sdkVersion: deviceInfo.sdkApiVersion,
+        osVersion: deviceInfo.osFullName,
+        deviceType: deviceInfo.deviceType,
+        abi: deviceInfo.abiList,
+        settings: {
+          'keepAlive': settings.keepAlive,
+          'ipv6': settings.ipv6,
+          'allowLan': settings.allowLan,
+          'logToFile': settings.logToFile,
+          'autoUpdate': settings.autoUpdate,
+          'autoRestore': settings.autoRestore,
+          'mixedPort': settings.mixedPort,
+          'autoUpdateIntervalHours': settings.autoUpdateIntervalHours,
+          'accessMode': settings.accessMode,
+          'mode': settings.mode,
+          'logLevel': settings.logLevel
+        }
+      };
+      return true;
     } catch (_) { return false; }
   }
 
-  /** Explicit low-traffic checks only: one DNS query or HTTPS HEAD through the
-   * selected adapter. No bandwidth transfer or automatic checks at export. */
+  async function readRuntimeControllerVersion(): Promise<Record<string, Object> | null> {
+    if (VpnController.status !== VpnStatus.Connected) { return null; }
+    const access = CoreApi.getControllerAccess();
+    if (access === null) { return null; }
+    const request = http.createHttp();
+    try {
+      const response = await request.request(access.httpBase + '/version', {
+        method: http.RequestMethod.GET,
+        header: { 'Authorization': `Bearer ${access.secret}` },
+        connectTimeout: 2000, readTimeout: 3000
+      });
+      if (response.responseCode !== 200) { return null; }
+      const text = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
+      return JSON.parse(text) as Record<string, Object>;
+    } catch (_) { return null; }
+    finally { request.destroy(); }
+  }
+
   export async function check(context: common.Context, kind: DiagnosticCheckKind,
     proxy: string = ''): Promise<DiagnosticCheckResult> {
     const epoch = VpnController.configurationEpoch();
@@ -183,13 +209,13 @@ export namespace DiagnosticsService {
     if (kind === 'bandwidth') {
       result.stage = 'precondition'; result.outcome = 'skipped';
       result.reason = 'requires_explicit_bandwidth_test';
-      await persistCheck(context, result, proxy); return result;
+      await persistCheck(context, result); return result;
     }
     const access = CoreApi.getControllerAccess();
     if (access === null) {
       result.stage = 'controller_credentials'; result.outcome = 'failed';
       result.reason = 'credentials_unavailable';
-      await persistCheck(context, result, proxy); return result;
+      await persistCheck(context, result); return result;
     }
     const request = http.createHttp();
     try {
@@ -215,7 +241,6 @@ export namespace DiagnosticsService {
           const parsed = JSON.parse(text) as DiagnosticCheckResult;
           if (parsed.kind !== kind || typeof parsed.stage !== 'string' || typeof parsed.at !== 'string' ||
             !['success', 'failed', 'skipped'].includes(parsed.outcome)) { throw new Error('invalid diagnostic result'); }
-          // Kernel journal already includes the actual failure cause and phase.
           result.stage = parsed.stage; result.outcome = parsed.outcome; result.reason = parsed.reason;
           result.error = parsed.error; result.details = parsed.details;
         }
@@ -231,13 +256,12 @@ export namespace DiagnosticsService {
       result.stage = 'session_scope'; result.outcome = 'cancelled'; result.reason = 'session_changed';
       result.error = undefined; result.details = undefined; return result;
     }
-    await persistCheck(context, result, proxy); return result;
+    await persistCheck(context, result); return result;
   }
 
-  async function persistCheck(context: common.Context, result: DiagnosticCheckResult,
-    proxy: string): Promise<void> {
+  async function persistCheck(context: common.Context, result: DiagnosticCheckResult): Promise<void> {
     const ok = await record(context, { operation: `check_${result.kind}`, stage: result.stage,
-      outcome: result.outcome, object: proxy, reason: result.reason,
+      outcome: result.outcome, reason: result.reason,
       code: result.error?.code, durationMs: result.durationMs });
     if (!ok) {
       const details: Record<string, Object> = result.details ?? JSON.parse('{}') as Record<string, Object>;
@@ -246,14 +270,18 @@ export namespace DiagnosticsService {
     }
   }
 
-  /** A reviewable local JSON file; the page owns DocumentViewPicker/save or
-   * share. Reuses one cache file so repeated exports do not grow the sandbox. */
   export async function exportBundle(context: common.Context): Promise<DiagnosticExport> {
     await initialize(context);
-    const collected = await snapshot(context);
-    const json = await call(context, { op: 'diagnostics-export', contextCollected: collected });
-    const response = JSON.parse(json) as DiagnosticResponse;
-    if (response.schema !== 'cexing-support-bundle/1') { throw new Error('诊断包生成失败，历史证据未删除'); }
+    snapshot(context);
+    const runtimeVersion = await readRuntimeControllerVersion();
+    const bundle: Record<string, Object> = {
+      'schema': 'cexing-support-bundle/1',
+      'exportedAt': new Date().toISOString(),
+      'environment': cachedSnapshot ?? {},
+      'events': cachedEvents,
+      'runtime': runtimeVersion ?? { 'status': 'offline_or_unavailable' }
+    };
+    const json = JSON.stringify(bundle, null, 2);
     const path = `${context.cacheDir}/cexing-support.json`;
     const temp = `${path}.pending`;
     const file = fileIo.openSync(temp, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);

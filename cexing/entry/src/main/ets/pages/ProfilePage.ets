@@ -1,4 +1,3 @@
-import { EditorSourceCandidate } from '../lib/EditorDraftHosts';
 import { ProfileApplyFeedback, ProfileApplyFailureKind } from '../lib/ProfileApplyFeedback';
 import { UiText } from '../lib/UiText';
 import { SubscriptionInfo, SubscriptionView } from '../lib/SubscriptionInfo';
@@ -20,18 +19,10 @@ import { AutoUpdater } from '../lib/AutoUpdater';
 import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ProfileStore, ProfileMeta, ProfileMetaExt } from '../lib/ProfileStore';
-import { ProfileTransactions } from '../lib/ProfileTransactions';
-import { EffectiveVersions, RegionPlan, RegionPreview } from '../lib/EffectiveVersions';
 import { VpnController, VpnStatus } from '../lib/VpnController';
 import { CoreApi } from '../lib/CoreApi';
 import { AppRuntime } from '../lib/AppRuntime';
 import { Logger } from '../lib/Logger';
-import { ProfileEditBus } from './ProfileEditPage';
-import { RuleDnsEditorBus } from './RuleDnsEditorPage';
-import { ProfileProxyEditorBus } from './ProfileProxyEditorPage';
-import { ProfileTemplateBus } from './ProfileTemplatePage';
-import { ProfileUpdateBus } from './ProfileUpdatePage';
-import { GlobalMergeEditor } from './GlobalMergeEditor';
 
 const TAG = 'profile';
 
@@ -42,8 +33,6 @@ const SHEET_URL = 2;
 const SHEET_RENAME = 3;
 const SHEET_READY = 4;
 const SHEET_PASTE = 5;
-const SHEET_REGION = 6;
-const SHEET_GLOBAL = 7;
 const SHEET_SHARED_FILE = 8;
 const REGION_NAMES: string[] = ['香港', '台湾', '日本', '新加坡', '美国', '韩国', '英国', '德国', '未知'];
 
@@ -69,7 +58,6 @@ export struct ProfilePage {
   @Consume('tab') @Watch('onTabVisible') currentVisibleTab: number;
   @State profiles: ProfileMeta[] = [];
   @State metas: Record<string, ProfileMetaExt> = {};
-  private globalCloseGuard: (() => boolean) | null = null;
   @State importing: boolean = false;
   @State activating: boolean = false;
   @State scanning: boolean = false;
@@ -95,39 +83,11 @@ export struct ProfilePage {
   @State importedFile: string = '';
   @State inputPaste: string = '';
   @State importError: string = '';
-  @State regionPreview: RegionPreview | null = null;
-  @State regionSelector: string = '';
-  @State regionMode: string = 'region';
-  @State regionAssignments: Record<string, string> = {};
-  @State regionBusy: boolean = false;
-  @State regionFromImport: boolean = false;
   private pageVisible: boolean = false;
   private pageGeneration: number = 0;
   private removeIdleListener: (() => void) | null = null;
   private settlementRefresh: number = -1;
   private activationRequest: number = 0;
-
-  private openTemplate(file: string): void {
-    const paths = this.navStack.getAllPathName();
-    if (paths[paths.length - 1] === 'profileTemplate') { return; }
-    ProfileTemplateBus.file = file;
-    this.navStack.pushPath({ name: 'profileTemplate' });
-  }
-
-  private openProxyEditor(file: string): void {
-    const paths = this.navStack.getAllPathName();
-    if (paths[paths.length - 1] === 'profileProxyEditor') { return; }
-    ProfileProxyEditorBus.file = file;
-    this.navStack.pushPath({ name: 'profileProxyEditor' });
-  }
-
-  private openRuleDns(file: string): void {
-    const paths = this.navStack.getAllPathName();
-    if (paths[paths.length - 1] === 'ruleDnsEditor') { return; }
-    RuleDnsEditorBus.file = file;
-    RuleDnsEditorBus.section = 'rules';
-    this.navStack.pushPath({ name: 'ruleDnsEditor' });
-  }
 
   private detailOnTop(): boolean {
     const paths = this.navStack.getAllPathName();
@@ -181,106 +141,6 @@ export struct ProfilePage {
     this.showSheet = true;
   }
 
-  private async refreshRegionPreview(): Promise<void> {
-    const context = getContext(this) as common.UIAbilityContext;
-    const plan: RegionPlan = { mode: this.regionMode, selector: this.regionSelector,
-      enable: false, assignments: this.regionAssignments };
-    this.regionPreview = await ProfileTransactions.previewRegion(context, this.importedFile, plan);
-  }
-
-  private async saveRegion(enable: boolean): Promise<void> {
-    if (this.regionBusy || this.regionPreview?.eligible !== true ||
-      (this.regionMode === 'all' && Object.keys(this.regionPreview.nodes).length < 2)) { return; }
-    this.regionBusy = true;
-    const activateImported = enable && this.regionFromImport;
-    const request = activateImported ? ++this.activationRequest : this.activationRequest;
-    const page = this.pageGeneration;
-    const tab = this.currentVisibleTab;
-    const paths = this.navStack.getAllPathName();
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      const plan: RegionPlan = { mode: this.regionMode, selector: this.regionSelector,
-        enable: enable, assignments: this.regionAssignments };
-      const result = await ProfileTransactions.setRegionPlan(context, this.importedFile, plan,
-        activateImported);
-      if (result !== 'applied' && result !== 'saved') { throw new Error(UiText.get($r('app.string.profile_region_unknown'))); }
-      this.showSheet = false;
-      this.sheetMode = SHEET_NONE;
-      if (activateImported) { this.finishActivationNavigation(request, page, tab, paths); }
-      else { this.changed(); }
-      const pending = ProfileStore.pendingRegionSelection(context, this.importedFile) !== '';
-      this.toast(enable ? (pending ? UiText.get($r('app.string.profile_region_created_later')) : UiText.get($r('app.string.profile_region_selected'))) :
-        UiText.get($r('app.string.profile_region_created')));
-    } catch (e) { this.importError = this.regionFailure(e as Error); }
-    finally { this.regionBusy = false; this.acceptExternalImport(); }
-  }
-
-  private regionCanCreate(): boolean {
-    if (this.regionBusy || this.regionPreview?.eligible !== true) { return false; }
-    return this.regionMode !== 'all' || Object.keys(this.regionPreview.nodes).length >= 2;
-  }
-
-  private savedRegion(file: string): RegionPlan | null {
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      const version = EffectiveVersions.read(context)?.Profiles[file];
-      return version !== undefined ? EffectiveVersions.regionPlan(context, version) : null;
-    } catch (_) { return null; }
-  }
-
-  private async editRegion(file: string): Promise<void> {
-    if (this.regionBusy || this.showSheet || this.sheetMode !== SHEET_NONE) { return; }
-    const page = this.pageGeneration; const request = ++this.importGeneration;
-    const tab = this.currentVisibleTab; const paths = this.navStack.getAllPathName();
-    const current = (): boolean => this.pageVisible && page === this.pageGeneration &&
-      request === this.importGeneration && tab === this.currentVisibleTab && this.samePath(paths);
-    this.regionBusy = true;
-    const existing = this.savedRegion(file);
-    const mode = existing?.mode ?? 'region';
-    const assignments: Record<string, string> = existing?.assignments ?? {};
-    let selector = existing?.selector ?? '';
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      if (selector === '') {
-        const probe: RegionPlan = { mode: 'region', selector: '', enable: false, assignments: {} };
-        const first = await ProfileTransactions.previewRegion(context, file, probe);
-        if (!current()) { return; }
-        selector = first.selectors[0] ?? '';
-      }
-      const preview = await ProfileTransactions.previewRegion(context, file,
-        { mode: mode, selector: selector, enable: false, assignments: assignments });
-      if (!current()) { return; }
-      this.regionFromImport = false; this.importedFile = file; this.importError = '';
-      this.regionMode = mode; this.regionAssignments = assignments; this.regionSelector = selector;
-      this.regionPreview = preview; this.sheetMode = SHEET_REGION; this.showSheet = true;
-    } catch (_) { if (current()) { this.toast(UiText.get($r('app.string.profile_region_unavailable'))); } }
-    finally { this.regionBusy = false; this.acceptExternalImport(); }
-  }
-
-  private async toggleRegion(file: string): Promise<void> {
-    try {
-      const saved = this.savedRegion(file);
-      if (saved === null) { return; }
-      const context = getContext(this) as common.UIAbilityContext;
-      await ProfileTransactions.setRegionPlan(context, file, { mode: saved.mode,
-        selector: saved.selector, assignments: saved.assignments,
-        enable: !saved.enable, disabled: saved.enable });
-      this.changed();
-      this.toast(saved.enable ? UiText.get($r('app.string.profile_region_restored')) :
-        UiText.get($r('app.string.profile_region_waiting')));
-    } catch (e) {
-      // A committed disable may still report a failed Controller selection restore.
-      this.changed();
-      this.toast(this.regionFailure(e as Error));
-    }
-  }
-
-  private regionFailure(error: Error): string {
-    const kind = ProfileApplyFeedback.classify(error?.message ?? '');
-    return (getContext(this) as common.UIAbilityContext).resourceManager.getStringByNameSync(
-      kind === 'failed' ? 'apply_feedback_region_failed' : ProfileApplyFeedback.key(kind));
-  }
-
   private confirmDelete(p: ProfileMeta): void {
     AlertDialog.show({
       title: UiText.get($r('app.string.profile_delete_title')),
@@ -294,7 +154,7 @@ export struct ProfilePage {
           return;
         }
         try {
-          await ProfileTransactions.remove(context, p.file);
+          await ProfileStore.deleteProfile(context, p.file);
           this.changed();
           this.toast(UiText.get($r('app.string.profile_deleted')));
         } catch (_) {
@@ -310,17 +170,7 @@ export struct ProfilePage {
     this.pageGeneration++;
     this.selectedFile = this.detailFile;
     this.removeIdleListener?.();
-    this.removeIdleListener = ProfileTransactions.onIdle(() => {
-      this.acceptExternalImport();
-      // AutoUpdater persists its outcome after awaiting this transaction. Read
-      // it on the next event turn, after that continuation, without polling.
-      if (this.settlementRefresh >= 0) { clearTimeout(this.settlementRefresh); }
-      const page = this.pageGeneration;
-      this.settlementRefresh = setTimeout(() => {
-        this.settlementRefresh = -1;
-        if (this.pageVisible && page === this.pageGeneration) { this.changed(); }
-      }, 0);
-    });
+    this.removeIdleListener = null;
     this.refresh();
     this.acceptExternalImport();
   }
@@ -438,13 +288,11 @@ export struct ProfilePage {
     this.importError = '';
     AppRuntime.cancelRestore();
     try {
-      const result = await ProfileTransactions.activate(context, file);
-      if (result !== 'applied' && result !== 'saved') { throw new Error(UiText.get($r('app.string.profile_apply_unconfirmed'))); }
+      ProfileStore.setActive(context, file);
       this.profileRevision++;
       if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
         this.sheetMode !== SHEET_READY) { return; }
       if (VpnController.status === VpnStatus.Disconnected) {
-        await ProfileTransactions.ensureActiveSmartPolicy(context);
         if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
           this.sheetMode !== SHEET_READY || ProfileStore.getActiveFile(context) !== file) { return; }
         if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
@@ -473,10 +321,9 @@ export struct ProfilePage {
     const paths = this.navStack.getAllPathName();
     const context = getContext(this) as common.UIAbilityContext;
     try {
-      const result = await ProfileTransactions.activate(context, p.file);
-      if (result !== 'applied' && result !== 'saved') { throw new Error(UiText.get($r('app.string.profile_switch_unknown'))); }
+      ProfileStore.setActive(context, p.file);
       if (this.activationPageCurrent(request, page, tab, paths)) {
-        this.toast(result === 'applied' ? UiText.get($r('app.string.profile_switched'), p.name) : UiText.get($r('app.string.profile_selected'), p.name));
+        this.toast(UiText.get($r('app.string.profile_selected'), p.name));
       }
       this.finishActivationNavigation(request, page, tab, paths);
     } catch (e) {
@@ -528,9 +375,6 @@ export struct ProfilePage {
     if (this.updatingFile.length > 0 || !p.active) { return; }
     const page = this.pageGeneration;
     const context = getContext(this) as common.UIAbilityContext;
-    try {
-      if (ProfileStore.readEditDraft(context, p.file).source !== undefined) { await this.updateFile(p.file); return; }
-    } catch (_) { this.toast(UiText.get($r('app.string.profile_update_incomplete'))); return; }
     const paths = this.navStack.getAllPathName();
     this.updatingFile = p.file;
     try {
@@ -562,38 +406,11 @@ export struct ProfilePage {
       (this.detailFile.length === 0 ? this.rootVisible : this.detailOnTop());
     this.updatingFile = file;
     try {
-      const version = EffectiveVersions.read(context)?.Profiles[file];
-      const intent = version !== undefined ? EffectiveVersions.editIntent(context, version) : null;
-      if (intent?.disabled !== true && intent?.template !== undefined && intent.template.templateId !== 'original') {
-        const ticket = ProfileTransactions.editTicket(context, file);
-        const draft = ProfileStore.readEditDraft(context, file);
-        let source: EditorSourceCandidate;
-        if (draft.source !== undefined) {
-          if (this.showSheet) { this.toast(UiText.get($r('app.string.profile_update_close_editor'))); return; }
-          if (draft.intent?.template === undefined || draft.intent.template.templateId === 'original') {
-            this.toast(UiText.get($r('app.string.profile_update_pending'))); return;
-          }
-          const restored = await ProfileTransactions.readEditSource(context, ticket, current);
-          if (restored === undefined) { throw new Error('UPDATE_SOURCE_CHANGED'); }
-          source = restored;
-        } else {
-          const downloaded = await ProfileStore.downloadFromOrigin(context, file);
-          source = { original: downloaded.content, metadata: downloaded.meta };
-        }
-        if (!current()) { return; }
-        if (this.showSheet) { this.toast(context.resourceManager.getStringByNameSync('profile_update_close_editor')); return; }
-        if (JSON.stringify(ticket) !== JSON.stringify(ProfileTransactions.editTicket(context, file))) {
-          this.toast(UiText.get($r('app.string.profile_update_expired'))); return;
-        }
-        ProfileUpdateBus.request = { file: file, ticket: ticket, source: source };
-        try { this.navStack.pushPath({ name: 'profileTemplateUpdate' }); }
-        catch (_) { ProfileUpdateBus.request = null; throw new Error('UPDATE_ROUTE_FAILED'); }
-        return;
-      }
-      const result = await ProfileTransactions.update(context, file);
-      if (current()) {
-        this.toast(result === 'applied' ? UiText.get($r('app.string.profile_updated_applied')) : UiText.get($r('app.string.profile_updated_saved'))); this.changed();
-      }
+      const downloaded = await ProfileStore.downloadFromOrigin(context, file);
+      if (!current()) { return; }
+      ProfileStore.commitDownloaded(context, file, downloaded);
+      this.toast(UiText.get($r('app.string.profile_updated_saved')));
+      this.changed();
     } catch (error) {
       if (current()) {
         this.refresh();
@@ -637,7 +454,7 @@ export struct ProfilePage {
       return;
     }
     try {
-      const renamed = await ProfileTransactions.rename(context, target, input);
+      const renamed = ProfileStore.renameProfile(context, target, input);
       if (this.selectedFile === target) { this.selectedFile = renamed; }
       this.toast(UiText.get($r('app.string.profile_renamed'), renamed.replace(/\.(yaml|yml)$/, '')));
       this.changed();
@@ -718,8 +535,8 @@ export struct ProfilePage {
   private acceptExternalImport(): void {
     if (!this.pageVisible || this.detailFile.length > 0 || !this.rootVisible ||
       this.currentVisibleTab !== 1 || this.importing || this.exporting || this.activating || this.scanning ||
-      this.showSheet || this.sheetMode !== SHEET_NONE || this.regionBusy || this.recovering ||
-      this.updatingFile.length > 0 || this.refreshing || ProfileTransactions.isBusy()) { return; }
+      this.showSheet || this.sheetMode !== SHEET_NONE || this.recovering ||
+      this.updatingFile.length > 0 || this.refreshing) { return; }
     if ((this.navStack.getAllPathName?.() ?? []).length > 0) { return; }
     const candidate = ProfileImportInput.take();
     if (candidate === null) { return; }
@@ -990,29 +807,11 @@ export struct ProfilePage {
               .width('100%').constraintSize({ minHeight: 56 }).backgroundColor(UI.soft).fontColor(UI.ink).enabled(!this.activating && this.updatingFile.length === 0)
               .onClick(() => this.updateProfile(p))
           }
-          this.DetailAction(UiText.get($r('app.string.profile_templates')), () => { this.openTemplate(p.file); })
           Button(this.moreActions ? UiText.get($r('app.string.profile_less')) : UiText.get($r('app.string.profile_more'))).backgroundColor(UI.soft).fontColor(UI.ink)
             .constraintSize({ minHeight: 48 }).width('100%')
             .accessibilityDescription(this.moreActions ? UiText.get($r('app.string.profile_expanded')) : UiText.get($r('app.string.profile_collapsed')))
             .onClick(() => { this.moreActions = !this.moreActions; })
           if (this.moreActions) {
-          this.DetailAction(UiText.get($r('app.string.profile_nodes_groups')), () => { this.openProxyEditor(p.file); })
-          this.DetailAction(UiText.get($r('app.string.profile_rules_dns')), () => {
-            this.openRuleDns(p.file);
-          })
-
-          this.DetailAction(UiText.get($r('app.string.profile_original')), () => {
-            ProfileEditBus.current = p.file;
-            this.navStack.pushPath({ name: 'profileEdit' });
-          })
-          this.DetailAction(UiText.get($r('app.string.profile_merge')), () => {
-            ProfileEditBus.current = p.file;
-            this.navStack.pushPath({ name: 'profileMerge' });
-          })
-          this.DetailAction(UiText.get($r('app.string.profile_generated')), () => {
-            ProfileEditBus.current = p.file;
-            this.navStack.pushPath({ name: 'profileGenerated' });
-          })
           this.DetailAction(UiText.get($r('app.string.profile_rename')), () => {
             this.renameTarget = p.file;
             this.renameInput = p.name;
@@ -1236,84 +1035,6 @@ export struct ProfilePage {
   }
 
   @Builder
-  RegionSheet() {
-    Column({ space: 12 }) {
-      Text(UiText.get($r('app.string.profile_region_title'))).fontSize(21).fontWeight(FontWeight.Bold).fontColor(UI.ink)
-      Text(UiText.get($r('app.string.profile_region_risk')))
-        .fontSize(13).fontColor(UI.muted)
-      if (this.regionPreview !== null) {
-        Select(this.regionPreview.selectors.map((name: string) => new RegionSelectOption(name))).constraintSize({ minHeight: 48 }).backgroundColor(UI.soft).fontColor(UI.ink)
-          .selected(this.regionPreview.selectors.indexOf(this.regionSelector))
-          .value(this.regionSelector).width('100%')
-          .onSelect(async (index: number) => {
-            this.regionSelector = this.regionPreview?.selectors[index] ?? '';
-            this.regionAssignments = {};
-            try { await this.refreshRegionPreview(); } catch (_) { this.importError = UiText.get($r('app.string.profile_preview_failed')); }
-          })
-        Row({ space: 8 }) {
-          Button(UiText.get($r('app.string.profile_by_region'))).constraintSize({ minHeight: 48 }).backgroundColor(this.regionMode === 'region' ? UI.action : UI.soft)
-            .fontColor(this.regionMode === 'region' ? UI.onAccent : UI.accentText)
-            .onClick(() => { this.regionMode = 'region'; })
-          Button(UiText.get($r('app.string.profile_all_nodes'))).constraintSize({ minHeight: 48 }).backgroundColor(this.regionMode === 'all' ? UI.action : UI.soft)
-            .fontColor(this.regionMode === 'all' ? UI.onAccent : UI.accentText)
-            .onClick(() => { this.regionMode = 'all'; })
-          Button(UiText.get($r('app.string.profile_unchanged'))).constraintSize({ minHeight: 48 }).backgroundColor(UI.soft).fontColor(UI.accentText)
-            .onClick(() => {
-          this.activationRequest++;
-          this.showSheet = false; this.sheetMode = SHEET_NONE;
-        })
-        }
-        if (this.regionPreview.providerPending) {
-          Text(UiText.get($r('app.string.profile_provider_wait')))
-            .fontSize(13).fontColor(UI.error)
-          Button(UiText.get($r('app.string.profile_refresh_preview'))).constraintSize({ minHeight: 48 }).backgroundColor(UI.soft).fontColor(UI.accentText)
-            .onClick(async () => {
-              try { await this.refreshRegionPreview(); this.importError = ''; }
-              catch (_) { this.importError = UiText.get($r('app.string.profile_provider_pending')); }
-            })
-        }
-        Text(UiText.get($r('app.string.profile_region_count'), Object.keys(this.regionPreview.nodes).length, this.regionPreview.unknown))
-          .fontSize(14).fontColor(UI.ink)
-        if (this.regionMode === 'region') {
-          Text(this.regionNames().filter((name: string) => (this.regionPreview?.counts[name] ?? 0) > 0)
-            .map((name: string) => `${this.regionLabel(name)} ${this.regionPreview?.counts[name] ?? 0}`).join(' · '))
-            .fontSize(13).fontColor(UI.muted)
-        }
-        Scroll() {
-          Column({ space: 8 }) {
-            ForEach(Object.keys(this.regionPreview.nodes), (node: string) => {
-              Row({ space: 8 }) {
-                Text(node).fontSize(12).fontColor(UI.ink).layoutWeight(1)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Select(this.regionNames().map((name: string) => new RegionSelectOption(this.regionLabel(name)))).constraintSize({ minHeight: 48 }).backgroundColor(UI.soft).fontColor(UI.ink)
-                  .selected(this.regionNames().indexOf(this.regionPreview?.nodes[node] ?? '未知'))
-                  .value(this.regionLabel(this.regionPreview?.nodes[node] ?? '未知')).width(104)
-                  .accessibilityText(UiText.get($r('app.string.profile_node_region'), node))
-                  .onSelect(async (index: number) => {
-                    const next: Record<string, string> = {};
-                    for (const key of Object.keys(this.regionAssignments)) {
-                      next[key] = this.regionAssignments[key];
-                    }
-                    next[node] = this.regionNames()[index];
-                    this.regionAssignments = next;
-                    try { await this.refreshRegionPreview(); } catch (_) { this.importError = UiText.get($r('app.string.profile_preview_failed')); }
-                  })
-              }
-            }, (node: string) => node)
-          }
-        }.height(160)
-      }
-      if (this.importError.length > 0) { Text(this.importError).fontSize(13).fontColor(UI.error) }
-      Button(UiText.get($r('app.string.profile_create_enable'))).width('100%').constraintSize({ minHeight: 48 }).backgroundColor(UI.action).fontColor(UI.onAccent)
-        .enabled(this.regionCanCreate())
-        .onClick(() => { this.saveRegion(true); })
-      Button(UiText.get($r('app.string.profile_create_only'))).width('100%').constraintSize({ minHeight: 44 }).backgroundColor(UI.soft).fontColor(UI.accentText)
-        .enabled(this.regionCanCreate())
-        .onClick(() => { this.saveRegion(false); })
-    }.padding(20).width('100%')
-  }
-
-  @Builder
   MainSheet() {
     if (this.sheetMode === SHEET_IMPORT) { this.ImportMenuSheet() }
     else if (this.sheetMode === SHEET_URL) { this.UrlImportDialog() }
@@ -1321,14 +1042,6 @@ export struct ProfilePage {
     else if (this.sheetMode === SHEET_SHARED_FILE) { this.SharedFileSheet() }
     else if (this.sheetMode === SHEET_READY) { this.ReadySheet() }
     else if (this.sheetMode === SHEET_PASTE) { this.PasteSheet() }
-    else if (this.sheetMode === SHEET_REGION) { this.RegionSheet() }
-    else if (this.sheetMode === SHEET_GLOBAL) {
-      GlobalMergeEditor({ onClose: () => { this.showSheet = false; },
-        registerCloseGuard: (guard: () => boolean) => {
-          this.globalCloseGuard = guard;
-          return () => { if (this.globalCloseGuard === guard) { this.globalCloseGuard = null; } };
-        } })
-    }
   }
 
   build() {
@@ -1385,11 +1098,7 @@ export struct ProfilePage {
           }
         },
         shouldDismiss: (dismiss: SheetDismiss) => {
-          if (this.sheetMode === SHEET_GLOBAL) {
-            if (this.globalCloseGuard?.() === true) { dismiss.dismiss(); }
-            return;
-          }
-          if (!this.importing && !this.activating && !this.regionBusy && !ProfileTransactions.isBusy()) {
+          if (!this.importing && !this.activating) {
             this.importGeneration++; this.importing = false; this.activationRequest++;
             dismiss.dismiss();
           }

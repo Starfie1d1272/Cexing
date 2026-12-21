@@ -21,12 +21,8 @@ BINDING = (
 def check(module, source, binding):
     if tuple(module.get(key) for key in ("Path", "Version", "Sum")) != PIN:
         raise ValueError("Controller private router upstream identity drift")
-    # Accept only the pristine source plus the one reviewed Smart route insertion.
-    # Checking the entire file covers router signature, Cors layout and auth wiring.
-    insertion = b"\t\taddOHOSSmartRoutes(r, secret)\n"
-    if source.count(insertion) != 1:
-        raise ValueError("Controller Smart router patch missing or duplicated")
-    if hashlib.sha256(source.replace(insertion, b"")).hexdigest() != PRISTINE_SHA:
+    # Accept only the pristine pinned hub/route/server.go source.
+    if hashlib.sha256(source).hexdigest() != PRISTINE_SHA:
         raise ValueError("Controller private router source/signature drift")
     if BINDING not in binding:
         raise ValueError("Controller private router wrapper signature drift")

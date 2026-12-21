@@ -7,7 +7,6 @@ import { ProfileStore } from '../lib/ProfileStore';
 import { Settings } from '../lib/Settings';
 import { BackgroundNotice } from './BackgroundNotice';
 import { AppRuntime } from '../lib/AppRuntime';
-import { ProfileTransactions } from '../lib/ProfileTransactions';
 import { NativeTheme as UI } from './NativeTheme';
 import { ProfileDetailBus } from './ProfilePage';
 
@@ -162,15 +161,6 @@ export struct HomePage {
       }
       const request = this.stopRequest;
       this.startFailed = false;
-      this.preparingSmart = true;
-      try { await ProfileTransactions.ensureActiveSmartPolicy(ctx); }
-      catch (_) {
-        if (request !== this.stopRequest || !this.visible || !this.rootVisible ||
-          this.currentVisibleTab !== 0) { return; }
-        this.startFailed = true;
-        promptAction.showToast({ message: UiText.get($r('app.string.failure_prepare_config')) });
-        return;
-      } finally { this.preparingSmart = false; }
       if (request !== this.stopRequest || !this.visible || !this.rootVisible ||
         this.currentVisibleTab !== 0 || VpnController.status !== VpnStatus.Disconnected ||
         ProfileStore.getActiveFile(ctx) !== file) { return; }

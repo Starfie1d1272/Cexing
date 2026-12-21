@@ -1,4 +1,4 @@
-package configpipeline
+package main
 
 import (
 	"regexp"
@@ -12,10 +12,11 @@ var publicMissingGeoSites = map[string]bool{
 	"httpdns": true, "sharepoint": true, "tracker": true,
 	"win-extra": true, "win-spy": true, "win-update": true,
 }
+
 var missingGeoSite = regexp.MustCompile(`(?:^|: )(?:list|country code) ([a-zA-Z0-9_!.\-]{1,64}) not found in geosite\.dat$`)
 
-// MissingGeoSiteCode never returns the upstream message or an untrusted name.
-func MissingGeoSiteCode(err error) string {
+// missingGeoSiteCode never returns the upstream message or an untrusted name.
+func missingGeoSiteCode(err error) string {
 	if err == nil {
 		return ""
 	}
@@ -33,3 +34,21 @@ func MissingGeoSiteCode(err error) string {
 func safeGeoSiteCode(code string) bool {
 	return strings.HasPrefix(code, "GEOSITE_MISSING:") && publicMissingGeoSites[strings.TrimPrefix(code, "GEOSITE_MISSING:")]
 }
+
+// validationFailure preserves a closed host diagnostic category across the
+// privacy boundary. Arbitrary validator text must stay redacted.
+type validationFailure struct{ code string }
+
+func newValidationFailure(code string) *validationFailure {
+	if safeGeoSiteCode(code) {
+		return &validationFailure{code: code}
+	}
+	switch code {
+	case "GEOSITE_MISSING", "RESOURCE_MISSING", "PROVIDER_UNRESOLVED", "CONFIG_INVALID", "CORE_VALIDATION_FAILED":
+		return &validationFailure{code: code}
+	default:
+		return &validationFailure{code: "CORE_VALIDATION_FAILED"}
+	}
+}
+
+func (e *validationFailure) Error() string { return e.code }

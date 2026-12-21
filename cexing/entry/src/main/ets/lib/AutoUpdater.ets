@@ -8,7 +8,6 @@ import { common } from '@kit.AbilityKit';
 import { Settings } from './Settings';
 import { CoreApi } from './CoreApi';
 import { ProfileStore } from './ProfileStore';
-import { ProfileTransactions } from './ProfileTransactions';
 import { Logger } from './Logger';
 
 const TAG = 'autoUpdater';
@@ -102,8 +101,9 @@ export namespace AutoUpdater {
     const current = (): boolean => attempt === generation && Settings.load(context).autoUpdate &&
       ProfileStore.getActiveFile(context) === active && ProfileStore.updateState(context, active).id === state.id;
     try {
-      await ProfileTransactions.update(context, active, current);
+      const candidate = await ProfileStore.downloadFromOrigin(context, active);
       if (!current()) { return; }
+      ProfileStore.commitDownloaded(context, active, candidate);
       state.succeededAt = Date.now();
       state.failedAt = 0;
       state.retryAt = 0;

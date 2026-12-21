@@ -141,29 +141,6 @@ func TestDiagnosticRotationCapacityMissingCorruptionAndExportBound(t *testing.T)
 		t.Fatal(invalid)
 	}
 }
-func TestDiagnosticActionDoesNotRequireConfigurationAndRejectsPrivateExtras(t *testing.T) {
-	home := t.TempDir()
-	result := coreDiagnosticAction(home, `{"op":"diagnostics-record","operation":"vpn","stage":"system_authorization","outcome":"failed","code":"201","environment":{"appVersion":"0.1.0","osVersion":"HarmonyOS 7.0.0.109","secret":"forbidden"},"settings":{"allowLan":false,"mixedPort":7890,"mainGroup":"private","origin":"https://secret.test/sub"}}`)
-	if result != `{"recorded":true}` {
-		t.Fatal(result)
-	}
-	bundle := coreDiagnosticAction(home, `{"op":"diagnostics-export"}`)
-	for _, secret := range []string{"forbidden", "private", "secret.test"} {
-		if strings.Contains(bundle, secret) {
-			t.Fatal("unexpected exported extra", secret)
-		}
-	}
-	if !strings.Contains(bundle, "HarmonyOS 7.0.0.109") || !strings.Contains(bundle, "system_authorization") {
-		t.Fatal("evidence missing", bundle)
-	}
-	// Unavailable correlation key must not hide already-sanitized old evidence.
-	if err := os.Remove(filepath.Join(home, "diagnostics", "correlation-key")); err != nil {
-		t.Fatal(err)
-	}
-	if bundle = coreDiagnosticAction(home, `{"op":"diagnostics-export"}`); !strings.Contains(bundle, "system_authorization") {
-		t.Fatal("prior evidence hidden by key failure")
-	}
-}
 
 type fixtureResolver struct {
 	resolver.Resolver
@@ -332,30 +309,6 @@ proxy-providers:
 	defer func() { logFileMu.Lock(); homeDir = oldHome; logFileMu.Unlock() }()
 	if err := validateProviderPath("diagnostics/correlation-key"); err == nil {
 		t.Fatal("diagnostic key is a provider resource")
-	}
-}
-
-func TestDiagnosticVersionProvenanceIncludesGlobalMerge(t *testing.T) {
-	home := t.TempDir()
-	if _, err := getDiagnosticStore(home, "host"); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(home, "profile-versions", "version-synthetic")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "profile-versions", "state.json"),
-		[]byte(`{"Current":{"ID":"version-synthetic","ProfileID":"synthetic"},"GlobalMerge":"dns: {enable: true}"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "source.json"),
-		[]byte(`{"GlobalMerge":"dns: {enable: true}"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	version := diagnosticReadVersion(home)
-	if version["provenanceOrder"] != "original_then_global_merge_then_profile_overlay_then_strategy_then_host_overrides_then_platform" ||
-		version["sourceMetadata"] != "available" {
-		t.Fatal("effective-version provenance omitted the global layer", version)
 	}
 }
 

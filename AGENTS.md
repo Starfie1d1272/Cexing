@@ -14,10 +14,10 @@
 
 ## 不变量
 
-- 保留 `core/main.go` 四个基础兼容 C ABI 及当前生产使用的三个扩展 ABI（见[平台参考](docs/reference/platform.md#abi-与线程)）；所有 Go 调用经 C++ worker，不在主线程直调，不 `dlclose` Go runtime。
+- 保留 `core/main.go` 四个 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`，见[平台参考](docs/reference/platform.md#abi-与线程)）；所有 Go 调用经 C++ worker，不在主线程直调，不 `dlclose` Go runtime。
 - 系统 TUN 由 VPN Extension 创建；服务连接成功不等于内核就绪，更不等于真实转发健康。
 - `AppRuntime` 拥有后台保活、订阅调度与自动恢复。页面仅订阅状态、持有展示资源；页面销毁不得停止 VPN 或后台任务。
-- 保留 URL、文件、剪贴板导入和 `ProfileStore` 数据格式，直到新配置流水线通过 [配置契约](docs/reference/configuration.md) 的回归。不要为清理代码删除用户沙箱数据或现有偏好。
+- 使用独立最小配置存储 `filesDir/profiles-v2/`（当前快照与 LKG，同目录临时文件原子替换），不读取、不迁移、也不删除用户沙箱中的旧 `filesDir/profiles/`、`filesDir/profile-versions/` 或现有偏好。完整解析校验统一在扩展内 Go 启动或已认证热加载路径完成，UI 层零 `libentry.so` 依赖。
 - Zashboard 是现有面板入口；删除旧页前核对路由与调用方，不删除仍使用的离线错误、加载失败及恢复链路。真机 ArkWeb 验收独立保留在 #92。
 - 构建脚本的检查对应平台约束。定位真实问题，不删除检查来绕过失败。
 - 修改 `core/`、NAPI 或应用资源后，在打包前执行 `hvigorw clean --no-daemon`。

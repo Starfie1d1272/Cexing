@@ -5,11 +5,9 @@ import { LiveViewKeeper, BackgroundState } from './LiveViewKeeper';
 import { AutoUpdater } from './AutoUpdater';
 import { Settings } from './Settings';
 import { Logger } from './Logger';
-import { ProfileTransactions } from './ProfileTransactions';
 import { ConnectionCards } from './ConnectionCards';
 import { DiagnosticsService, DiagnosticPhase } from './DiagnosticsService';
 import { VpnPhase } from './VpnPhases';
-import { TrafficStats } from './TrafficStats';
 
 export namespace AppRuntime {
   let context: common.UIAbilityContext | null = null;
@@ -46,7 +44,6 @@ export namespace AppRuntime {
         } catch (_) {}
       }
     });
-    try { TrafficStats.initialize(ctx); } catch (_) {}
     LiveViewKeeper.rebindContext(ctx);
     AutoUpdater.rebindContext(ctx);
     if (!registered) {
@@ -73,12 +70,10 @@ export namespace AppRuntime {
           if (current.autoRestore && current.vpnWasConnected &&
             VpnController.status === VpnStatus.Disconnected) {
             const restoreContext = context;
-            ProfileTransactions.ensureActiveSmartPolicy(restoreContext).then(() => {
-              if (generation === restoreGeneration && context === restoreContext &&
-                VpnController.status === VpnStatus.Disconnected) {
-                VpnController.start(restoreContext);
-              }
-            }).catch(() => { Logger.warn('runtime', 'generated profile preparation failed'); });
+            if (generation === restoreGeneration && context === restoreContext &&
+              VpnController.status === VpnStatus.Disconnected) {
+              VpnController.start(restoreContext);
+            }
           }
         }, 1200);
       }
@@ -102,15 +97,11 @@ export namespace AppRuntime {
     }
     if (status === VpnStatus.Connected && !servicesStarted) {
       servicesStarted = true;
-      TrafficStats.sample().catch(() => {});
       healthTimer = setInterval(() => { checkSession(); }, 5000);
-      ProfileTransactions.applyPendingRegionSelection(ctx)
-        .catch(() => Logger.warn('runtime', 'explicit region selection pending'));
       LiveViewKeeper.start(ctx).catch(() => Logger.warn('runtime', 'background task start failed'));
       AutoUpdater.start(ctx);
       AutoUpdater.checkAndRun(ctx).catch(() => Logger.warn('runtime', 'subscription check failed'));
     } else if (status === VpnStatus.Disconnected && servicesStarted) {
-      TrafficStats.invalidate();
       servicesStarted = false;
       clearInterval(healthTimer);
       healthTimer = -1;
@@ -127,7 +118,6 @@ export namespace AppRuntime {
     try {
       await VpnController.verify(ctx);
       if (context === ctx && VpnController.status === VpnStatus.Connected) {
-        TrafficStats.sample().catch(() => {});
         ConnectionCards.publish(ctx, '已连接', false);
       }
     } finally { checking = false; }
@@ -150,7 +140,6 @@ export namespace AppRuntime {
 
   export function foreground(): void {
     if (context !== null) {
-      try { TrafficStats.initialize(context); } catch (_) {}
       LiveViewKeeper.ensure(context);
       checkSession();
     }

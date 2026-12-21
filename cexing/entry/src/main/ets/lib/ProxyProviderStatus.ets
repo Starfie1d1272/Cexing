@@ -1,7 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { http } from '@kit.NetworkKit';
 import { CoreApi, ControllerAccess } from './CoreApi';
-import { EffectiveVersions } from './EffectiveVersions';
 import { ProfileStore } from './ProfileStore';
 import { VpnController, VpnStatus } from './VpnController';
 
@@ -19,10 +18,9 @@ export interface ProxyProviderObservation {
 /** Explicit inspection/update of an active provider through the existing
  * authenticated loopback API. Never fetches its subscription URL or logs data. */
 export namespace ProxyProviderStatus {
-  function selected(context: common.Context, file: string, version: string): boolean {
-    const current = EffectiveVersions.read(context)?.Current;
-    return !ProfileStore.isApplyUncertain(context) && version !== '' && VpnController.status === VpnStatus.Connected &&
-      ProfileStore.getActiveFile(context) === file && current?.ProfileID === file && current.ID === version;
+  function selected(context: common.Context, file: string, _version: string): boolean {
+    return VpnController.status === VpnStatus.Connected &&
+      ProfileStore.getActiveFile(context) === file;
   }
 
   async function call(access: ControllerAccess, name: string, update: boolean): Promise<string> {
