@@ -263,6 +263,15 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 	if dnsCfg["respect-rules"] != true || dnsCfg["prefer-h3"] != false {
 		t.Fatalf("DNS respect-rules=%v prefer-h3=%v, want true/false", dnsCfg["respect-rules"], dnsCfg["prefer-h3"])
 	}
+	defaultNS, _ := dnsCfg["nameserver"].([]string)
+	if len(defaultNS) != 2 || defaultNS[0] != "https://1.1.1.1/dns-query#"+managedNormalGroup || defaultNS[1] != "https://1.0.0.1/dns-query#"+managedNormalGroup {
+		t.Fatalf("default dns.nameserver = %v, want encrypted DoH via #%s", defaultNS, managedNormalGroup)
+	}
+	for _, ns := range defaultNS {
+		if strings.Contains(ns, "alidns") || strings.Contains(ns, "doh.pub") || strings.Contains(ns, "#DIRECT") {
+			t.Fatalf("default dns.nameserver must not use domestic direct DNS: %q", ns)
+		}
+	}
 	if _, hasFallback := dnsCfg["fallback"]; hasFallback {
 		t.Fatalf("DNS fallback must not be configured")
 	}
@@ -472,7 +481,30 @@ func TestManagedMRSBuildCorruptionAndBoundary(t *testing.T) {
 		}
 	}
 
-	// Corrupt a critical MRS file and confirm candidate is rejected.
+	// Simulate catalogSha256 upgrade: valid existing .mrs files should rebuild atomically and refresh manifest.
+	dir := filepath.Join(home, managedRulesDirName)
+	initialManifest := readManagedManifest(dir)
+	if initialManifest.CatalogSHA256 == "" {
+		t.Fatal("expected manifest catalogSha256 to be recorded")
+	}
+	upgradedManifest := initialManifest
+	upgradedManifest.CatalogSHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
+	if err := writeManagedManifest(dir, upgradedManifest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureManagedRuleSets(home); err != nil {
+		t.Fatalf("expected valid .mrs refresh on catalogSha256 upgrade: %v", err)
+	}
+	refreshedManifest := readManagedManifest(dir)
+	if refreshedManifest.CatalogSHA256 != initialManifest.CatalogSHA256 {
+		t.Fatalf("catalogSha256 not refreshed: got %q, want %q", refreshedManifest.CatalogSHA256, initialManifest.CatalogSHA256)
+	}
+
+	// Corrupt a critical MRS file and confirm candidate is rejected even when catalogSha256 differs.
+	upgradedManifest.CatalogSHA256 = "1111111111111111111111111111111111111111111111111111111111111111"
+	if err := writeManagedManifest(dir, upgradedManifest); err != nil {
+		t.Fatal(err)
+	}
 	targetPath := filepath.Join(home, specs["cexing-openai"].Path)
 	if err := os.WriteFile(targetPath, []byte("not-a-valid-mrs-file"), 0o600); err != nil {
 		t.Fatal(err)

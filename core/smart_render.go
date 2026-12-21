@@ -698,7 +698,10 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 			"default-nameserver":      []string{"223.5.5.5", "119.29.29.29"},
 			"proxy-server-nameserver": directDoHPlain,
 			"direct-nameserver":       directDoH,
-			"nameserver":              directDoH,
+			"nameserver": []string{
+				"https://1.1.1.1/dns-query#" + managedNormalGroup,
+				"https://1.0.0.1/dns-query#" + managedNormalGroup,
+			},
 			"fake-ip-filter": []string{
 				"*.lan",
 				"*.local",

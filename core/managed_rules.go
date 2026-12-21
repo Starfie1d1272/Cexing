@@ -35,8 +35,9 @@ type managedRuleSetSpec struct {
 }
 
 type managedRuleSetManifest struct {
-	Version int               `json:"version"`
-	Files   map[string]string `json:"files"` // fileName -> hex sha256
+	Version       int               `json:"version"`
+	CatalogSHA256 string            `json:"catalogSha256,omitempty"`
+	Files         map[string]string `json:"files"` // fileName -> hex sha256
 }
 
 // Offline minimal LAN/private IPv4 & IPv6 CIDRs compiled to MRS ipcidr.
@@ -369,13 +370,42 @@ func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 		},
 	}
 
+	catalogHash := sha256.New()
+	for _, def := range defs {
+		_, _ = fmt.Fprintf(catalogHash, "%s\x00%d\x00", def.name, def.behavior.Byte())
+		for _, line := range def.lines {
+			_, _ = io.WriteString(catalogHash, line)
+			_, _ = catalogHash.Write([]byte{'\n'})
+		}
+		_, _ = catalogHash.Write([]byte{0})
+		for _, cr := range def.classical {
+			_, _ = io.WriteString(catalogHash, cr)
+			_, _ = catalogHash.Write([]byte{'\n'})
+		}
+		_, _ = catalogHash.Write([]byte{0, 0})
+	}
+	currentCatalogSHA := hex.EncodeToString(catalogHash.Sum(nil))
+	catalogChanged := manifest.CatalogSHA256 != currentCatalogSHA
+
 	specs := make(map[string]managedRuleSetSpec, len(defs))
 	for _, def := range defs {
 		fullPath := filepath.Join(dir, def.fileName)
 		if _, statErr := os.Lstat(fullPath); statErr == nil {
+			// Always verify existing file integrity first; never silently overwrite corruption/tampering.
 			expectedSHA := manifest.Files[def.fileName]
 			if _, err := verifyMRSFile(fullPath, def.behavior, expectedSHA); err != nil {
 				return nil, fmt.Errorf("managed ruleset %s corrupted: %w", def.name, err)
+			}
+			if catalogChanged {
+				data, err := compileMRSBytes(def.lines, def.behavior)
+				if err != nil {
+					return nil, fmt.Errorf("managed ruleset %s rebuild failed: %w", def.name, err)
+				}
+				if err := writeFileAtomic(fullPath, data, 0o600); err != nil {
+					return nil, fmt.Errorf("managed ruleset %s write failed: %w", def.name, err)
+				}
+				manifest.Files[def.fileName] = sha256Hex(data)
+				manifestDirty = true
 			}
 		} else if os.IsNotExist(statErr) {
 			data, err := compileMRSBytes(def.lines, def.behavior)
@@ -397,6 +427,10 @@ func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 			Path:      filepath.ToSlash(filepath.Join(managedRulesDirName, def.fileName)),
 			Classical: def.classical,
 		}
+	}
+	if catalogChanged {
+		manifest.CatalogSHA256 = currentCatalogSHA
+		manifestDirty = true
 	}
 	if manifestDirty {
 		if err := writeManagedManifest(dir, manifest); err != nil {
