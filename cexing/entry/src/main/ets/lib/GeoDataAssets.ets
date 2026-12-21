@@ -47,7 +47,7 @@ export class GeoDataAssets {
 
   static async inspect(context: common.Context): Promise<GeoDataState> {
     try {
-      for (const name of ['geoip.metadb', 'geosite.dat']) {
+      for (const name of ['geoip.metadb']) {
         const path = `${context.filesDir}/${name}`;
         if (!fileIo.accessSync(path)) { return 'missing'; }
         const installed = GeoDataAssets.read(path);
@@ -75,7 +75,7 @@ export class GeoDataAssets {
       lock.tryLock(true);
       if (cancellation.cancelled) { throw new Error('已取消'); }
       if (!canRestore()) { throw new Error('请先断开连接'); }
-      for (const name of ['geoip.metadb', 'geosite.dat']) {
+      for (const name of ['geoip.metadb']) {
         await GeoDataAssets.installOne(context, name, cancellation, canRestore);
       }
     } finally {

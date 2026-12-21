@@ -20,13 +20,6 @@ API = "repos/" + REPO
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 HAP = "entry-default-unsigned.hap"
-GEO_REFERENCE_SOURCES = [
-    "gfwlist/list.txt",
-    "gfwlist/gfwlist.txt",
-    "gfwlist/COPYING.txt",
-    "gfwlist2dnsmasq/gfwlist2dnsmasq.sh",
-    "gfwlist2dnsmasq/LICENSE",
-]
 
 BASE = {
     HAP,
@@ -145,14 +138,12 @@ def checksums(folder, names):
 def verify_geodata_materials(folder, identity):
     geo = identity["geodata"]
     require(
-        geo["expectedSha256"] == geo["downloadedSha256"]
-        and geo["geosite"]["expectedSha256"] == geo["geosite"]["downloadedSha256"],
+        geo["expectedSha256"] == geo["downloadedSha256"],
         "GeoData expected and built identities differ",
     )
     with zipfile.ZipFile(folder / HAP) as hap:
         for name, expected in [
             ("geoip.metadb", geo["downloadedSha256"]),
-            ("geosite.dat", geo["geosite"]["downloadedSha256"]),
         ]:
             require(
                 hashlib.sha256(
@@ -210,7 +201,7 @@ def verify_geodata_materials(folder, identity):
                 "Missing bundled GeoData license: " + name,
             )
     with tarfile.open(folder / "cexing-sources.tar.gz", "r:gz") as archive:
-        for label in ["domain-list-community", "metacubex-geo"]:
+        for label in ["metacubex-geo"]:
             index_name = "sources/tool-modules/" + label + ".json"
             members = [m for m in archive.getmembers() if m.name == index_name]
             require(
@@ -265,27 +256,8 @@ def verify_geodata_materials(folder, identity):
                 == identity["inputs"][path],
                 "GeoData build source digest mismatch: " + path,
             )
-        for name in GEO_REFERENCE_SOURCES:
-            path = "third_party/geodata-source/" + name
-            members = [
-                m
-                for m in archive.getmembers()
-                if m.name == "sources/geodata-reference/" + name
-            ]
-            require(
-                len(members) == 1 and members[0].isfile(),
-                "Missing GeoData reference source: " + name,
-            )
-            stream = archive.extractfile(members[0])
-            require(
-                stream is not None
-                and hashlib.sha256(stream.read()).hexdigest()
-                == identity["inputs"][path],
-                "GeoData reference source digest mismatch: " + name,
-            )
         for name, expected in [
             ("geoip.dat", geo["geoipSource"]["sha256"]),
-            ("geosite.dat", geo["geosite"]["sourceSha256"]),
         ]:
             members = [
                 m for m in archive.getmembers() if m.name == "sources/geodata/" + name
@@ -412,13 +384,9 @@ def module_sources(identity, dest):
 
 
 def tool_module_sources(dest):
-    # The two fixed GeoData generators have separate Go module graphs from core.
-    # Include the public source archives verified by each generator's go.sum.
+    # The fixed GeoIP generator has a separate Go module graph from core.
+    # Include the public source archive verified by its go.sum.
     sources = [
-        (
-            "domain-list-community",
-            pathlib.Path("third_party/geodata-source/community/source.tar.gz"),
-        ),
         (
             "metacubex-geo",
             pathlib.Path("third_party/geodata-candidate/inputs/metacubex-geo.tar.gz"),
@@ -575,7 +543,6 @@ def package():
         geo_sources.mkdir()
         for name, expected_sha in [
             ("geoip.dat", geo["geoipSource"]["sha256"]),
-            ("geosite.dat", geo["geosite"]["sourceSha256"]),
         ]:
             input_path = source_inputs / name
             require(
@@ -584,14 +551,6 @@ def package():
             )
             shutil.copyfile(input_path, geo_sources / name)
         (geo_sources / "identity.json").write_text(json.dumps(geo, indent=2) + "\n")
-        reference = pathlib.Path("third_party/geodata-source")
-        for name in GEO_REFERENCE_SOURCES:
-            path = reference / name
-            require(
-                path.is_file() and digest(path) == identity["inputs"][str(path)],
-                "Wrong GeoData reference source: " + name,
-            )
-        shutil.copytree(reference, sources / "geodata-reference")
         for path in json.loads(
             pathlib.Path("third_party/geodata/source-materials.json").read_text()
         ):

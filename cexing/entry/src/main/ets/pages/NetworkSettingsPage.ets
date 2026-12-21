@@ -67,14 +67,14 @@ export struct NetworkSettingsPage {
     if (this.allowLan) { return; }
     this.allowLan = true;
     AlertDialog.show({
-      title: '允许局域网共享',
-      message: '开启后，同一局域网设备可通过本机代理端口连接网络。仅在可信网络中使用，下次重连后生效。',
+      title: UiText.get($r('app.string.network_allow_lan_dialog_title')),
+      message: UiText.get($r('app.string.network_allow_lan_dialog_message')),
       primaryButton: {
         value: UiText.get($r('app.string.network_cancel')),
         action: () => { this.allowLan = false; }
       },
       secondaryButton: {
-        value: '确认开启',
+        value: UiText.get($r('app.string.network_allow_lan_confirm')),
         fontColor: UI.error,
         action: () => { this.applyAllowLan(true); }
       },
@@ -267,7 +267,7 @@ export struct NetworkSettingsPage {
             this.persist(['ipv6']);
           })
           Divider().color(UI.line).margin({ left: 14 })
-          this.ToggleRow('局域网共享', '默认关闭，仅共享代理端口；下次重连生效', this.allowLan, (v: boolean) => {
+          this.ToggleRow(UiText.get($r('app.string.network_allow_lan')), UiText.get($r('app.string.network_allow_lan_hint')), this.allowLan, (v: boolean) => {
             this.onAllowLanFlip(v);
           })
         }
@@ -277,26 +277,26 @@ export struct NetworkSettingsPage {
 
         Column({ space: 10 }) {
           Row() {
-            Text('直连 DNS（可选）').fontSize(15).fontWeight(FontWeight.Medium).fontColor(UI.ink).layoutWeight(1)
-            Text(this.hasCustomDirectDns ? '已自定义' : '默认国内 DoH').fontSize(12).fontColor(UI.muted)
+            Text(UiText.get($r('app.string.network_direct_dns_title'))).fontSize(15).fontWeight(FontWeight.Medium).fontColor(UI.ink).layoutWeight(1)
+            Text(this.hasCustomDirectDns ? UiText.get($r('app.string.network_direct_dns_custom')) : UiText.get($r('app.string.network_direct_dns_default'))).fontSize(12).fontColor(UI.muted)
           }.width('100%')
           TextArea({
             text: this.directDnsInput,
-            placeholder: '留空使用内置阿里 / 腾讯 DoH；每行或逗号分隔'
+            placeholder: UiText.get($r('app.string.network_direct_dns_placeholder'))
           })
             .width('100%')
             .height(76)
             .fontSize(13)
             .onChange((v: string) => { this.directDnsInput = v; })
           Row({ space: 10 }) {
-            Button('恢复默认')
+            Button(UiText.get($r('app.string.network_direct_dns_reset')))
               .layoutWeight(1)
               .constraintSize({ minHeight: 44 })
               .backgroundColor(UI.soft)
               .fontColor(UI.ink)
               .enabled(this.hasCustomDirectDns || this.directDnsInput.trim().length > 0)
               .onClick(() => { this.resetDirectDnsDefault(); })
-            Button('保存 DNS')
+            Button(UiText.get($r('app.string.network_direct_dns_save')))
               .layoutWeight(1)
               .constraintSize({ minHeight: 44 })
               .backgroundColor(UI.action)
