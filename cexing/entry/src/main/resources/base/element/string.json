@@ -4301,12 +4301,48 @@
       "value": "Subscription info updated: %s"
     },
     {
-      "name": "geosite_missing_named",
-      "value": "GeoSite category %s is missing. Update the app and try again."
+      "name": "network_allow_lan",
+      "value": "Allow LAN"
     },
     {
-      "name": "geosite_missing_generic",
-      "value": "A required GeoSite category is missing. Update the app and try again."
+      "name": "network_allow_lan_hint",
+      "value": "Off by default; shares the proxy port only. Takes effect on next reconnect."
+    },
+    {
+      "name": "network_allow_lan_dialog_title",
+      "value": "Allow LAN sharing"
+    },
+    {
+      "name": "network_allow_lan_dialog_message",
+      "value": "Devices on the same LAN can connect through this device's proxy port. Use only on trusted networks. Takes effect on next reconnect."
+    },
+    {
+      "name": "network_allow_lan_confirm",
+      "value": "Enable"
+    },
+    {
+      "name": "network_direct_dns_title",
+      "value": "Direct DNS (optional)"
+    },
+    {
+      "name": "network_direct_dns_custom",
+      "value": "Custom"
+    },
+    {
+      "name": "network_direct_dns_default",
+      "value": "Default CN DoH"
+    },
+    {
+      "name": "network_direct_dns_placeholder",
+      "value": "Leave blank to use built-in Alibaba / Tencent DoH; separate by line or comma"
+    },
+    {
+      "name": "network_direct_dns_reset",
+      "value": "Reset default"
+    },
+    {
+      "name": "network_direct_dns_save",
+      "value": "Save DNS"
     }
   ]
 }

@@ -4301,12 +4301,48 @@
       "value": "订阅信息更新：%s"
     },
     {
-      "name": "geosite_missing_named",
-      "value": "GeoSite 分类 %s 未包含在当前数据中，请更新应用后重试。"
+      "name": "network_allow_lan",
+      "value": "局域网共享"
     },
     {
-      "name": "geosite_missing_generic",
-      "value": "当前离线数据缺少所需的 GeoSite 分类，请更新应用后重试。"
+      "name": "network_allow_lan_hint",
+      "value": "默认关闭，仅共享代理端口；下次重连生效"
+    },
+    {
+      "name": "network_allow_lan_dialog_title",
+      "value": "允许局域网共享"
+    },
+    {
+      "name": "network_allow_lan_dialog_message",
+      "value": "开启后，同一局域网设备可通过本机代理端口连接网络。仅在可信网络中使用，下次重连后生效。"
+    },
+    {
+      "name": "network_allow_lan_confirm",
+      "value": "确认开启"
+    },
+    {
+      "name": "network_direct_dns_title",
+      "value": "直连 DNS（可选）"
+    },
+    {
+      "name": "network_direct_dns_custom",
+      "value": "已自定义"
+    },
+    {
+      "name": "network_direct_dns_default",
+      "value": "默认国内 DoH"
+    },
+    {
+      "name": "network_direct_dns_placeholder",
+      "value": "留空使用内置阿里 / 腾讯 DoH；每行或逗号分隔"
+    },
+    {
+      "name": "network_direct_dns_reset",
+      "value": "恢复默认"
+    },
+    {
+      "name": "network_direct_dns_save",
+      "value": "保存 DNS"
     }
   ]
 }

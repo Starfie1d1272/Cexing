@@ -8,10 +8,6 @@ bash "$REPO_ROOT/scripts/ci/prepare-zashboard.sh"
   echo '[build-hap] Missing GeoIP snapshot; run bash scripts/prepare-geodata.sh first' >&2
   exit 1
 }
-[ -f "$PROJECT_ROOT/entry/src/main/resources/rawfile/geodata/geosite.dat" ] || {
-  echo '[build-hap] Missing GeoSite snapshot; run bash scripts/prepare-geodata.sh first' >&2
-  exit 1
-}
 # GeoData notices and license texts are part of the HAP, not only CI artifacts.
 mkdir -p "$PROJECT_ROOT/entry/src/main/resources/rawfile/geodata-notices"
 cp -R "$REPO_ROOT/third_party/geodata/." "$PROJECT_ROOT/entry/src/main/resources/rawfile/geodata-notices/"

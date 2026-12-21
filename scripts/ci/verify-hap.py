@@ -245,25 +245,12 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
         digest == geodata["expectedSha256"] == geodata["downloadedSha256"],
         "GeoIP upstream/actual/package identity",
     )
-    geosite = archive.read("resources/rawfile/geodata/geosite.dat")
-    require(
-        len(geosite) == geodata["geosite"]["bytes"]
-        and sha(geosite)
-        == geodata["geosite"]["expectedSha256"]
-        == geodata["geosite"]["downloadedSha256"],
-        "GeoSite upstream/actual/package identity",
-    )
     inputs = root / "cexing/dist/geodata-inputs"
     ip_source = (inputs / "geoip.dat").read_bytes()
     require(
         len(ip_source) == geodata["geoipSource"]["bytes"]
         and sha(ip_source) == geodata["geoipSource"]["sha256"],
         "GeoIP source input identity",
-    )
-    site_source = (inputs / "geosite.dat").read_bytes()
-    require(
-        sha(site_source) == geodata["geosite"]["sourceSha256"],
-        "GeoSite source input identity",
     )
     require(
         bool(archive.read("resources/rawfile/override.yaml")),
@@ -337,17 +324,8 @@ identity = {
             "scripts/ci/setup-clt.py",
             "scripts/ci/go-download-cache.sh",
             "scripts/ci/prepare-geodata.py",
-            "scripts/ci/replace-geosite.go",
-            "scripts/ci/merge-geosite.go",
-            "scripts/ci/build-geosite-input.py",
             "third_party/geodata/source-materials.json",
-            "third_party/geodata/categories.json",
             "third_party/geodata/sources/HTTPDNS.Block.list",
-            "third_party/geodata-source/gfwlist/list.txt",
-            "third_party/geodata-source/gfwlist/gfwlist.txt",
-            "third_party/geodata-source/gfwlist/COPYING.txt",
-            "third_party/geodata-source/gfwlist2dnsmasq/gfwlist2dnsmasq.sh",
-            "third_party/geodata-source/gfwlist2dnsmasq/LICENSE",
             "scripts/ci/hvigor-wrapper/package-lock.json",
             ".github/workflows/full.yml",
         ]
