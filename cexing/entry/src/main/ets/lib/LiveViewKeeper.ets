@@ -16,7 +16,6 @@ import { Settings } from './Settings';
 import { VpnController, VpnStatus } from './VpnController';
 import { Logger } from './Logger';
 import { LiveViewStrategy } from './LiveViewStrategy';
-import { TrafficStats } from './TrafficStats';
 
 const TAG = 'liveview';
 
@@ -446,9 +445,8 @@ export namespace LiveViewKeeper {
     if (!isCurrent(generation)) {
       return;
     }
-    const t = TrafficStats.rate();
-    lastUpBps = t !== null ? t.up : 0;
-    lastDownBps = t !== null ? t.down : 0;
+    lastUpBps = 0;
+    lastDownBps = 0;
     await refreshMeta(generation);
     await publishLiveView(generation);
     Logger.info(TAG, 'live view updated rate=' + Math.round(lastDownBps + lastUpBps) + ' progress=' + progressValue());

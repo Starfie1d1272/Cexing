@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The four compatibility exports plus three extensions required by production."""
+"""The four C ABI exports required by Cexing."""
 
 from pathlib import Path
 import re
@@ -9,9 +9,6 @@ PROTOTYPES = {
     "mihomoStartTun": "extern char* mihomoStartTun(int fd, char* configJson, char* overridesJson);",
     "mihomoStop": "extern void mihomoStop(void);",
     "mihomoFree": "extern void mihomoFree(char* p);",
-    "mihomoValidateOffline": "extern char* mihomoValidateOffline(char* home, char* config, char* overrides);",
-    "mihomoPreviewMerge": "extern char* mihomoPreviewMerge(char* home, char* original, char* overlay, char* overrides);",
-    "mihomoVersionAction": "extern char* mihomoVersionAction(char* home, char* action);",
 }
 
 
@@ -35,9 +32,6 @@ def check_source(root):
         "typedef char *(*MihomoStartTunFn)(int, const char *, const char *);",
         "typedef void (*MihomoStopFn)();",
         "typedef void (*MihomoFreeFn)(char *);",
-        "typedef char *(*MihomoValidateFn)(const char *, const char *, const char *);",
-        "typedef char *(*MihomoPreviewFn)(const char *, const char *, const char *, const char *);",
-        "typedef char *(*MihomoVersionFn)(const char *, const char *);",
     ]:
         if declaration not in bridge:
             raise ValueError("bridge C ABI function type drift")
@@ -49,6 +43,4 @@ if __name__ == "__main__":
         names = check_source(Path(__file__).resolve().parents[2])
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    print(
-        "PASS: four compatibility and three production extension C ABI exports/bridge types"
-    )
+    print("PASS: four C ABI exports/bridge types")

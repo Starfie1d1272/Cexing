@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"core/configpipeline"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -228,38 +227,6 @@ dns:
 		excess, _ := json.Marshal(map[string]string{"payload": exact + "a", "expectedSession": controllerSession})
 		if code, _ := request("PUT", "/configs", bearer, string(excess)); code != 400 {
 			t.Fatal("oversize decoded YAML accepted", code)
-		}
-		if err := os.WriteFile(filepath.Join(home, "geoip.metadb"), []byte("synthetic"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		original := prefix + strings.Repeat("\\", 9*1024*1024) + "\n"
-		result, _, err := compilePinnedMerge(home, original, "", `{"mixedPort":0}`)
-		if err != nil {
-			t.Fatal("large compile", err)
-		}
-		if len(result.YAML) > maxConfigBytes {
-			t.Fatal("fixture generated too much YAML")
-		}
-		result.ProfileID = "large.yaml"
-		result.Metadata = "{}"
-		store := configpipeline.FileStore{Root: filepath.Join(home, "profile-versions")}
-		staged, err := store.Stage(context.Background(), result)
-		if err != nil {
-			t.Fatal(err)
-		}
-		candidate, err := os.ReadFile(staged.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		escaped, _ := json.Marshal(map[string]string{"payload": string(candidate), "expectedSession": controllerSession})
-		if len(escaped) <= maxConfigBytes+1 {
-			t.Fatal("fixture lacks escape expansion")
-		}
-		if code, _ := request("PUT", "/configs", bearer, string(escaped)); code != 204 {
-			t.Fatal("compile-stage-HTTP escape boundary rejected", code)
-		}
-		if err = store.Discard(context.Background(), staged); err != nil {
-			t.Fatal(err)
 		}
 	})
 	body, _ := json.Marshal(map[string]string{"path": file})

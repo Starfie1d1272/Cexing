@@ -4,7 +4,6 @@ set -e
 source "$(dirname "$0")/env.sh"
 python3 "$REPO_ROOT/scripts/update-routing-rules.py" --verify --prepare-notices
 bash "$REPO_ROOT/scripts/ci/prepare-zashboard.sh"
-python3 "$REPO_ROOT/scripts/prepare-smart-model.py" --verify
 [ -f "$PROJECT_ROOT/entry/src/main/resources/rawfile/geodata/geoip.metadb" ] || {
   echo '[build-hap] Missing GeoIP snapshot; run bash scripts/prepare-geodata.sh first' >&2
   exit 1

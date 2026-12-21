@@ -1,5 +1,4 @@
 import { ZashboardAssets } from '../lib/ZashboardAssets';
-import { SmartModelAssets } from '../lib/SmartModelAssets';
 import { GeoDataAssets } from '../lib/GeoDataAssets';
 /*
  * CexingVpnAbility.ets - VPN 扩展能力(独立进程 :vpn)
@@ -19,7 +18,6 @@ import { fileIo } from '@kit.CoreFileKit';
 import core from 'libentry.so';
 import { Logger } from '../lib/Logger';
 import { ProfileStore } from '../lib/ProfileStore';
-import { EffectiveVersions } from '../lib/EffectiveVersions';
 import { CoreApi } from '../lib/CoreApi';
 import { ConnectionFailures } from '../lib/ConnectionFailure';
 import { NativeVpnPhase, NativeVpnPhases, VpnPhaseOutcome, VpnPhases } from '../lib/VpnPhases';
@@ -250,14 +248,6 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       this.diagnostic('geodata_prepare', 'started');
       await this.seedGeoData(filesDir);
       this.diagnostic('geodata_prepare', 'success');
-      // Install a verified offline model before the Go runtime first attempts to load it.
-      // Failure is recoverable: Smart continues with its statistical weights.
-      this.startupDiagnosticStage = 'smart_model_prepare';
-      this.diagnostic('smart_model_prepare', 'started');
-      const smartModel = await SmartModelAssets.prepare(this.context);
-      this.diagnostic('smart_model_prepare', smartModel.state === 'ready' ? 'success' : 'skipped',
-        smartModel.state === 'ready' ? '' : 'OPTIONAL_MODEL_UNAVAILABLE');
-      if (smartModel.state !== 'ready') { Logger.warn(TAG, smartModel.message); }
       // Static resource failure is recoverable; Controller credentials still fail closed.
       this.startupDiagnosticStage = 'panel_assets_prepare';
       this.diagnostic('panel_assets_prepare', 'started');
@@ -409,13 +399,6 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
    * 返回字符串直接作为 configJson 传给 startTun（Go 侧 yaml 解析，JSON/YAML 均兼容）。
    */
   private async buildCoreConfig(): Promise<string> {
-    const effective = EffectiveVersions.read(this.context);
-    if (effective !== null && effective.Current !== null && effective.Current !== undefined) {
-      const selected = ProfileStore.getActiveContent(this.context);
-      if (selected === null || selected.length === 0) { throw new Error('有效配置版本不可读取'); }
-      Logger.info(TAG, `config source: effective version, ${selected.length} bytes`);
-      return selected;
-    }
     try {
       const profile: string | null = ProfileStore.getActiveContent(this.context);
       if (profile !== null && profile.length > 0) {

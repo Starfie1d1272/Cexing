@@ -12,7 +12,7 @@ export namespace ProfileApplyRecovery {
     const session = VpnController.trafficSession();
     const epoch = VpnController.configurationEpoch();
     const stable = (): boolean => current() && ProfileStore.getActiveFile(context) === file;
-    if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop() || ProfileStore.isApplyUncertain(context)) {
+    if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
       let index: number = -1;
       try {
       const answer = await promptAction.showDialog({

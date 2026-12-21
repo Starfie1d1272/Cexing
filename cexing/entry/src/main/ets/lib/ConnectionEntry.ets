@@ -2,7 +2,6 @@ import { common, Want } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { VpnController, VpnStatus } from './VpnController';
 import { ProfileStore } from './ProfileStore';
-import { ProfileTransactions } from './ProfileTransactions';
 import { AppRuntime } from './AppRuntime';
 import { ConnectionCards } from './ConnectionCards';
 
@@ -128,22 +127,11 @@ export namespace ConnectionEntry {
     if (stopUnknown || VpnController.needsStop()) {
       return '请先重试断开，确认当前连接已结束';
     }
-    if (ProfileStore.isApplyUncertain(ctx)) {
-      return '请先确认当前配置';
-    }
-    if (ProfileTransactions.isBusy()) { return '配置正在更新，请稍后连接'; }
     const file = ProfileStore.getActiveFile(ctx);
     if (file.length === 0) { return '请先添加并启用订阅'; }
-    const expectedRevision = revision;
-    try { await ProfileTransactions.ensureActiveSmartPolicy(ctx); }
-    catch (_) {
-      if (context !== ctx || request !== expected) { return ''; }
-      return '当前配置未能生成，请检查后重试';
-    }
-    if (context !== ctx || !ready || request !== expected || revision !== expectedRevision || action !== 'connect' ||
+    if (context !== ctx || !ready || request !== expected || action !== 'connect' ||
       VpnController.status !== VpnStatus.Disconnected || stopUnknown ||
-      VpnController.needsStop() || ProfileTransactions.isBusy() ||
-      ProfileStore.isApplyUncertain(ctx) || ProfileStore.getActiveFile(ctx) !== file) { return ''; }
+      VpnController.needsStop() || ProfileStore.getActiveFile(ctx) !== file) { return ''; }
     const started = VpnController.start(ctx);
     changed();
     if (!started) { return '连接未开始，请查看当前状态后重试'; }

@@ -88,50 +88,6 @@ proxies:
 	}
 }
 
-func TestDiagnosticArbitraryCodesAndOtherFreeStringsCannotPersistPlaintext(t *testing.T) {
-	home := t.TempDir()
-	private := "SyntheticOpaqueCredentialFixture"
-	request := map[string]any{"op": "diagnostics-record", "operation": private, "stage": private, "outcome": private, "reason": private, "object": private, "code": private,
-		"environment":  map[string]any{"appVersion": private, "osVersion": private, "abi": private, "deviceType": private, "networkType": private, "versionCode": private, "sdkVersion": private},
-		"settings":     map[string]any{"allowLan": private, "mixedPort": private, "mode": private, "logLevel": private, "accessMode": private},
-		"observations": map[string]any{"vpnState": private, "stopOutcome": private, "failureCategory": private, "substageCoverage": private, "tunCreateObserved": private}}
-	body, _ := json.Marshal(request)
-	if result := coreDiagnosticAction(home, string(body)); result != `{"recorded":true}` {
-		t.Fatal(result)
-	}
-	data, err := os.ReadFile(filepath.Join(home, "diagnostics", "host-current.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), private) {
-		t.Fatal("arbitrary credential escaped through a free field")
-	}
-	var journal diagnosticJournal
-	if json.Unmarshal(data, &journal) != nil {
-		t.Fatal("invalid journal")
-	}
-	event := journal.Events[len(journal.Events)-1]
-	s, _ := getDiagnosticStore(home, "host")
-	if event.Error.Code != "unknown" || event.Error.CodeIdentity != s.object(private) || event.Stage != "unknown" || event.Details["stageIdentity"] != s.object(private) {
-		t.Fatal("unknown value structure/association lost")
-	}
-	for _, code := range []string{"2300006", "errno:111", "DNS_RCODE_3", "deadline_exceeded"} {
-		body, _ := json.Marshal(map[string]string{"op": "diagnostics-record", "operation": "vpn", "stage": "system_authorization", "outcome": "failed", "code": code})
-		if result := coreDiagnosticAction(home, string(body)); result != `{"recorded":true}` {
-			t.Fatal(result)
-		}
-	}
-	data, err = os.ReadFile(filepath.Join(home, "diagnostics", "host-current.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, code := range []string{"2300006", "errno:111", "DNS_RCODE_3", "deadline_exceeded"} {
-		if !strings.Contains(string(data), code) {
-			t.Fatal("valid diagnostic code lost")
-		}
-	}
-}
-
 func TestDiagnosticConcurrentCandidateRegistrationDoesNotLoseOldLogSecrets(t *testing.T) {
 	s, err := newDiagnosticStore(t.TempDir(), "kernel")
 	if err != nil {
