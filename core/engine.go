@@ -199,7 +199,7 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	// 启动与 REST 热重载使用同一个最终约束与解析入口。
 	stage = "config_parse"
 	diagnosticRecordConfig(configJson, overridesJson)
-	cfg, err := preparePlatformConfig(configJson, overridesJson)
+	cfg, status, err := preparePlatformConfigWithStatus(configJson, overridesJson)
 	if err != nil {
 		return err
 	}
@@ -214,6 +214,7 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	executor.ApplyConfig(cfg, true)
 	applyLogOverride(overridesJson)
 	activeOverrides = overridesJson
+	setManagedStatus(status)
 	kernelDiagnostic("config_apply", "completed", nil, nil)
 
 	// 6. 用系统 tun fd 起 gVisor 入站
@@ -324,6 +325,7 @@ func coreStop() {
 	MDNS.ReCreateServer("", nil, nil)
 	stopController()
 	activeOverrides = ""
+	resetManagedStatus()
 	tunIPv6Snapshot.Store(nil)
 	kernelDiagnostic("core_stop", "completed", nil, nil)
 	log.Infoln("[OHOS] mihomo core stopped")
