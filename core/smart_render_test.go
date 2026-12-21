@@ -1,0 +1,531 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/metacubex/chi"
+	MHTTP "github.com/metacubex/http"
+	"github.com/metacubex/http/httptest"
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/tunnel"
+	"gopkg.in/yaml.v3"
+)
+
+const syntheticWalkthroughSub = `
+proxies:
+  - {name: "剩余流量：100GB", type: socks5, server: 127.0.0.1, port: 1080}
+  - {name: "套餐到期：2099-01-01", type: socks5, server: 127.0.0.1, port: 1080}
+  - {name: "官网 example.test", type: socks5, server: 127.0.0.1, port: 1080}
+  - {name: "HK-A", type: socks5, server: 127.0.0.1, port: 1081, udp: true}
+  - {name: "JP-B", type: socks5, server: 127.0.0.1, port: 1082, udp: true}
+  - {name: "My-VPS-C", type: socks5, server: 127.0.0.1, port: 1083, udp: true}
+  - {name: "Manual-D", type: socks5, server: 127.0.0.1, port: 1084, udp: false}
+`
+
+func groupNow(cfg *config.Config, name string) string {
+	p, ok := cfg.Proxies[name]
+	if !ok {
+		return ""
+	}
+	if pg, ok := p.Adapter().(outboundgroup.ProxyGroup); ok {
+		return pg.Now()
+	}
+	return p.Name()
+}
+
+// matchConfigRule mirrors Mihomo tunnel.match rule-loop semantics including
+// skipping adapters whose SupportUDP() is false when matching UDP traffic.
+func matchConfigRule(t *testing.T, cfg *config.Config, host string, network C.NetWork) (target string, ruleStr string) {
+	t.Helper()
+	for name, rp := range cfg.RuleProviders {
+		if rp.Count() == 0 {
+			if err := rp.Initial(); err != nil {
+				t.Fatalf("rule provider %s initial failed: %v", name, err)
+			}
+		}
+	}
+	tunnel.UpdateRules(cfg.Rules, cfg.SubRules, cfg.RuleProviders)
+	meta := &C.Metadata{
+		Host:    host,
+		NetWork: network,
+		DstPort: 443,
+	}
+	helper := C.RuleMatchHelper{}
+	for _, r := range cfg.Rules {
+		matched, adapterName := r.Match(meta, helper)
+		if !matched {
+			continue
+		}
+		proxy, ok := cfg.Proxies[adapterName]
+		if !ok {
+			continue
+		}
+		if network == C.UDP && !proxy.SupportUDP() {
+			continue
+		}
+		return adapterName, r.RuleType().String()
+	}
+	return "DIRECT", "FALLTHROUGH"
+}
+
+func TestSmartWalkthroughScenario(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	overrides := `{
+		"strategy": "smart",
+		"manualOnlyProxies": ["Manual-D"],
+		"aiPolicy": {
+			"mode": "auto",
+			"serviceOverrides": {
+				"claude": "Manual-D"
+			}
+		}
+	}`
+	cfg, status, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, overrides)
+	if err != nil {
+		// Surface real parse error in test output without modifying production error redaction.
+		ov := map[string]any{}
+		_ = yaml.Unmarshal([]byte(syntheticWalkthroughSub), &ov)
+		op, _ := parseManagedOptions(overrides)
+		r, de, _, rerr := renderSmartConfig(ov, op, home)
+		if rerr != nil {
+			t.Fatalf("renderSmartConfig failed: %v", rerr)
+		}
+		enforcePlatformSecurity(r)
+		buf, _ := yaml.Marshal(r)
+		raw := config.DefaultRawConfig()
+		if uerr := yaml.Unmarshal(buf, raw); uerr != nil {
+			t.Fatalf("unmarshal raw failed: %v", uerr)
+		}
+		raw.DNS.NameServerPolicy = buildOrderedNameServerPolicy(de)
+		_, perr := config.ParseRawConfig(raw)
+		t.Fatalf("prepare smart walkthrough failed: %v (underlying: %v)", err, perr)
+	}
+	if status.Strategy != "smart" {
+		t.Fatalf("strategy = %q, want smart", status.Strategy)
+	}
+	// Info entries filtered out: HK-A, JP-B, My-VPS-C, Manual-D => 4 usable nodes.
+	if status.TotalProxies != 4 {
+		t.Fatalf("totalProxies = %d, want 4", status.TotalProxies)
+	}
+	if status.NormalAutoCount != 3 {
+		t.Fatalf("normalAutoCount = %d, want 3 (HK-A, JP-B, My-VPS-C)", status.NormalAutoCount)
+	}
+	if status.AIAutoCount != 1 {
+		t.Fatalf("aiAutoCount = %d, want 1 (JP-B)", status.AIAutoCount)
+	}
+	if status.AIStatus != "auto" {
+		t.Fatalf("aiStatus = %q, want auto", status.AIStatus)
+	}
+
+	// Verify real Mihomo Smart group for normal auto pool ({HK-A, JP-B, My-VPS-C}).
+	normalAutoProxy, ok := cfg.Proxies[managedNormalAutoGroup]
+	if !ok {
+		t.Fatalf("missing hidden smart group %s", managedNormalAutoGroup)
+	}
+	if _, ok := normalAutoProxy.Adapter().(*outboundgroup.Smart); !ok {
+		t.Fatalf("%s is not a real Smart group", managedNormalAutoGroup)
+	}
+
+	// Manual-D must NOT appear inside the auto pool.
+	// Inspect rendered overlay directly to assert exact membership & flags.
+	rawOverlay := map[string]any{}
+	if err := yaml.Unmarshal([]byte(syntheticWalkthroughSub), &rawOverlay); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := parseManagedOptions(overrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, dnsEntries, _, err := renderSmartConfig(rawOverlay, opts, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rendered["lgbm-auto-update"] != false {
+		t.Fatalf("lgbm-auto-update must be false")
+	}
+	groups := rendered["proxy-groups"].([]any)
+	for _, rawG := range groups {
+		g := rawG.(map[string]any)
+		if g["empty-fallback"] != "REJECT" {
+			t.Fatalf("group %v missing empty-fallback: REJECT", g["name"])
+		}
+		if g["name"] == managedNormalAutoGroup {
+			if g["uselightgbm"] != false || g["collectdata"] != false {
+				t.Fatalf("smart group must disable uselightgbm and collectdata: %v", g)
+			}
+			if g["prefer-asn"] != false {
+				t.Fatalf("prefer-asn must be false without offline ASN.mmdb")
+			}
+			proxies := g["proxies"].([]string)
+			joined := strings.Join(proxies, ",")
+			if joined != "HK-A,JP-B,My-VPS-C" {
+				t.Fatalf("normal auto pool = %q, want HK-A,JP-B,My-VPS-C", joined)
+			}
+		}
+		if g["name"] == managedAIGroup {
+			proxies := g["proxies"].([]string)
+			if len(proxies) != 1 || proxies[0] != "JP-B" {
+				t.Fatalf("AI group proxies = %v, want [JP-B]", proxies)
+			}
+		}
+		if g["name"] == managedClaudeGroup {
+			proxies := g["proxies"].([]string)
+			if len(proxies) != 1 || proxies[0] != "Manual-D" {
+				t.Fatalf("Claude group proxies = %v, want [Manual-D]", proxies)
+			}
+		}
+		if g["name"] == managedOpenAIGroup || g["name"] == managedGeminiGroup {
+			t.Fatalf("unoverridden service group %v must not be created", g["name"])
+		}
+	}
+
+	// Switch normal group to HK-A; verify ChatGPT -> AI 出口 (JP-B), Claude -> Claude (Manual-D).
+	normalSel := cfg.Proxies[managedNormalGroup].Adapter().(*outboundgroup.Selector)
+	if err := normalSel.Set("HK-A"); err != nil {
+		t.Fatalf("failed to switch normal group to HK-A: %v", err)
+	}
+	if got := groupNow(cfg, managedNormalGroup); got != "HK-A" {
+		t.Fatalf("normal group now = %q, want HK-A", got)
+	}
+	if got := groupNow(cfg, managedAIGroup); got != "JP-B" {
+		t.Fatalf("AI group now = %q, want JP-B", got)
+	}
+	if got := groupNow(cfg, managedClaudeGroup); got != "Manual-D" {
+		t.Fatalf("Claude group now = %q, want Manual-D", got)
+	}
+
+	// Real rule matching for TCP & UDP.
+	target, _ := matchConfigRule(t, cfg, "api.openai.com", C.TCP)
+	if target != managedAIGroup {
+		t.Fatalf("OpenAI TCP routed to %q, want %q", target, managedAIGroup)
+	}
+	target, _ = matchConfigRule(t, cfg, "api.anthropic.com", C.TCP)
+	if target != managedClaudeGroup {
+		t.Fatalf("Claude TCP routed to %q, want %q", target, managedClaudeGroup)
+	}
+	// Manual-D is TCP-only (udp: false). Claude UDP MUST hit REJECT, never leak to normal/DIRECT.
+	target, _ = matchConfigRule(t, cfg, "api.anthropic.com", C.UDP)
+	if target != "REJECT" {
+		t.Fatalf("Claude UDP with TCP-only Manual-D routed to %q, want REJECT", target)
+	}
+	// YouTube must route to normal group, not AI group.
+	target, _ = matchConfigRule(t, cfg, "www.youtube.com", C.TCP)
+	if target != managedNormalGroup {
+		t.Fatalf("YouTube routed to %q, want %q", target, managedNormalGroup)
+	}
+	// Google CN must route DIRECT.
+	target, _ = matchConfigRule(t, cfg, "services.googleapis.cn", C.TCP)
+	if target != "DIRECT" {
+		t.Fatalf("Google CN routed to %q, want DIRECT", target)
+	}
+	// Gemini must route to AI group.
+	target, _ = matchConfigRule(t, cfg, "gemini.google.com", C.TCP)
+	if target != managedAIGroup {
+		t.Fatalf("Gemini routed to %q, want %q", target, managedAIGroup)
+	}
+	// Verify DNS policy ordering matches rules order strictly.
+	wantOrder := []string{
+		"+.local",
+		"+.localhost",
+		"rule-set:cexing-openai",
+		"rule-set:cexing-anthropic",
+		"rule-set:cexing-gemini",
+		"rule-set:cexing-ai",
+		"rule-set:cexing-google-cn",
+		"rule-set:cexing-youtube",
+		"rule-set:cexing-cn",
+	}
+	if len(dnsEntries) != len(wantOrder) {
+		t.Fatalf("dnsEntries len = %d, want %d", len(dnsEntries), len(wantOrder))
+	}
+	for i, key := range wantOrder {
+		if dnsEntries[i].key != key {
+			t.Fatalf("dnsEntries[%d] = %q, want %q", i, dnsEntries[i].key, key)
+		}
+	}
+	// Confirm parsed Mihomo DNS config preserved exact order and has no fallback.
+	if len(cfg.DNS.Fallback) != 0 {
+		t.Fatalf("DNS fallback must be empty, got %v", cfg.DNS.Fallback)
+	}
+	dnsCfg := rendered["dns"].(map[string]any)
+	if dnsCfg["respect-rules"] != true || dnsCfg["prefer-h3"] != false {
+		t.Fatalf("DNS respect-rules=%v prefer-h3=%v, want true/false", dnsCfg["respect-rules"], dnsCfg["prefer-h3"])
+	}
+	if _, hasFallback := dnsCfg["fallback"]; hasFallback {
+		t.Fatalf("DNS fallback must not be configured")
+	}
+	if cfg.DNS.EnhancedMode != C.DNSFakeIP {
+		t.Fatalf("DNS enhanced-mode = %v, want fake-ip", cfg.DNS.EnhancedMode)
+	}
+	if !cfg.Profile.StoreSelected || !cfg.Profile.StoreFakeIP {
+		t.Fatalf("profile store-selected=%v store-fake-ip=%v, want true/true", cfg.Profile.StoreSelected, cfg.Profile.StoreFakeIP)
+	}
+	if len(cfg.DNS.NameServerPolicy) != len(wantOrder) {
+		t.Fatalf("parsed NameServerPolicy len = %d, want %d", len(cfg.DNS.NameServerPolicy), len(wantOrder))
+	}
+}
+
+func TestSmartMissingFixedProxyRejected(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	subWithoutD := `
+proxies:
+  - {name: "HK-A", type: socks5, server: 127.0.0.1, port: 1081}
+  - {name: "JP-B", type: socks5, server: 127.0.0.1, port: 1082}
+`
+	overrides := `{
+		"strategy": "smart",
+		"aiPolicy": {
+			"mode": "auto",
+			"serviceOverrides": {
+				"claude": "Manual-D"
+			}
+		}
+	}`
+	if _, _, err := preparePlatformConfigWithStatus(subWithoutD, overrides); err == nil {
+		t.Fatal("expected error when pinned Claude proxy Manual-D disappears")
+	}
+
+	fixedOverrides := `{
+		"strategy": "smart",
+		"aiPolicy": {
+			"mode": "fixed",
+			"fixedProxy": "Missing-Node"
+		}
+	}`
+	if _, _, err := preparePlatformConfigWithStatus(subWithoutD, fixedOverrides); err == nil {
+		t.Fatal("expected error when AI fixedProxy disappears")
+	}
+}
+
+func TestSmartUnknownRegionOnlyNeedsSelection(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	subOnlyC := `
+proxies:
+  - {name: "My-VPS-C", type: socks5, server: 127.0.0.1, port: 1083, udp: true}
+`
+	cfg, status, err := preparePlatformConfigWithStatus(subOnlyC, `{"strategy": "smart"}`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if status.NormalAutoCount != 1 || status.AIAutoCount != 0 {
+		t.Fatalf("counts = normal:%d ai:%d, want 1/0", status.NormalAutoCount, status.AIAutoCount)
+	}
+	if status.AIStatus != "needs_selection" {
+		t.Fatalf("aiStatus = %q, want needs_selection", status.AIStatus)
+	}
+	if got := groupNow(cfg, managedNormalGroup); got != "My-VPS-C" {
+		t.Fatalf("normal group = %q, want My-VPS-C", got)
+	}
+	if got := groupNow(cfg, managedAIGroup); got != "REJECT" {
+		t.Fatalf("AI group = %q, want REJECT", got)
+	}
+	target, _ := matchConfigRule(t, cfg, "api.openai.com", C.TCP)
+	if target != managedAIGroup {
+		t.Fatalf("OpenAI routed to %q, want %q (whose leaf is REJECT)", target, managedAIGroup)
+	}
+	if got := groupNow(cfg, target); got != "REJECT" {
+		t.Fatalf("AI leaf = %q, want REJECT", got)
+	}
+
+	// Explicit pin to unknown-region C is allowed when user trusts it.
+	cfgPinned, statusPinned, err := preparePlatformConfigWithStatus(subOnlyC, `{"strategy":"smart","aiPolicy":{"mode":"fixed","fixedProxy":"My-VPS-C"}}`)
+	if err != nil {
+		t.Fatalf("expected explicit pin to My-VPS-C to succeed: %v", err)
+	}
+	if statusPinned.AIStatus != "fixed" {
+		t.Fatalf("aiStatus = %q, want fixed", statusPinned.AIStatus)
+	}
+	if got := groupNow(cfgPinned, managedAIGroup); got != "My-VPS-C" {
+		t.Fatalf("pinned AI group = %q, want My-VPS-C", got)
+	}
+}
+
+func TestSmartTCPOnlyNormalUDPRejected(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	subTCPOnly := `
+proxies:
+  - {name: "JP-TCP", type: socks5, server: 127.0.0.1, port: 1082, udp: false}
+`
+	cfg, _, err := preparePlatformConfigWithStatus(subTCPOnly, `{"strategy": "smart"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Normal TCP goes to normal group; normal UDP MUST hit REJECT, never DIRECT.
+	if got, _ := matchConfigRule(t, cfg, "example.org", C.TCP); got != managedNormalGroup {
+		t.Fatalf("normal TCP = %q, want %q", got, managedNormalGroup)
+	}
+	if got, _ := matchConfigRule(t, cfg, "example.org", C.UDP); got != "REJECT" {
+		t.Fatalf("normal UDP with TCP-only node = %q, want REJECT", got)
+	}
+}
+
+func TestSmartStrategyAutoAndInfoFilter(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	nodesOnly := `
+proxies:
+  - {name: "免费节点 JP", type: socks5, server: 127.0.0.1, port: 1081}
+  - {name: "下载节点 US", type: socks5, server: 127.0.0.1, port: 1082}
+  - {name: "剩余流量 10GB", type: socks5, server: 127.0.0.1, port: 1083}
+  - {name: "过期时间 2027", type: socks5, server: 127.0.0.1, port: 1084}
+  - {name: "重置流量 15天", type: socks5, server: 127.0.0.1, port: 1085}
+  - {name: "到期时间 2027", type: socks5, server: 127.0.0.1, port: 1086}
+`
+	_, status, err := preparePlatformConfigWithStatus(nodesOnly, `{"strategy": "auto"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Strategy != "smart" {
+		t.Fatalf("auto strategy for nodes-only = %q, want smart", status.Strategy)
+	}
+	if status.TotalProxies != 2 {
+		t.Fatalf("totalProxies = %d, want 2 (免费/下载 kept, info entries dropped)", status.TotalProxies)
+	}
+
+	fullConfig := `
+proxies:
+  - {name: "JP-1", type: socks5, server: 127.0.0.1, port: 1081}
+proxy-groups:
+  - {name: "Main", type: select, proxies: ["JP-1"]}
+rules:
+  - MATCH,Main
+`
+	_, fullStatus, err := preparePlatformConfigWithStatus(fullConfig, `{"strategy": "auto"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fullStatus.Strategy != "original" {
+		t.Fatalf("auto strategy for full config = %q, want original", fullStatus.Strategy)
+	}
+
+	// Original strategy with zero nodes must be rejected when strategy is explicit.
+	if _, _, err := preparePlatformConfigWithStatus(`rules: ["MATCH,DIRECT"]`, `{"strategy": "original"}`); err == nil {
+		t.Fatal("expected error for original config with no usable proxy nodes")
+	}
+
+	// Direct DNS override reflected in DNS settings.
+	cfgDNS, _, err := preparePlatformConfigWithStatus(nodesOnly, `{"strategy":"smart","directDns":["https://223.6.6.6/dns-query"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfgDNS.DNS.DirectNameServer) == 0 || cfgDNS.DNS.DirectNameServer[0].Addr != "https://223.6.6.6:443/dns-query" {
+		t.Fatalf("unexpected directDns override: %+v", cfgDNS.DNS.DirectNameServer)
+	}
+}
+
+func TestManagedMRSBuildCorruptionAndBoundary(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	specs, err := ensureManagedRuleSets(home)
+	if err != nil {
+		t.Fatalf("ensureManagedRuleSets failed: %v", err)
+	}
+	if _, err := verifyMRSFile(filepath.Join(home, specs["cexing-openai"].Path), P.Domain, ""); err != nil {
+		t.Fatalf("cexing-openai.mrs verification failed: %v", err)
+	}
+	if _, err := verifyMRSFile(filepath.Join(home, specs["cexing-local-ip"].Path), P.IPCIDR, ""); err != nil {
+		t.Fatalf("cexing-local-ip.mrs verification failed: %v", err)
+	}
+
+	// Provider path boundary: managed-rules allowed, private stores blocked.
+	if err := validateProviderPath("managed-rules/cexing-openai.mrs"); err != nil {
+		t.Fatalf("managed-rules path unexpectedly rejected: %v", err)
+	}
+	for _, blocked := range []string{"profiles-v2/current.yaml", "controller-security/secret", "diagnostics/report.json", "ui/index.html"} {
+		if err := validateProviderPath(blocked); err == nil {
+			t.Errorf("expected %q to be blocked by validateProviderPath", blocked)
+		}
+	}
+
+	// Corrupt a critical MRS file and confirm candidate is rejected.
+	targetPath := filepath.Join(home, specs["cexing-openai"].Path)
+	if err := os.WriteFile(targetPath, []byte("not-a-valid-mrs-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{"strategy":"smart"}`); err == nil {
+		t.Fatal("expected corrupted .mrs ruleset to reject candidate config")
+	}
+}
+
+func TestManagedStatusEndpointAuth(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	_, status, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{"strategy":"smart","manualOnlyProxies":["Manual-D"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setManagedStatus(status)
+
+	r := chi.NewRouter()
+	r.Use(func(next MHTTP.Handler) MHTTP.Handler {
+		return MHTTP.HandlerFunc(func(w MHTTP.ResponseWriter, req *MHTTP.Request) {
+			if req.Header.Get("Authorization") != "Bearer "+controllerSecret {
+				MHTTP.Error(w, "unauthorized", MHTTP.StatusUnauthorized)
+				return
+			}
+			next.ServeHTTP(w, req)
+		})
+	})
+	r.Get("/ohos/managed-status", getManagedStatusHandler)
+
+	reqUnauth := httptest.NewRequest(MHTTP.MethodGet, "/ohos/managed-status", nil)
+	recUnauth := httptest.NewRecorder()
+	r.ServeHTTP(recUnauth, reqUnauth)
+	if recUnauth.Code != MHTTP.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", recUnauth.Code)
+	}
+
+	reqAuth := httptest.NewRequest(MHTTP.MethodGet, "/ohos/managed-status", nil)
+	reqAuth.Header.Set("Authorization", "Bearer "+controllerSecret)
+	recAuth := httptest.NewRecorder()
+	r.ServeHTTP(recAuth, reqAuth)
+	if recAuth.Code != MHTTP.StatusOK {
+		t.Fatalf("authenticated status = %d, want 200", recAuth.Code)
+	}
+	var got ManagedStatus
+	if err := json.Unmarshal(recAuth.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid JSON response: %v", err)
+	}
+	if got.Strategy != "smart" || got.TotalProxies != 4 || got.NormalAutoCount != 3 || got.AIAutoCount != 1 || got.AIStatus != "auto" {
+		t.Fatalf("unexpected managed-status payload: %+v", got)
+	}
+}

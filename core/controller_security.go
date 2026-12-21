@@ -56,6 +56,7 @@ func init() {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{"session": session})
 		})
+		r.Get("/ohos/managed-status", getManagedStatusHandler)
 		for _, path := range []string{"/configs", "/configs/"} {
 			r.Put(path, reloadPlatformConfig)
 			r.Patch(path, patchPlatformConfig)
@@ -266,7 +267,9 @@ func validateProviderPath(path string) error {
 		return unsafe
 	}
 	parts := strings.Split(rel, string(filepath.Separator))
-	if parts[0] == "backups" || parts[0] == "profiles" || parts[0] == "profile-versions" || parts[0] == "controller-security" || parts[0] == "diagnostics" || parts[0] == "ui" ||
+	// Managed offline .mrs rules live under managed-rules/ and are explicitly allowed.
+	// Private profile stores, credentials, diagnostics and UI roots remain isolated.
+	if parts[0] == "backups" || parts[0] == "profiles" || parts[0] == "profiles-v2" || parts[0] == "profile-versions" || parts[0] == "controller-security" || parts[0] == "diagnostics" || parts[0] == "ui" ||
 		strings.HasPrefix(parts[0], "zashboard-staging-") || strings.HasPrefix(parts[0], "zashboard-quarantine-") {
 		return unsafe
 	}
@@ -319,19 +322,29 @@ func validateProviderPath(path string) error {
 }
 
 func preparePlatformConfig(text, overrides string) (*config.Config, error) {
-	return parsePlatformConfig(text, overrides, true)
+	cfg, _, err := parsePlatformConfigWithStatus(text, overrides, true)
+	return cfg, err
+}
+
+func preparePlatformConfigWithStatus(text, overrides string) (*config.Config, ManagedStatus, error) {
+	return parsePlatformConfigWithStatus(text, overrides, true)
 }
 
 func parsePlatformConfig(text, overrides string, runtime bool) (*config.Config, error) {
+	cfg, _, err := parsePlatformConfigWithStatus(text, overrides, runtime)
+	return cfg, err
+}
+
+func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*config.Config, ManagedStatus, error) {
 	if runtime && controllerSecret == "" {
-		return nil, errors.New("controller: credential unavailable")
+		return nil, ManagedStatus{}, errors.New("controller: credential unavailable")
 	}
 	if len(text) > maxConfigBytes {
-		return nil, errors.New("configuration exceeds size limit")
+		return nil, ManagedStatus{}, errors.New("configuration exceeds size limit")
 	}
 	overlay := map[string]any{}
 	if err := yaml.Unmarshal([]byte(sanitizeConfigJson(text)), &overlay); err != nil || overlay == nil {
-		return nil, errors.New("mihomoStartTun: parse configJson failed; reimport UTF-8 YAML")
+		return nil, ManagedStatus{}, errors.New("mihomoStartTun: parse configJson failed; reimport UTF-8 YAML")
 	}
 	// Generic listeners can also create TUN devices; disabling only raw.tun
 	// is insufficient. Reject this alternate path instead of silently dropping it.
@@ -339,8 +352,39 @@ func parsePlatformConfig(text, overrides string, runtime bool) (*config.Config, 
 		for _, item := range listeners {
 			if listener, ok := item.(map[string]any); ok {
 				if kind, ok := listener["type"].(string); ok && strings.EqualFold(kind, "tun") {
-					return nil, errors.New("platform prohibits additional TUN listeners")
+					return nil, ManagedStatus{}, errors.New("platform prohibits additional TUN listeners")
 				}
+			}
+		}
+	}
+	managedOpts, err := parseManagedOptions(overrides)
+	if err != nil {
+		return nil, ManagedStatus{}, err
+	}
+	effectiveStrategy := resolveManagedStrategy(overlay, managedOpts.Strategy)
+	var dnsPolicyEntries []dnsPolicyEntry
+	var managedStatus ManagedStatus
+	if effectiveStrategy == "smart" {
+		overlay, dnsPolicyEntries, managedStatus, err = renderSmartConfig(overlay, managedOpts, homeDir)
+		if err != nil {
+			return nil, ManagedStatus{}, err
+		}
+	} else {
+		// Original strategy: only enforce the usable-node check when managed strategy
+		// was explicitly requested (keep backward compatibility for existing tests that
+		// pass minimal configs without proxies/overrides).
+		if managedOpts.Strategy != "" {
+			managedStatus, err = validateOriginalConfig(overlay)
+			if err != nil {
+				return nil, ManagedStatus{}, err
+			}
+		} else {
+			pCount, _ := countDeclaredProxies(overlay)
+			managedStatus = ManagedStatus{
+				Strategy:      "original",
+				TotalProxies:  pCount,
+				AIStatus:      "not_applicable",
+				ManagedGroups: []string{},
 			}
 		}
 	}
@@ -352,29 +396,32 @@ func parsePlatformConfig(text, overrides string, runtime bool) (*config.Config, 
 	}
 	buf, err := yaml.Marshal(overlay)
 	if err != nil {
-		return nil, errors.New("configuration cannot be encoded")
+		return nil, ManagedStatus{}, errors.New("configuration cannot be encoded")
 	}
 	raw := config.DefaultRawConfig()
 	if err := yaml.Unmarshal(buf, raw); err != nil {
-		return nil, errors.New("configuration has invalid field types")
+		return nil, ManagedStatus{}, errors.New("configuration has invalid field types")
+	}
+	if len(dnsPolicyEntries) > 0 {
+		raw.DNS.NameServerPolicy = buildOrderedNameServerPolicy(dnsPolicyEntries)
 	}
 	if err := validateProviderPaths(raw); err != nil {
-		return nil, err
+		return nil, ManagedStatus{}, err
 	}
 	cfg, err := config.ParseRawConfig(raw)
 	if err != nil {
 		if !runtime {
 			if code := missingGeoSiteCode(err); code != "" {
-				return nil, newValidationFailure(code)
+				return nil, ManagedStatus{}, newValidationFailure(code)
 			}
 		}
-		return nil, errors.New("configuration validation failed")
+		return nil, ManagedStatus{}, errors.New("configuration validation failed")
 	}
 	// Static UI is owned by our explicit router path. With nonempty ExternalUI,
 	// Mihomo's executor attempts AutoDownloadUI even when its URL is empty.
 	// Disable that updater in the runtime object; never SetUIPath("").
 	cfg.Controller.ExternalUI = ""
-	return cfg, nil // never return arbitrary YAML values / credentials in errors
+	return cfg, managedStatus, nil // never return arbitrary YAML values / credentials in errors
 }
 
 func validateUIRoot() error {
@@ -413,6 +460,11 @@ func startController() error {
 	route.SetUIPath(uiRoot)
 	// The host owns one synchronous listener and closes HTTP plus hijacked WS.
 	return serveController()
+}
+
+func getManagedStatusHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(getManagedStatus())
 }
 
 func controllerError(w MHTTP.ResponseWriter, code int, message string) {
@@ -514,7 +566,7 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 		overrides = string(bytes)
 	}
 	diagnosticRecordConfig(text, overrides)
-	cfg, err := preparePlatformConfig(text, overrides)
+	cfg, status, err := preparePlatformConfigWithStatus(text, overrides)
 	if err != nil {
 		kernelDiagnostic("config_reload_parse", "failed", err, nil)
 		controllerError(w, 400, err.Error())
@@ -524,6 +576,7 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	executor.ApplyConfig(cfg, true)
 	applyLogOverride(overrides)
 	activeOverrides = overrides
+	setManagedStatus(status)
 	kernelDiagnostic("config_reload", "completed", nil, nil)
 	w.WriteHeader(MHTTP.StatusNoContent)
 }
