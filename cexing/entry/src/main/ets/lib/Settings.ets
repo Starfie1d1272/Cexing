@@ -20,8 +20,8 @@ export class AppSettings {
   accessList: string[] = [];
   /** 后台实况窗记忆的 Selector 名 */
   mainGroup: string = '';
-  /** 内核运行模式 rule|global|direct；空串=未显式选择，沿用激活配置自带 mode */
-  mode: string = '';
+  /** 内核运行模式 rule|global|direct；默认 rule */
+  mode: string = 'rule';
   /** 订阅自动更新开关 */
   autoUpdate: boolean = false;
   /** 自动更新间隔（小时） */
@@ -34,6 +34,8 @@ export class AppSettings {
   logToFile: boolean = true;
   /** Convert only url-test/load-balance groups in generated runtime versions. */
   smartAutoConvert: boolean = true;
+  /** 可选自定义直连 DoH 列表；空数组表示沿用 Go 内置国内 DoH 默认值。 */
+  directDns: string[] = [];
 }
 
 export namespace Settings {
@@ -48,8 +50,11 @@ export namespace Settings {
    * preferences and the live proxy mode deliberately do not create a banner. */
   export function restartKey(s: AppSettings, self: string = ''): string {
     const list = s.accessMode === 'all' ? [] : Array.from(new Set(s.accessList.filter(name => name !== self))).sort();
+    const dnsList = Array.isArray(s.directDns)
+      ? s.directDns.map((entry: string): string => entry.trim()).filter((entry: string): boolean => entry.length > 0)
+      : [];
     return JSON.stringify({ ipv6: s.ipv6, accessMode: s.accessMode === 'white' ? 'white' : 'black', accessList: list,
-      mixedPort: s.mixedPort, allowLan: s.allowLan, logLevel: s.logLevel, logToFile: s.logToFile });
+      mixedPort: s.mixedPort, allowLan: s.allowLan, logLevel: s.logLevel, logToFile: s.logToFile, directDns: dnsList });
   }
 
   let store: preferences.Preferences | null = null;
@@ -62,7 +67,7 @@ export namespace Settings {
   let lanNeedsRevocation: boolean = false;
   const SAVE_KEYS: string[] = ['keepAlive', 'ipv6', 'logLevel', 'mixedPort', 'accessMode',
     'accessList', 'mainGroup', 'mode', 'autoUpdate', 'autoUpdateIntervalHours', 'autoRestore',
-    'vpnWasConnected', 'logToFile'];
+    'vpnWasConnected', 'logToFile', 'directDns'];
 
   function getStore(context: common.Context): preferences.Preferences {
     if (store === null) { store = preferences.getPreferencesSync(context, { name: STORE }); }
@@ -83,13 +88,18 @@ export namespace Settings {
       s.accessMode = p.getSync('accessMode', 'all') as string;
       s.accessList = p.getSync('accessList', [] as string[]) as string[];
       s.mainGroup = p.getSync('mainGroup', '') as string;
-      s.mode = p.getSync('mode', '') as string;
+      const savedMode = p.getSync('mode', 'rule') as string;
+      s.mode = (savedMode === 'rule' || savedMode === 'global' || savedMode === 'direct') ? savedMode : 'rule';
       s.autoUpdate = p.getSync('autoUpdate', false) as boolean;
       s.autoUpdateIntervalHours = p.getSync('autoUpdateIntervalHours', 24) as number;
       s.autoRestore = p.getSync('autoRestore', true) as boolean;
       s.vpnWasConnected = p.getSync('vpnWasConnected', false) as boolean;
       s.logToFile = p.getSync('logToFile', true) as boolean;
       s.smartAutoConvert = p.getSync('smartAutoConvert', true) as boolean;
+      const rawDirectDns = p.getSync('directDns', [] as string[]);
+      s.directDns = Array.isArray(rawDirectDns)
+        ? (rawDirectDns as string[]).filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0)
+        : [];
     } catch (e) {
       Logger.error(TAG, `load failed: ${JSON.stringify(e)}`);
     }
@@ -111,10 +121,14 @@ export namespace Settings {
   }
 
   function values(s: AppSettings): Record<string, Object> {
+    const dnsList = Array.isArray(s.directDns)
+      ? s.directDns.map((item: string): string => item.trim()).filter((item: string): boolean => item.length > 0)
+      : [];
     const result: Record<string, Object> = { 'keepAlive': s.keepAlive, 'ipv6': s.ipv6, 'logLevel': s.logLevel, 'mixedPort': s.mixedPort,
       'accessMode': s.accessMode, 'accessList': s.accessList.slice(), 'mainGroup': s.mainGroup, 'mode': s.mode,
       'autoUpdate': s.autoUpdate, 'autoUpdateIntervalHours': s.autoUpdateIntervalHours,
-      'autoRestore': s.autoRestore, 'vpnWasConnected': s.vpnWasConnected, 'logToFile': s.logToFile };
+      'autoRestore': s.autoRestore, 'vpnWasConnected': s.vpnWasConnected, 'logToFile': s.logToFile,
+      'directDns': dnsList };
     return result;
   }
   function validate(s: AppSettings): void {
@@ -180,6 +194,13 @@ export namespace Settings {
   }
 
   export function isLanPersistenceUncertain(): boolean { return lanNeedsRevocation; }
+
+  /** Reset custom Direct DNS overrides to Go's built-in domestic DoH defaults. */
+  export async function resetDirectDns(context: common.Context): Promise<void> {
+    const s = load(context);
+    s.directDns = [];
+    await save(context, s, ['directDns']);
+  }
 
   export async function setSmartAutoConvert(context: common.Context, enabled: boolean): Promise<void> {
     await enqueue(context, async (p: preferences.Preferences) => {

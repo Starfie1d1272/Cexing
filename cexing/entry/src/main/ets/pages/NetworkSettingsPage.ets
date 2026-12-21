@@ -16,8 +16,11 @@ const ACCESS_VALUES: string[] = ['all', 'white', 'black'];
 @Component
 export struct NetworkSettingsPage {
   @State ipv6: boolean = false;
+  @State allowLan: boolean = false;
   @State accessIndex: number = 0;
   @State accessList: string[] = [];
+  @State directDnsInput: string = '';
+  @State hasCustomDirectDns: boolean = false;
   @State inputPkg: string = '';
   @State showAddDialog: boolean = false;
   private pageActive: boolean = false;
@@ -47,9 +50,89 @@ export struct NetworkSettingsPage {
     const context = getContext(this) as common.UIAbilityContext;
     const s = Settings.load(context);
     this.ipv6 = s.ipv6;
+    this.allowLan = s.allowLan;
     this.accessList = s.accessList;
+    this.directDnsInput = s.directDns.join('\n');
+    this.hasCustomDirectDns = s.directDns.length > 0;
     const idx = ACCESS_VALUES.indexOf(s.accessMode);
     this.accessIndex = idx >= 0 ? idx : 0;
+  }
+
+  private onAllowLanFlip(next: boolean): void {
+    if (!this.pageActive || !this.ready) { return; }
+    if (!next) {
+      this.applyAllowLan(false);
+      return;
+    }
+    if (this.allowLan) { return; }
+    this.allowLan = true;
+    AlertDialog.show({
+      title: '允许局域网共享',
+      message: '开启后，同一局域网设备可通过本机代理端口连接网络。仅在可信网络中使用，下次重连后生效。',
+      primaryButton: {
+        value: UiText.get($r('app.string.network_cancel')),
+        action: () => { this.allowLan = false; }
+      },
+      secondaryButton: {
+        value: '确认开启',
+        fontColor: UI.error,
+        action: () => { this.applyAllowLan(true); }
+      },
+      cancel: () => { this.allowLan = false; }
+    });
+  }
+
+  private async applyAllowLan(enabled: boolean): Promise<void> {
+    const generation = ++this.saveGeneration;
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      await Settings.setAllowLan(context, enabled);
+      if (!this.pageActive || generation !== this.saveGeneration) { return; }
+      this.allowLan = Settings.load(context).allowLan;
+      this.changedHint();
+    } catch (_) {
+      if (!this.pageActive || generation !== this.saveGeneration) { return; }
+      this.allowLan = Settings.load(context).allowLan;
+      promptAction.showToast({ message: UiText.get($r('app.string.network_save_failed')), duration: 2000 });
+    }
+  }
+
+  private async saveDirectDns(): Promise<void> {
+    if (!this.pageActive || !this.ready) { return; }
+    const entries = this.directDnsInput
+      .split(/[\n,]+/)
+      .map((item: string): string => item.trim())
+      .filter((item: string): boolean => item.length > 0);
+    const generation = ++this.saveGeneration;
+    const context = getContext(this) as common.UIAbilityContext;
+    const s = Settings.load(context);
+    s.directDns = entries;
+    try {
+      await Settings.save(context, s, ['directDns']);
+      if (!this.pageActive || generation !== this.saveGeneration) { return; }
+      this.directDnsInput = entries.join('\n');
+      this.hasCustomDirectDns = entries.length > 0;
+      this.changedHint();
+    } catch (_) {
+      if (!this.pageActive || generation !== this.saveGeneration) { return; }
+      promptAction.showToast({ message: UiText.get($r('app.string.network_save_failed')), duration: 2000 });
+    }
+  }
+
+  private async resetDirectDnsDefault(): Promise<void> {
+    if (!this.pageActive || !this.ready) { return; }
+    const generation = ++this.saveGeneration;
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      await Settings.resetDirectDns(context);
+      if (!this.pageActive || generation !== this.saveGeneration) { return; }
+      this.directDnsInput = '';
+      this.hasCustomDirectDns = false;
+      this.changedHint();
+    } catch (_) {
+      if (!this.pageActive || generation !== this.saveGeneration) { return; }
+      promptAction.showToast({ message: UiText.get($r('app.string.network_save_failed')), duration: 2000 });
+    }
   }
 
   private async persist(fields: string[]): Promise<void> {
@@ -183,8 +266,46 @@ export struct NetworkSettingsPage {
             this.ipv6 = v;
             this.persist(['ipv6']);
           })
+          Divider().color(UI.line).margin({ left: 14 })
+          this.ToggleRow('局域网共享', '默认关闭，仅共享代理端口；下次重连生效', this.allowLan, (v: boolean) => {
+            this.onAllowLanFlip(v);
+          })
         }
         .width('100%')
+        .backgroundColor(UI.surface)
+        .borderRadius(24)
+
+        Column({ space: 10 }) {
+          Row() {
+            Text('直连 DNS（可选）').fontSize(15).fontWeight(FontWeight.Medium).fontColor(UI.ink).layoutWeight(1)
+            Text(this.hasCustomDirectDns ? '已自定义' : '默认国内 DoH').fontSize(12).fontColor(UI.muted)
+          }.width('100%')
+          TextArea({
+            text: this.directDnsInput,
+            placeholder: '留空使用内置阿里 / 腾讯 DoH；每行或逗号分隔'
+          })
+            .width('100%')
+            .height(76)
+            .fontSize(13)
+            .onChange((v: string) => { this.directDnsInput = v; })
+          Row({ space: 10 }) {
+            Button('恢复默认')
+              .layoutWeight(1)
+              .constraintSize({ minHeight: 44 })
+              .backgroundColor(UI.soft)
+              .fontColor(UI.ink)
+              .enabled(this.hasCustomDirectDns || this.directDnsInput.trim().length > 0)
+              .onClick(() => { this.resetDirectDnsDefault(); })
+            Button('保存 DNS')
+              .layoutWeight(1)
+              .constraintSize({ minHeight: 44 })
+              .backgroundColor(UI.action)
+              .fontColor(UI.onAccent)
+              .onClick(() => { this.saveDirectDns(); })
+          }.width('100%')
+        }
+        .width('100%')
+        .padding(14)
         .backgroundColor(UI.surface)
         .borderRadius(24)
 

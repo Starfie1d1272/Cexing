@@ -8,6 +8,7 @@ import { common } from '@kit.AbilityKit';
 import { Settings } from './Settings';
 import { CoreApi } from './CoreApi';
 import { ProfileStore } from './ProfileStore';
+import { ManagedRouting } from './ManagedRouting';
 import { Logger } from './Logger';
 
 const TAG = 'autoUpdater';
@@ -104,10 +105,21 @@ export namespace AutoUpdater {
       const candidate = await ProfileStore.downloadFromOrigin(context, active);
       if (!current()) { return; }
       ProfileStore.commitDownloaded(context, active, candidate);
+      const reloaded = await ManagedRouting.reloadActiveProfile(context, active);
+      if (!current()) { return; }
+      if (!reloaded) {
+        state.failedAt = Date.now();
+        ProfileStore.saveUpdateState(context, active, state);
+        AppStorage.setOrCreate('managedReloadError', '订阅更新后未能应用（可能移除了已固定 AI 节点），已保持当前运行配置');
+        Logger.warn(TAG, 'auto update downloaded but hot reload failed; keeping current runtime');
+        return;
+      }
       state.succeededAt = Date.now();
       state.failedAt = 0;
       state.retryAt = 0;
       ProfileStore.saveUpdateState(context, active, state);
+      AppStorage.setOrCreate('managedReloadError', '');
+      AppStorage.setOrCreate('managedStatusEpoch', Date.now());
       Logger.info(TAG, 'auto update completed');
     } catch (_) {
       if (!current()) { return; }

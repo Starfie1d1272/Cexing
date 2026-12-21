@@ -51,6 +51,20 @@ function load(options = {}) {
         restartKey: () => 'key'
       }
     },
+    './ProfileStore': {
+      ProfileStore: {
+        getActiveFile: () => '',
+        getProfileRouting: () => ({ strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+      }
+    },
+    './ManagedRouting': {
+      ManagedRouting: {
+        buildStartupHostSettings: s => JSON.stringify({
+          mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile
+        }),
+        lockAutoStrategyIfNeeded: async () => null
+      }
+    },
     '@kit.IPCKit': { rpc: {} },
     './ConnectionFailure': {
       ConnectionFailures: {
@@ -76,6 +90,7 @@ function load(options = {}) {
     }
   };
   const host = {
+    AppStorage: { setOrCreate() {} },
     exports: {},
     require: name => { assert.ok(name in modules, name); return modules[name]; },
     setTimeout: fn => { timers.push(fn); return timers.length; },
