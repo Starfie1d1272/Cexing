@@ -591,18 +591,15 @@ def package():
         if tag == "v0.1.1"
         else ""
     )
-    (target / "release-notes.md").write_text(f"""策星 Cexing {tag} · 早期测试版
+    (target / "release-notes.md").write_text(f"""策星 Cexing {tag}
 
-ARM64 未签名 debug HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identity["app"]["versionCode"]}。
+ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identity["app"]["versionCode"]}。
 
 下载 `{HAP}` 与 `SHA256SUMS`，核对摘要后使用本地 HoKit 或官方工具签名安装。
 
 HAP SHA-256：`{identity["hapSha256"]}`
 
-{changes}待实机验收：Wi-Fi 与蜂窝网络切换、后台与息屏、TUN 转发和日志目录。
-应用排行和快捷排除尚未交付。验收记录见 [#92](https://github.com/{REPO}/issues/92)。
-
-[GeoIP 与 GeoSite 来源、许可及覆盖变化](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
+{changes}[GeoIP 来源与许可声明](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
 [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz)。
 源码提交 [{sha}](https://github.com/{REPO}/tree/{sha})，构建记录 [CI {expected["runId"]}](https://github.com/{REPO}/actions/runs/{expected["runId"]})。
 """)
@@ -721,7 +718,7 @@ def publish(folder):
             {
                 "tag_name": tag,
                 "target_commitish": sha,
-                "name": "策星 Cexing " + tag + " · 早期测试版",
+                "name": "策星 Cexing " + tag,
                 "draft": True,
                 "prerelease": False,
                 "body": (folder / "release-notes.md").read_text(),
@@ -742,7 +739,7 @@ def publish(folder):
                 "draft": False,
                 "prerelease": False,
                 "make_latest": "true",
-                "name": "策星 Cexing " + tag + " · 早期测试版",
+                "name": "策星 Cexing " + tag,
                 "body": (folder / "release-notes.md").read_text(),
             },
         )

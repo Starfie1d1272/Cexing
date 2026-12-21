@@ -390,13 +390,15 @@ func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 	specs := make(map[string]managedRuleSetSpec, len(defs))
 	for _, def := range defs {
 		fullPath := filepath.Join(dir, def.fileName)
-		if _, statErr := os.Lstat(fullPath); statErr == nil {
-			// Always verify existing file integrity first; never silently overwrite corruption/tampering.
-			expectedSHA := manifest.Files[def.fileName]
-			if _, err := verifyMRSFile(fullPath, def.behavior, expectedSHA); err != nil {
-				return nil, fmt.Errorf("managed ruleset %s corrupted: %w", def.name, err)
+		if info, statErr := os.Lstat(fullPath); statErr == nil {
+			// Refuse symlinks or non-regular files to preserve sandbox filesystem boundary.
+			if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+				return nil, fmt.Errorf("managed ruleset %s unsafe file type", def.name)
 			}
-			if catalogChanged {
+			expectedSHA := manifest.Files[def.fileName]
+			_, verifyErr := verifyMRSFile(fullPath, def.behavior, expectedSHA)
+			if verifyErr != nil || catalogChanged {
+				// Self-heal corrupted/truncated .mrs files or catalog upgrades from trusted compiled-in rulecatalog.
 				data, err := compileMRSBytes(def.lines, def.behavior)
 				if err != nil {
 					return nil, fmt.Errorf("managed ruleset %s rebuild failed: %w", def.name, err)

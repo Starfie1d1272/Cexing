@@ -417,6 +417,22 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 		aiMode = "auto"
 	}
 	aiStatus := aiMode
+	aiAutoGroupCreated := false
+	ensureAIAutoGroup := func() ([]string, bool) {
+		if len(aiAuto) > 1 {
+			if !aiAutoGroupCreated {
+				groups = append(groups, buildSmartAutoGroup(managedAIAutoGroup, aiAuto, nil, useASN))
+				managedGroupNames = append(managedGroupNames, managedAIAutoGroup)
+				aiAutoGroupCreated = true
+			}
+			return append([]string{managedAIAutoGroup}, aiAuto...), true
+		}
+		if len(aiAuto) == 1 {
+			return []string{aiAuto[0]}, true
+		}
+		return []string{"REJECT"}, false
+	}
+
 	aiGroup := map[string]any{
 		"name":           managedAIGroup,
 		"type":           "select",
@@ -429,23 +445,19 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	case "fixed":
 		fixed := opts.AIPolicy.FixedProxy
 		if fixed == "" || !proxySet[fixed] {
-			return nil, nil, ManagedStatus{}, fmt.Errorf("AI fixed proxy %q is missing; please re-select", fixed)
+			// Degrade only AI egress to REJECT instead of bricking VPN startup when an airport renames/removes a node.
+			aiGroup["proxies"] = []string{"REJECT"}
+			aiStatus = "needs_selection"
+		} else {
+			aiGroup["proxies"] = []string{fixed}
+			aiStatus = "fixed"
 		}
-		aiGroup["proxies"] = []string{fixed}
-		aiStatus = "fixed"
 	default: // "auto"
-		if len(aiAuto) > 1 {
-			groups = append(groups, buildSmartAutoGroup(managedAIAutoGroup, aiAuto, nil, useASN))
-			managedGroupNames = append(managedGroupNames, managedAIAutoGroup)
-			choices := append([]string{managedAIAutoGroup}, aiAuto...)
-			aiGroup["proxies"] = choices
-			aiStatus = "auto"
-		} else if len(aiAuto) == 1 {
-			aiGroup["proxies"] = []string{aiAuto[0]}
+		choices, ok := ensureAIAutoGroup()
+		aiGroup["proxies"] = choices
+		if ok {
 			aiStatus = "auto"
 		} else {
-			// No recommended AI nodes available: terminate AI at REJECT and report needs_selection.
-			aiGroup["proxies"] = []string{"REJECT"}
 			aiStatus = "needs_selection"
 		}
 	}
@@ -465,10 +477,29 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	}
 	for _, svcKey := range []string{"openai", "claude", "gemini"} {
 		target, exists := opts.AIPolicy.ServiceOverrides[svcKey]
-		if !exists || target == "" || strings.EqualFold(target, "auto") {
+		if !exists || target == "" {
 			continue
 		}
 		gName := serviceGroupMap[svcKey]
+		if strings.EqualFold(target, "auto") {
+			if aiMode == "auto" {
+				// Already identical to the default AI group.
+				continue
+			}
+			choices, ok := ensureAIAutoGroup()
+			groups = append(groups, map[string]any{
+				"name":           gName,
+				"type":           "select",
+				"proxies":        choices,
+				"empty-fallback": "REJECT",
+			})
+			if !ok {
+				aiStatus = "needs_selection"
+			}
+			serviceTargets[svcKey] = gName
+			managedGroupNames = append(managedGroupNames, gName)
+			continue
+		}
 		if strings.EqualFold(target, "paused") || strings.EqualFold(target, "REJECT") {
 			groups = append(groups, map[string]any{
 				"name":           gName,
@@ -481,7 +512,17 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 			continue
 		}
 		if !proxySet[target] {
-			return nil, nil, ManagedStatus{}, fmt.Errorf("AI service %s fixed proxy %q is missing; please re-select", svcKey, target)
+			// Degrade only this AI service to REJECT so the rest of the VPN stays online for re-selection.
+			groups = append(groups, map[string]any{
+				"name":           gName,
+				"type":           "select",
+				"proxies":        []string{"REJECT"},
+				"empty-fallback": "REJECT",
+			})
+			aiStatus = "needs_selection"
+			serviceTargets[svcKey] = gName
+			managedGroupNames = append(managedGroupNames, gName)
+			continue
 		}
 		groups = append(groups, map[string]any{
 			"name":           gName,
@@ -641,11 +682,18 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 				"*.lan",
 				"*.local",
 				"*.localhost",
+				"+.home.arpa",
 				"+.msftconnecttest.com",
 				"+.msftncsi.com",
+				"connectivitycheck.platform.hicloud.com",
+				"captive.apple.com",
+				"connect.rom.miui.com",
 				"localhost.ptlogin2.qq.com",
 				"time.*.com",
 				"ntp.*.com",
+				"stun.*",
+				"+.stun.*.*",
+				"+.stun.*.*.*",
 			},
 		},
 	}
