@@ -1,11 +1,6 @@
-import { ProfileApplyFeedback, ProfileApplyFailureKind } from '../lib/ProfileApplyFeedback';
 import { UiText } from '../lib/UiText';
 import { SubscriptionInfo, SubscriptionView } from '../lib/SubscriptionInfo';
 import { NativeTheme as UI } from './NativeTheme';
-/*
- * Profile 列表（激活/更新/编辑/重命名/导出/删除）+ 订阅导入（URL/文件/剪贴板，入口在右上 ＋ 半屏菜单）
- * 激活=写入 active 标记；若内核运行中则 PUT /configs 热切换，无需重启 VPN
- */
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -14,21 +9,17 @@ import { ImportFailures } from '../lib/ImportFailure';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { ProfileImportInput, ProfileImportCandidate } from '../lib/ProfileImportInput';
 import { BoundedFileReader } from '../lib/BoundedFileReader';
-import { ProfileRecovery } from '../lib/ProfileRecovery';
 import { AutoUpdater } from '../lib/AutoUpdater';
 import { promptAction } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { ProfileStore, ProfileMeta, ProfileMetaExt, ProfileStrategy } from '../lib/ProfileStore';
+import { ProfileStore, ProfileMeta, ProfileMetaExt } from '../lib/ProfileStore';
 import { ManagedRouting } from '../lib/ManagedRouting';
 import { Settings } from '../lib/Settings';
 import { VpnController, VpnStatus } from '../lib/VpnController';
-import { CoreApi } from '../lib/CoreApi';
 import { AppRuntime } from '../lib/AppRuntime';
 import { Logger } from '../lib/Logger';
 
 const TAG = 'profile';
-
-/** 半屏 sheet 内容切换 */
 const SHEET_NONE = 0;
 const SHEET_IMPORT = 1;
 const SHEET_URL = 2;
@@ -36,12 +27,6 @@ const SHEET_RENAME = 3;
 const SHEET_READY = 4;
 const SHEET_PASTE = 5;
 const SHEET_SHARED_FILE = 8;
-const REGION_NAMES: string[] = ['香港', '台湾', '日本', '新加坡', '美国', '韩国', '英国', '德国', '未知'];
-
-class RegionSelectOption {
-  value: string;
-  constructor(value: string) { this.value = value; }
-}
 
 export class ProfileDetailBus {
   static current: string = '';
@@ -66,9 +51,6 @@ export struct ProfilePage {
   @State moreActions: boolean = false;
   @State exporting: boolean = false;
   private exportGeneration: number = 0;
-  @State recoveryNeeded: boolean = false;
-  @State recoveryFailure: ProfileApplyFailureKind | '' = '';
-  @State recovering: boolean = false;
   @State updateFeedback: Record<string, string> = {};
   @State updateTimes: Record<string, number> = {};
   private sharedFileUri: string = '';
@@ -85,9 +67,7 @@ export struct ProfilePage {
   @State importedFile: string = '';
   @State inputPaste: string = '';
   @State importError: string = '';
-  @State importStrategy: ProfileStrategy = 'auto';
   @State importAutoUpdate: boolean = false;
-  @State switchingStrategy: boolean = false;
   private pageVisible: boolean = false;
   private pageGeneration: number = 0;
   private removeIdleListener: (() => void) | null = null;
@@ -141,7 +121,7 @@ export struct ProfilePage {
     const context = getContext(this) as common.UIAbilityContext;
     const s = Settings.load(context);
     const saveFields: string[] = [];
-    if (this.importStrategy !== 'original' && s.mode !== 'rule') {
+    if (s.mode !== 'rule') {
       s.mode = 'rule';
       saveFields.push('mode');
     }
@@ -157,47 +137,9 @@ export struct ProfilePage {
     this.changed();
     this.importedFile = file;
     this.importError = '';
-    this.importStrategy = 'auto';
     this.importAutoUpdate = false;
     this.sheetMode = SHEET_READY;
     this.showSheet = true;
-  }
-
-  private strategyBadge(strategy: ProfileStrategy | undefined): string {
-    if (strategy === 'smart') { return '策星 Smart'; }
-    if (strategy === 'auto') { return '自动判定'; }
-    return '原配置';
-  }
-
-  private async switchProfileStrategy(p: ProfileMeta, next: ProfileStrategy): Promise<void> {
-    if (this.switchingStrategy) { return; }
-    const context = getContext(this) as common.UIAbilityContext;
-    const prevRouting = ProfileStore.getProfileRouting(context, p.file);
-    if (prevRouting.strategy === next) { return; }
-    this.switchingStrategy = true;
-    try {
-      ProfileStore.updateProfileRouting(context, p.file, { strategy: next });
-      this.changed();
-      if (p.active && VpnController.status === VpnStatus.Connected) {
-        const ok = await ManagedRouting.reloadActiveProfile(context, p.file);
-        if (ok) {
-          AppStorage.setOrCreate('managedReloadError', '');
-          AppStorage.setOrCreate('managedStatusEpoch', Date.now());
-          this.toast(`已切换为${this.strategyBadge(next)}`);
-        } else {
-          ProfileStore.updateProfileRouting(context, p.file, { strategy: prevRouting.strategy });
-          this.changed();
-          AppStorage.setOrCreate('managedReloadError', '切换策略热重载失败，已保持当前运行配置');
-          this.toast('热重载失败，已恢复原策略');
-        }
-      } else {
-        this.toast(`已设为${this.strategyBadge(next)}`);
-      }
-    } catch (_) {
-      this.toast(UiText.get($r('app.string.failure_save')));
-    } finally {
-      this.switchingStrategy = false;
-    }
   }
 
   private confirmDelete(p: ProfileMeta): void {
@@ -254,8 +196,6 @@ export struct ProfilePage {
     const context = getContext(this) as common.UIAbilityContext;
     this.profiles = ProfileStore.list(context);
     this.metas = ProfileStore.getMeta(context);
-    this.recoveryFailure = ProfileApplyFeedback.recovery(context);
-    this.recoveryNeeded = this.recoveryFailure === 'unconfirmed' || this.recoveryFailure === 'committed-pending';
     const feedback: Record<string, string> = {};
     const times: Record<string, number> = {};
     for (const p of this.profiles) {
@@ -307,20 +247,7 @@ export struct ProfilePage {
 
   private activationError(error: Error): string {
     const message = error.message ?? '';
-    const missingGeoSite = ProfileApplyFeedback.missingGeoSite(message);
-    if (missingGeoSite !== '') {
-      return missingGeoSite === '*' ? UiText.get($r('app.string.geosite_missing_generic')) :
-        UiText.get($r('app.string.geosite_missing_named'), missingGeoSite);
-    }
-    // The native version bridge returns closed codes, not parser text or YAML.
-    if (message === '配置版本操作失败: CONFIG_INVALID' ||
-      message === '配置版本操作失败: CORE_VALIDATION_FAILED') {
-      return UiText.get($r('app.string.profile_invalid_config'));
-    }
-    if (/provider|来源资源/i.test(message)) { return UiText.get($r('app.string.profile_provider_missing')); }
-    if (/资源|RESOURCE/.test(message)) { return UiText.get($r('app.string.profile_resource_missing')); }
     if (/空节点|没有节点/.test(message)) { return UiText.get($r('app.string.profile_nodes_missing')); }
-    if (/引用|reference|循环/i.test(message)) { return UiText.get($r('app.string.profile_invalid_reference')); }
     if (/校验|解析|validate|parse/i.test(message)) { return UiText.get($r('app.string.profile_invalid_config')); }
     if (/未知|未确认/.test(message)) { return UiText.get($r('app.string.profile_apply_unknown')); }
     return UiText.get($r('app.string.profile_enable_failed'));
@@ -421,46 +348,9 @@ export struct ProfilePage {
     } catch (e) {
       if (this.activationPageCurrent(request, page, tab, paths)) {
         this.refresh();
-        const kind = this.recoveryFailure || ProfileApplyFeedback.classify((e as Error).message);
-        this.toast(kind === 'failed' ? this.activationError(e as Error) : context.resourceManager.getStringByNameSync(ProfileApplyFeedback.key(kind)));
+        this.toast(this.activationError(e as Error));
       }
     } finally { this.activating = false; this.acceptExternalImport(); }
-  }
-
-  private confirmRecovery(): void {
-    if (this.recovering) { return; }
-    const page = this.pageGeneration;
-    const request = ++this.activationRequest;
-    const tab = this.currentVisibleTab;
-    const paths = this.navStack.getAllPathName();
-    const context = getContext(this) as common.UIAbilityContext;
-    const session = VpnController.trafficSession();
-    const file = ProfileStore.getActiveFile(context);
-    let consumed = false;
-    AlertDialog.show({ title: UiText.get($r('app.string.profile_reconnect_title')), message: UiText.get($r('app.string.profile_reconnect_risk')),
-      primaryButton: { value: UiText.get($r('app.string.profile_cancel')), action: () => { consumed = true; } },
-      secondaryButton: { value: UiText.get($r('app.string.profile_reconnect')), action: () => {
-        if (consumed || !this.activationPageCurrent(request, page, tab, paths) ||
-          VpnController.trafficSession() !== session || ProfileStore.getActiveFile(context) !== file) { return; }
-        consumed = true;
-        this.recoverProfile(page, request, tab, paths);
-      } } });
-  }
-
-  private async recoverProfile(page: number, request: number, tab: number, paths: string[]): Promise<void> {
-    if (this.recovering || !this.activationPageCurrent(request, page, tab, paths)) { return; }
-    const current = (): boolean => this.activationPageCurrent(request, page, tab, paths);
-    this.recovering = true;
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      const accepted = await ProfileRecovery.reconnect(context, current);
-      if (!current()) { return; }
-      this.refresh();
-      if (accepted) { this.finishActivationNavigation(request, page, tab, paths); }
-      else { this.toast(UiText.get($r('app.string.profile_not_started'))); }
-    } catch (_) {
-      if (current()) { this.refresh(); this.toast(UiText.get($r('app.string.profile_recovery_failed'))); }
-    } finally { this.recovering = false; this.acceptExternalImport(); }
   }
 
   private async retryAutomatic(p: ProfileMeta): Promise<void> {
@@ -516,15 +406,10 @@ export struct ProfilePage {
         this.toast(UiText.get($r('app.string.profile_updated_saved')));
       }
       this.changed();
-    } catch (error) {
+    } catch (_) {
       if (current()) {
         this.refresh();
-        const pending = (error as Error).message === '请先应用或撤销当前更新草稿';
-        const kind = this.recoveryFailure || ProfileApplyFeedback.classify((error as Error).message);
-        this.toast(kind !== 'failed' ? context.resourceManager.getStringByNameSync(ProfileApplyFeedback.key(kind)) :
-          pending ? UiText.get($r('app.string.profile_update_pending')) :
-          ProfileApplyFeedback.missingGeoSite((error as Error).message) !== '' ? this.activationError(error as Error) :
-          UiText.get($r('app.string.profile_update_incomplete')));
+        this.toast(UiText.get($r('app.string.profile_update_incomplete')));
       }
     } finally {
       this.updatingFile = '';
@@ -640,7 +525,7 @@ export struct ProfilePage {
   private acceptExternalImport(): void {
     if (!this.pageVisible || this.detailFile.length > 0 || !this.rootVisible ||
       this.currentVisibleTab !== 1 || this.importing || this.exporting || this.activating || this.scanning ||
-      this.showSheet || this.sheetMode !== SHEET_NONE || this.recovering ||
+      this.showSheet || this.sheetMode !== SHEET_NONE ||
       this.updatingFile.length > 0 || this.refreshing) { return; }
     if ((this.navStack.getAllPathName?.() ?? []).length > 0) { return; }
     const candidate = ProfileImportInput.take();
@@ -713,14 +598,12 @@ export struct ProfilePage {
     this.importing = true;
     const page = this.pageGeneration;
     const request = ++this.importGeneration;
-    const chosenStrategy = this.importStrategy;
     const enableAutoUpdate = this.importAutoUpdate;
     try {
       const file = await ProfileStore.importFromUrl(
         context,
         url,
-        () => this.pageVisible && page === this.pageGeneration && request === this.importGeneration,
-        chosenStrategy
+        () => this.pageVisible && page === this.pageGeneration && request === this.importGeneration
       );
       if (!this.pageVisible || page !== this.pageGeneration || request !== this.importGeneration) { return; }
       this.inputUrl = '';
@@ -792,7 +675,7 @@ export struct ProfilePage {
       if (!current()) { return; }
       const seg = uri.split('/').pop() ?? `file_${Date.now()}`;
       const name = decodeURIComponent(seg).replace(/\.(yaml|yml)$/i, '');
-      const file = await ProfileStore.importContentAsync(context, name, content, current, this.importStrategy);
+      const file = await ProfileStore.importContentAsync(context, name, content, current);
       if (!current()) { return; }
       this.finishImport(file);
     } catch (e) {
@@ -833,10 +716,10 @@ export struct ProfilePage {
     try {
       if (text.includes('proxies:') || text.includes('proxy-groups:') || text.includes('proxy-providers:')) {
         const name = `clipboard_${Date.now()}`;
-        const file = await ProfileStore.importContentAsync(context, name, text, current, this.importStrategy);
+        const file = await ProfileStore.importContentAsync(context, name, text, current);
         if (current()) { this.finishImport(file); }
       } else {
-        const file = await ProfileStore.importFromUrl(context, text, current, this.importStrategy);
+        const file = await ProfileStore.importFromUrl(context, text, current);
         if (current()) { this.finishImport(file, this.importAutoUpdate); }
       }
       this.changed();
@@ -869,40 +752,14 @@ export struct ProfilePage {
     }
   }
 
-  private regionNames(): string[] {
-    return REGION_NAMES;
-  }
-
-  private regionLabel(name: string): string {
-    // Region keys are persisted canonical data. Only their display labels are localized.
-    if (name === '香港') { return UiText.get($r('app.string.profile_region_hk')); }
-    if (name === '台湾') { return UiText.get($r('app.string.profile_region_tw')); }
-    if (name === '日本') { return UiText.get($r('app.string.profile_region_jp')); }
-    if (name === '新加坡') { return UiText.get($r('app.string.profile_region_sg')); }
-    if (name === '美国') { return UiText.get($r('app.string.profile_region_us')); }
-    if (name === '韩国') { return UiText.get($r('app.string.profile_region_kr')); }
-    if (name === '英国') { return UiText.get($r('app.string.profile_region_uk')); }
-    if (name === '德国') { return UiText.get($r('app.string.profile_region_de')); }
-    return name === '未知' ? UiText.get($r('app.string.profile_other_region')) : name;
-  }
-
   @Builder
   ProfileRow(p: ProfileMeta) {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 12 }) {
         SymbolGlyph($r('sys.symbol.doc')).fontSize(20).fontColor([UI.muted])
         Column({ space: 6 }) {
-          Row({ space: 8 }) {
-            Text(p.name).fontSize(17).fontWeight(FontWeight.Medium).fontColor(UI.ink)
-              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-            Text(this.strategyBadge(p.strategy))
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(p.strategy === 'smart' ? UI.accentText : UI.muted)
-              .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-              .borderRadius(8)
-              .backgroundColor(p.strategy === 'smart' ? UI.soft : UI.paper)
-          }.width('100%')
+          Text(p.name).fontSize(17).fontWeight(FontWeight.Medium).fontColor(UI.ink)
+            .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
           Text(p.active ? UiText.get($r('app.string.profile_current')) : (this.isUrlProfile(p.file) ? UiText.get($r('app.string.profile_url_type')) : UiText.get($r('app.string.profile_local_type'))))
             .fontSize(13).fontColor(UI.muted)
           if (this.isUrlProfile(p.file)) {
@@ -943,30 +800,6 @@ export struct ProfilePage {
             Text(this.subscription(p).expiry).fontSize(14).fontColor(UI.muted).width('100%')
           }
           if (this.isUrlProfile(p.file)) { Text(this.lastUpdated(p.file)).fontSize(14).fontColor(UI.muted).width('100%') }
-          Column({ space: 8 }) {
-            Row() {
-              Text('分流策略').fontSize(13).fontColor(UI.muted).layoutWeight(1)
-              Text(this.strategyBadge(p.strategy)).fontSize(12).fontColor(p.strategy === 'smart' ? UI.accentText : UI.muted)
-            }.width('100%')
-            Row({ space: 6 }) {
-              Button('原配置')
-                .layoutWeight(1)
-                .constraintSize({ minHeight: 44 })
-                .fontSize(14)
-                .backgroundColor(p.strategy === 'original' ? UI.action : UI.soft)
-                .fontColor(p.strategy === 'original' ? UI.onAccent : UI.ink)
-                .enabled(!this.switchingStrategy)
-                .onClick(() => { this.switchProfileStrategy(p, 'original'); })
-              Button('策星 Smart')
-                .layoutWeight(1)
-                .constraintSize({ minHeight: 44 })
-                .fontSize(14)
-                .backgroundColor(p.strategy === 'smart' ? UI.action : UI.soft)
-                .fontColor(p.strategy === 'smart' ? UI.onAccent : UI.ink)
-                .enabled(!this.switchingStrategy)
-                .onClick(() => { this.switchProfileStrategy(p, 'smart'); })
-            }.width('100%')
-          }.width('100%').padding(14).backgroundColor(UI.surface).borderRadius(20)
           if (this.updateFeedback[p.file] !== undefined) {
             Text(this.updateFeedback[p.file]).fontSize(14).fontColor(UI.error).width('100%')
             if (p.active) {
@@ -1066,46 +899,6 @@ export struct ProfilePage {
   }
 
   @Builder
-  ImportStrategyPicker(showAutoUpdate: boolean) {
-    Column({ space: 8 }) {
-      Text('导入策略').fontSize(13).fontColor(UI.muted).width('100%')
-      Button({ type: ButtonType.Normal }) {
-        Row({ space: 8 }) {
-          Column({ space: 2 }) {
-            Text('自动判定（推荐）').fontSize(14).fontWeight(FontWeight.Medium)
-              .fontColor(this.importStrategy === 'auto' ? UI.accentText : UI.ink)
-            Text('仅节点用 Smart，完整配置沿用原规则').fontSize(12).fontColor(UI.muted)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          if (this.importStrategy === 'auto') {
-            SymbolGlyph($r('sys.symbol.checkmark')).fontSize(15).fontColor([UI.accentText])
-          }
-        }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-      }.width('100%').borderRadius(14).backgroundColor(this.importStrategy === 'auto' ? UI.soft : Color.Transparent)
-        .onClick(() => { this.importStrategy = 'auto'; })
-      Row({ space: 8 }) {
-        Button('策星 Smart')
-          .layoutWeight(1).constraintSize({ minHeight: 40 }).fontSize(13)
-          .backgroundColor(this.importStrategy === 'smart' ? UI.action : UI.soft)
-          .fontColor(this.importStrategy === 'smart' ? UI.onAccent : UI.ink)
-          .onClick(() => { this.importStrategy = 'smart'; })
-        Button('沿用原配置')
-          .layoutWeight(1).constraintSize({ minHeight: 40 }).fontSize(13)
-          .backgroundColor(this.importStrategy === 'original' ? UI.action : UI.soft)
-          .fontColor(this.importStrategy === 'original' ? UI.onAccent : UI.ink)
-          .onClick(() => { this.importStrategy = 'original'; })
-      }.width('100%')
-      if (showAutoUpdate) {
-        Row() {
-          Text('每 24 小时自动更新').fontSize(14).fontColor(UI.ink).layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.importAutoUpdate })
-            .selectedColor(UI.accent)
-            .onChange((v: boolean) => { this.importAutoUpdate = v; })
-        }.width('100%').padding({ top: 6, left: 4, right: 4 })
-      }
-    }.width('100%').padding(12).borderRadius(16).backgroundColor(UI.paper)
-  }
-
-  @Builder
   UrlImportDialog() {
     Column({ space: 14 }) {
       Text(UiText.get($r('app.string.profile_import_url')))
@@ -1118,7 +911,12 @@ export struct ProfilePage {
         .onChange((v: string) => {
           this.inputUrl = v;
         })
-      this.ImportStrategyPicker(true)
+      Row() {
+        Text('每 24 小时自动更新').fontSize(14).fontColor(UI.ink).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.importAutoUpdate })
+          .selectedColor(UI.accent)
+          .onChange((v: boolean) => { this.importAutoUpdate = v; })
+      }.width('100%').padding({ top: 2, bottom: 2, left: 4, right: 4 })
       if (this.importError.length > 0) {
         Text(this.importError).fontSize(14).fontColor(UI.error).width('100%')
       }
@@ -1193,8 +991,8 @@ export struct ProfilePage {
       const text = this.inputPaste.trim();
       const isUrl = /^https?:\/\//.test(text);
       const file = isUrl
-        ? await ProfileStore.importFromUrl(context, text, current, this.importStrategy)
-        : await ProfileStore.importContentAsync(context, `clipboard_${Date.now()}`, text, current, this.importStrategy);
+        ? await ProfileStore.importFromUrl(context, text, current)
+        : await ProfileStore.importContentAsync(context, `clipboard_${Date.now()}`, text, current);
       if (!current()) { return; }
       this.inputPaste = '';
       this.finishImport(file, isUrl && this.importAutoUpdate);
@@ -1212,7 +1010,6 @@ export struct ProfilePage {
       Text(UiText.get($r('app.string.profile_paste_title'))).fontSize(20).fontWeight(FontWeight.Medium).fontColor(UI.ink)
       TextArea({ text: this.inputPaste, placeholder: UiText.get($r('app.string.profile_paste_placeholder')) }).height(140)
         .fontSize(14).onChange((value: string) => { this.inputPaste = value; })
-      this.ImportStrategyPicker(/^https?:\/\//.test(this.inputPaste.trim()))
       if (this.importError.length > 0) {
         Text(this.importError).fontSize(14).fontColor(UI.error)
       }
@@ -1235,7 +1032,6 @@ export struct ProfilePage {
         Text(this.sharedFileName()).fontSize(13).fontColor(UI.muted)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
       }
-      this.ImportStrategyPicker(false)
       Button(this.importing ? UiText.get($r('app.string.profile_importing')) : UiText.get($r('app.string.profile_import'))).backgroundColor(UI.action).fontColor(UI.onAccent).width('100%').constraintSize({ minHeight: 48 })
         .enabled(!this.importing).onClick(() => { this.importFile(this.sharedFileUri); })
       Button(UiText.get($r('app.string.profile_cancel'))).width('100%').constraintSize({ minHeight: 48 }).backgroundColor(UI.soft).fontColor(UI.ink)
@@ -1277,11 +1073,6 @@ export struct ProfilePage {
 
   build() {
     Column({ space: 16 }) {
-      if (this.recoveryNeeded) {
-        Text(this.recoveryFailure === 'committed-pending' ? UiText.get($r('app.string.apply_feedback_committed')) : UiText.get($r('app.string.profile_uncertain'))).fontSize(14).fontColor(UI.error).width('100%')
-        Button(this.recovering ? UiText.get($r('app.string.profile_recovering')) : UiText.get($r('app.string.profile_recover'))).backgroundColor(UI.soft).fontColor(UI.ink).width('100%').constraintSize({ minHeight: 48 })
-          .enabled(!this.recovering).onClick(() => { this.confirmRecovery(); })
-      }
       if (this.selectedFile.length > 0) {
         ForEach(this.profiles.filter((p: ProfileMeta) => p.file === this.selectedFile), (p: ProfileMeta) => {
           this.ProfileDetail(p)

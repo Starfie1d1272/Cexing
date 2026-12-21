@@ -5,7 +5,6 @@ import { VpnController, VpnStatus } from '../lib/VpnController';
 import { CoreApi, ManagedStatus, ProxyInfo, TrafficMsg, formatRate } from '../lib/CoreApi';
 import {
   ProfileStore,
-  ProfileStrategy,
   AiPolicy,
   AiPolicyMode,
   AiServiceOverrides
@@ -53,7 +52,6 @@ export struct HomePage {
   @State activeFile: string = '';
   @State profileName: string = UiText.get($r('app.string.state_not_imported'));
   @State hasProfile: boolean = false;
-  @State strategy: ProfileStrategy = 'original';
   @State aiPolicyMode: AiPolicyMode = 'auto';
   @State aiFixedProxy: string = '';
   @State aiServiceOverrides: AiServiceOverrides = {};
@@ -164,12 +162,10 @@ export struct HomePage {
     this.profileName = this.hasProfile ? file.replace(/\.(yaml|yml)$/i, '') : UiText.get($r('app.string.state_not_imported'));
     if (this.hasProfile) {
       const routing = ProfileStore.getProfileRouting(ctx, file);
-      this.strategy = routing.strategy;
       this.aiPolicyMode = routing.aiPolicy.mode;
       this.aiFixedProxy = routing.aiPolicy.fixedProxy ?? '';
       this.aiServiceOverrides = routing.aiPolicy.serviceOverrides ?? {};
     } else {
-      this.strategy = 'original';
       this.aiPolicyMode = 'auto';
       this.aiFixedProxy = '';
       this.aiServiceOverrides = {};
@@ -178,7 +174,7 @@ export struct HomePage {
     const saved = Settings.load(ctx).mode;
     if (MODE_VALUES.indexOf(saved) >= 0) {
       this.mode = saved;
-    } else if (this.strategy === 'smart') {
+    } else {
       this.mode = 'rule';
     }
     if (this.status === VpnStatus.Connected) {
@@ -201,13 +197,6 @@ export struct HomePage {
         return;
       }
       this.managedStatus = ms;
-      if (this.strategy === 'auto' && file.length > 0) {
-        const ctx = getContext(this) as common.UIAbilityContext;
-        if (ProfileStore.lockResolvedStrategy(ctx, file, ms.strategy)) {
-          this.strategy = ms.strategy;
-          this.profileRevision++;
-        }
-      }
     });
   }
 
@@ -279,23 +268,6 @@ export struct HomePage {
     settings.mode = next;
     try { await Settings.save(ctx, settings, ['mode']); }
     catch (_) { promptAction.showToast({ message: UiText.get($r('app.string.failure_mode_save')) }); }
-  }
-
-  private isSmartActive(): boolean {
-    if (this.managedStatus !== null && this.status === VpnStatus.Connected) {
-      return this.managedStatus.strategy === 'smart';
-    }
-    return this.strategy === 'smart';
-  }
-
-  private strategyBadgeText(): string {
-    if (this.isSmartActive()) {
-      return '策星 Smart';
-    }
-    if (this.strategy === 'auto') {
-      return '自动判定';
-    }
-    return '原配置';
   }
 
   private aiBarText(): string {
@@ -762,18 +734,11 @@ export struct HomePage {
           Column({ space: 6 }) {
             Text(this.profileName).fontSize(17).fontWeight(FontWeight.Medium).fontColor(UI.ink)
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.strategyBadgeText())
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.isSmartActive() ? UI.accentText : UI.muted)
-              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-              .borderRadius(10)
-              .backgroundColor(this.isSmartActive() ? UI.soft : UI.paper)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([UI.muted]).accessibilityLevel('no')
         }.padding(18).width('100%')
       }.fontColor(UI.ink).width('100%').constraintSize({ minHeight: 80 }).borderRadius(24).backgroundColor(UI.surface)
-        .accessibilityText(UiText.get($r('app.string.a11y_current_profile'), `${this.profileName} ${this.strategyBadgeText()}`))
+        .accessibilityText(UiText.get($r('app.string.a11y_current_profile'), this.profileName))
         .onClick(() => {
           const file = ProfileStore.getActiveFile(getContext(this) as common.UIAbilityContext);
           if (file.length === 0) { this.tabJump = 1; return; }
@@ -781,7 +746,7 @@ export struct HomePage {
           this.navStack.pushPath({ name: 'profileDetail' });
         })
 
-      if (this.isSmartActive()) {
+      if (this.hasProfile) {
         this.AiEgressRow()
       }
 
@@ -801,7 +766,7 @@ export struct HomePage {
         Column({ space: 8 }) {
           Text(this.managedReloadError).fontSize(13).fontColor(UI.error).width('100%')
           Row({ space: 8 }) {
-            if (this.isSmartActive()) {
+            if (this.hasProfile) {
               Button('重新选择').constraintSize({ minHeight: 40 }).fontSize(13)
                 .backgroundColor(UI.soft).fontColor(UI.accentText)
                 .onClick(() => { this.openAiSheet(); })

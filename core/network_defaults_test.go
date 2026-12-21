@@ -19,7 +19,7 @@ func TestHostNetworkDefaults(t *testing.T) {
 	}
 	defer coreStop()
 	for _, overrides := range []string{"", `{}`, `{broken`, `{"allowLan":"true"}`, `{"allowLan":false}`} {
-		cfg, err := preparePlatformConfig(`mixed-port: 0
+		cfg, err := prepareRawPlatformConfigForTest(`mixed-port: 0
 allow-lan: true
 dns: {enable: true, listen: '0.0.0.0:1053', nameserver: [1.1.1.1]}
 rules: ['MATCH,DIRECT']`, overrides)
@@ -33,7 +33,7 @@ rules: ['MATCH,DIRECT']`, overrides)
 			t.Fatalf("unsafe DNS listener: %s", cfg.DNS.Listen)
 		}
 	}
-	cfg, err := preparePlatformConfig(`mixed-port: 0
+	cfg, err := prepareRawPlatformConfigForTest(`mixed-port: 0
 allow-lan: false
 dns: {enable: true, listen: '[::]:1053', nameserver: [1.1.1.1]}
 hosts: {network-default.test: 192.0.2.1}
@@ -126,7 +126,7 @@ listeners: [{name: synthetic, type: mixed, port: 28001, %s}]
 dns: {enable: false}
 rules: ['MATCH,DIRECT']`, address)
 				// Avoid a trailing comma for omitted listen, which YAML accepts as well.
-				cfg, err := parsePlatformConfig(text, fmt.Sprintf(`{"mixedPort":0,"allowLan":%t}`, allowed), runtime)
+				cfg, err := parseRawPlatformConfigForTest(text, fmt.Sprintf(`{"mixedPort":0,"allowLan":%t}`, allowed), runtime)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -155,7 +155,7 @@ func TestGenericInboundLoopbackSocket(t *testing.T) {
 	}
 	port := reserved.Addr().(*net.TCPAddr).Port
 	reserved.Close()
-	cfg, err := preparePlatformConfig(fmt.Sprintf(`listeners: [{name: socket, type: mixed, listen: 0.0.0.0, port: %d}]
+	cfg, err := prepareRawPlatformConfigForTest(fmt.Sprintf(`listeners: [{name: socket, type: mixed, listen: 0.0.0.0, port: %d}]
 dns: {enable: false}
 rules: ['MATCH,DIRECT']`, port), `{"mixedPort":0,"allowLan":false}`)
 	if err != nil {
@@ -218,7 +218,7 @@ func TestHostMixedBinding(t *testing.T) {
 	}
 	for _, allowed := range []bool{false, true, false} {
 		for _, runtime := range []bool{false, true} {
-			cfg, err := parsePlatformConfig(`bind-address: 127.0.0.1
+			cfg, err := parseRawPlatformConfigForTest(`bind-address: 127.0.0.1
 dns: {enable: false}
 rules: ['MATCH,DIRECT']`, fmt.Sprintf(`{"mixedPort":%d,"allowLan":%t}`, port, allowed), runtime)
 			if err != nil {

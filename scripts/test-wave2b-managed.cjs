@@ -1,11 +1,10 @@
-// Wave 2B contract & unit tests:
-// - Per-profile strategy / aiPolicy / manualOnlyProxies persistence & cross-profile isolation
-// - Legacy index record compatibility (missing strategy -> 'original', new import -> 'auto')
-// - lockResolvedStrategy only locks 'auto' profiles
+// Wave 3A Smart-only managed contract & unit tests:
+// - Per-profile aiPolicy / manualOnlyProxies persistence & cross-profile isolation
+// - Legacy index record compatibility (strategy field safely ignored on read)
 // - Settings.directDns persistence, restartKey inclusion, and resetDirectDns()
 // - CoreApi.getManagedStatus() parsing & validation + applyConfigText overrides
 // - ManagedRouting startup/reload overrides serialization & reloadActiveProfile verification gate
-// - Removal of Wave 1A dead routes/APIs
+// - Removal of dead routes/APIs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -87,9 +86,10 @@ const sampleYaml = 'proxies:\n  - {name: JP-1, type: direct}\n';
 const fileA = ProfileStore.importContent(ctx, 'subA', sampleYaml);
 const fileB = ProfileStore.importContent(ctx, 'subB', sampleYaml);
 
-// New imports default to 'auto'
-assert.equal(ProfileStore.getProfileRouting(ctx, fileA).strategy, 'auto');
-assert.equal(ProfileStore.getProfileRouting(ctx, fileB).strategy, 'auto');
+// New imports start with auto AI policy and no strategy field
+assert.equal('strategy' in ProfileStore.getProfileRouting(ctx, fileA), false);
+assert.equal(ProfileStore.getProfileRouting(ctx, fileA).aiPolicy.mode, 'auto');
+assert.equal(ProfileStore.getProfileRouting(ctx, fileB).aiPolicy.mode, 'auto');
 
 // Updating A's fixed AI node and manualOnlyProxies must not leak to B
 ProfileStore.updateProfileRouting(ctx, fileA, {
@@ -106,19 +106,13 @@ assert.equal(routingB.aiPolicy.mode, 'auto');
 assert.equal(routingB.aiPolicy.fixedProxy, undefined);
 assert.deepEqual(Array.from(routingB.manualOnlyProxies), []);
 
-// lockResolvedStrategy only locks 'auto' profiles and never overwrites explicit choices
-assert.equal(ProfileStore.lockResolvedStrategy(ctx, fileA, 'smart'), true);
-assert.equal(ProfileStore.getProfileRouting(ctx, fileA).strategy, 'smart');
-assert.equal(ProfileStore.lockResolvedStrategy(ctx, fileA, 'original'), false);
-assert.equal(ProfileStore.getProfileRouting(ctx, fileA).strategy, 'smart');
-
-// Legacy record without strategy field reads as 'original'
+// Legacy index.json record carrying a strategy field is safely ignored on read
 const idxPath = '/wave2b/profiles-v2/index.json';
 const idxObj = JSON.parse(files.get(idxPath).toString('utf8'));
-delete idxObj.profiles[fileB].strategy;
+idxObj.profiles[fileB].strategy = 'original';
 files.set(idxPath, Buffer.from(JSON.stringify(idxObj), 'utf8'));
-assert.equal(ProfileStore.getProfileRouting(ctx, fileB).strategy, 'original');
-assert.equal(ProfileStore.lockResolvedStrategy(ctx, fileB, 'smart'), false);
+assert.equal('strategy' in ProfileStore.getProfileRouting(ctx, fileB), false);
+assert.equal(ProfileStore.getProfileRouting(ctx, fileB).aiPolicy.mode, 'auto');
 
 // 3. Settings.directDns persistence, restartKey, and resetDirectDns()
 const prefCache = new Map();
@@ -203,15 +197,12 @@ const { Settings } = settingsSandbox.exports;
 
   // 5. ManagedRouting serialization & reloadActiveProfile verification gate
   let verifiedCount = 0;
-  let lockedTo = null;
   let mockApplyResult = 'applied';
-  let mockManagedStatus = { strategy: 'smart', totalProxies: 2, normalAutoCount: 2, aiAutoCount: 1, aiStatus: 'auto', managedGroups: [] };
   const mrSandbox = {
     exports: {},
     require: id => {
       if (id === './CoreApi') return {
         CoreApi: {
-          getManagedStatus: async () => mockManagedStatus,
           getControllerSession: async () => '2'.repeat(32),
           applyConfigText: async () => mockApplyResult,
         },
@@ -220,9 +211,8 @@ const { Settings } = settingsSandbox.exports;
         ProfileStore: {
           getActiveFile: () => 'subA.yaml',
           getCurrentContent: () => sampleYaml,
-          getProfileRouting: () => ({ strategy: 'auto', aiPolicy: { mode: 'auto' }, manualOnlyProxies: ['M1'] }),
+          getProfileRouting: () => ({ aiPolicy: { mode: 'auto' }, manualOnlyProxies: ['M1'] }),
           markVerified: () => { verifiedCount++; },
-          lockResolvedStrategy: (_c, _f, r) => { lockedTo = r; return true; },
         },
       };
       if (id === './Settings') return {
@@ -240,36 +230,34 @@ const { Settings } = settingsSandbox.exports;
 
   const startup = JSON.parse(ManagedRouting.buildStartupHostSettings(
     { mixedPort: 7890, logLevel: 'info', allowLan: true, mode: 'rule', logToFile: true, directDns: ['https://dns.alidns.com/dns-query'] },
-    { strategy: 'smart', aiPolicy: { mode: 'fixed', fixedProxy: 'JP-1' }, manualOnlyProxies: ['M1'] }
+    { aiPolicy: { mode: 'fixed', fixedProxy: 'JP-1' }, manualOnlyProxies: ['M1'] }
   ));
   assert.equal(startup.allowLan, true);
   assert.equal(startup.mixedPort, 7890);
-  assert.equal(startup.strategy, 'smart');
+  assert.equal('strategy' in startup, false);
   assert.equal(startup.aiPolicy.fixedProxy, 'JP-1');
   assert.deepEqual(Array.from(startup.directDns), ['https://dns.alidns.com/dns-query']);
 
   const reload = JSON.parse(ManagedRouting.buildReloadOverrides(
     { mixedPort: 7890, logLevel: 'info', allowLan: true, mode: 'rule', logToFile: true, directDns: ['https://dns.alidns.com/dns-query'] },
-    { strategy: 'smart', aiPolicy: { mode: 'fixed', fixedProxy: 'JP-1' }, manualOnlyProxies: ['M1'] }
+    { aiPolicy: { mode: 'fixed', fixedProxy: 'JP-1' }, manualOnlyProxies: ['M1'] }
   ));
   assert.equal('allowLan' in reload, false, 'hot reload must omit allowLan');
   assert.equal('mixedPort' in reload, false, 'hot reload must omit mixedPort');
-  assert.equal(reload.strategy, 'smart');
+  assert.equal('strategy' in reload, false);
   assert.deepEqual(Array.from(reload.directDns), ['https://dns.alidns.com/dns-query']);
 
-  // Failed reload must NOT call markVerified or lock strategy
+  // Failed reload must NOT call markVerified
   mockApplyResult = 'rejected';
   assert.equal(await ManagedRouting.reloadActiveProfile(ctx, 'subA.yaml'), false);
   assert.equal(verifiedCount, 0);
-  assert.equal(lockedTo, null);
 
-  // Successful reload marks verified and locks auto strategy
+  // Successful reload marks verified
   mockApplyResult = 'applied';
   assert.equal(await ManagedRouting.reloadActiveProfile(ctx, 'subA.yaml'), true);
   assert.equal(verifiedCount, 1);
-  assert.equal(lockedTo, 'smart');
 
-  console.log('PASS: Wave 2B routing persistence/isolation, auto-lock, directDns, ManagedStatus, overrides & dead-code removal');
+  console.log('PASS: Wave 3A Smart-only routing persistence/isolation, directDns, ManagedStatus, overrides & dead-code removal');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

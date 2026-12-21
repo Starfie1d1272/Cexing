@@ -30,14 +30,14 @@ func TestProviderSchemaBoundary(t *testing.T) {
 			"type: http\n    path: providers/safe.yaml\n    URL: http://127.0.0.1:1/alias",
 		} {
 			text := fmt.Sprintf("mixed-port: 0\ndns: {enable: false}\n%s:\n  synthetic:\n    %s\n    url: http://127.0.0.1:1/synthetic\n    behavior: domain\n", section, fields)
-			if _, err := preparePlatformConfig(text, ""); err == nil {
+			if _, err := prepareRawPlatformConfigForTest(text, ""); err == nil {
 				t.Errorf("accepted ambiguous or unsafe %s fields %q", section, fields)
 			}
 		}
 		for _, path := range []string{"ui", "ui/index.html", "Model.bin", "model.bin", "MODEL.BIN", "geoip.metadb", "GeoSite.dat", "zashboard-staging-synthetic/index.html"} {
 			for _, kind := range []string{"http", "file"} {
 				text, _ := yaml.Marshal(map[string]any{section: map[string]any{"synthetic": map[string]any{"Type": kind, "Path": path, "url": "http://127.0.0.1:1/synthetic", "behavior": "domain"}}})
-				if _, err := preparePlatformConfig(string(text), ""); err == nil {
+				if _, err := prepareRawPlatformConfigForTest(string(text), ""); err == nil {
 					t.Errorf("accepted host-owned %s %s path %q", section, kind, path)
 				}
 			}
@@ -54,7 +54,7 @@ func TestProviderSchemaBoundary(t *testing.T) {
 		}
 		for _, kind := range []string{"http", "file"} {
 			text, _ := yaml.Marshal(map[string]any{section: map[string]any{"synthetic": map[string]any{"Type": kind, "Path": "providers/synthetic.yaml", "URL": "http://127.0.0.1:1/synthetic", "behavior": "domain"}}})
-			if _, err := preparePlatformConfig(string(text), ""); err != nil {
+			if _, err := prepareRawPlatformConfigForTest(string(text), ""); err != nil {
 				t.Errorf("rejected normal case-alias %s %s provider: %v", section, kind, err)
 			}
 		}

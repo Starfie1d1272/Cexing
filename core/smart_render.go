@@ -30,9 +30,9 @@ type ManagedAIPolicy struct {
 	ServiceOverrides map[string]string `json:"serviceOverrides,omitempty"` // "openai" | "claude" | "gemini" -> node | "auto" | "paused"
 }
 
-// ManagedOptions holds optional backward-compatible fields carried in overridesJson.
+// ManagedOptions holds optional fields carried in overridesJson.
+// Legacy "strategy" values are ignored; all subscriptions are Smart-managed.
 type ManagedOptions struct {
-	Strategy          string          `json:"strategy,omitempty"` // "original" | "smart" | "auto"
 	AIPolicy          ManagedAIPolicy `json:"aiPolicy,omitempty"`
 	ManualOnlyProxies []string        `json:"manualOnlyProxies,omitempty"`
 	DirectDNS         []string        `json:"directDns,omitempty"`
@@ -66,7 +66,7 @@ type managedRuleBinding struct {
 var (
 	managedStatusMu     sync.RWMutex
 	activeManagedStatus = ManagedStatus{
-		Strategy:      "original",
+		Strategy:      "smart",
 		AIStatus:      "not_applicable",
 		ManagedGroups: []string{},
 	}
@@ -97,7 +97,7 @@ func setManagedStatus(status ManagedStatus) {
 
 func resetManagedStatus() {
 	setManagedStatus(ManagedStatus{
-		Strategy:      "original",
+		Strategy:      "smart",
 		AIStatus:      "not_applicable",
 		ManagedGroups: []string{},
 	})
@@ -111,14 +111,6 @@ func parseManagedOptions(overridesJson string) (ManagedOptions, error) {
 	raw := map[string]any{}
 	if err := yaml.Unmarshal([]byte(overridesJson), &raw); err != nil {
 		return opts, nil
-	}
-	if s, ok := raw["strategy"].(string); ok {
-		opts.Strategy = strings.ToLower(strings.TrimSpace(s))
-	}
-	switch opts.Strategy {
-	case "", "original", "smart", "auto":
-	default:
-		return opts, fmt.Errorf("invalid strategy %q", opts.Strategy)
 	}
 	if list, ok := raw["manualOnlyProxies"].([]any); ok {
 		for _, item := range list {
@@ -166,32 +158,6 @@ func parseManagedOptions(overridesJson string) (ManagedOptions, error) {
 		return opts, fmt.Errorf("invalid aiPolicy.mode %q", opts.AIPolicy.Mode)
 	}
 	return opts, nil
-}
-
-func resolveManagedStrategy(overlay map[string]any, requested string) string {
-	switch requested {
-	case "smart":
-		return "smart"
-	case "original", "":
-		return "original"
-	case "auto":
-		if hasNonEmptySlice(overlay["rules"]) || hasNonEmptySlice(overlay["proxy-groups"]) {
-			return "original"
-		}
-		return "smart"
-	default:
-		return "original"
-	}
-}
-
-func hasNonEmptySlice(v any) bool {
-	if s, ok := v.([]any); ok {
-		return len(s) > 0
-	}
-	if s, ok := v.([]string); ok {
-		return len(s) > 0
-	}
-	return false
 }
 
 // isInfoEntry excludes only explicit subscription metadata entries, never real nodes
@@ -320,37 +286,6 @@ func extractProxiesAndProviders(overlay map[string]any) (proxies []any, names []
 		providers = rawProv
 	}
 	return proxies, names, providers
-}
-
-func countDeclaredProxies(overlay map[string]any) (int, int) {
-	pCount := 0
-	if list, ok := overlay["proxies"].([]any); ok {
-		for _, item := range list {
-			if m, ok := item.(map[string]any); ok {
-				if n, _ := m["name"].(string); strings.TrimSpace(n) != "" {
-					pCount++
-				}
-			}
-		}
-	}
-	provCount := 0
-	if m, ok := overlay["proxy-providers"].(map[string]any); ok {
-		provCount = len(m)
-	}
-	return pCount, provCount
-}
-
-func validateOriginalConfig(overlay map[string]any) (ManagedStatus, error) {
-	pCount, provCount := countDeclaredProxies(overlay)
-	if pCount == 0 && provCount == 0 {
-		return ManagedStatus{}, errors.New("no usable proxy nodes found in configuration")
-	}
-	return ManagedStatus{
-		Strategy:      "original",
-		TotalProxies:  pCount,
-		AIStatus:      "not_applicable",
-		ManagedGroups: []string{},
-	}, nil
 }
 
 func hasOfflineASN(home string) bool {

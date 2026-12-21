@@ -395,7 +395,7 @@ proxies:
 	}
 }
 
-func TestSmartStrategyAutoAndInfoFilter(t *testing.T) {
+func TestSmartStrategyAlwaysManagedAndInfoFilter(t *testing.T) {
 	home := t.TempDir()
 	if err := coreInit(home); err != nil {
 		t.Fatal(err)
@@ -411,40 +411,85 @@ proxies:
   - {name: "重置流量 15天", type: socks5, server: 127.0.0.1, port: 1085}
   - {name: "到期时间 2027", type: socks5, server: 127.0.0.1, port: 1086}
 `
-	_, status, err := preparePlatformConfigWithStatus(nodesOnly, `{"strategy": "auto"}`)
+	_, status, err := preparePlatformConfigWithStatus(nodesOnly, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if status.Strategy != "smart" {
-		t.Fatalf("auto strategy for nodes-only = %q, want smart", status.Strategy)
+		t.Fatalf("strategy for nodes-only = %q, want smart", status.Strategy)
 	}
 	if status.TotalProxies != 2 {
 		t.Fatalf("totalProxies = %d, want 2 (免费/下载 kept, info entries dropped)", status.TotalProxies)
 	}
 
+	// Full upstream subscription with rules, proxy-groups, rule-providers and dns
+	// MUST still render into Smart-only managed groups & offline .mrs rules.
 	fullConfig := `
 proxies:
-  - {name: "JP-1", type: socks5, server: 127.0.0.1, port: 1081}
+  - {name: "JP-1", type: socks5, server: 127.0.0.1, port: 1081, udp: true}
+  - {name: "SG-1", type: socks5, server: 127.0.0.1, port: 1082, udp: true}
 proxy-groups:
-  - {name: "Main", type: select, proxies: ["JP-1"]}
+  - {name: "AirportMain", type: select, proxies: ["JP-1", "SG-1"]}
+rule-providers:
+  upstream-ads:
+    type: http
+    behavior: domain
+    url: https://upstream.example.test/ads.yaml
 rules:
-  - MATCH,Main
+  - DOMAIN-SUFFIX,upstream-leak.test,AirportMain
+  - MATCH,AirportMain
+dns:
+  enable: true
+  nameserver:
+    - https://upstream-dns.example.test/dns-query
 `
-	_, fullStatus, err := preparePlatformConfigWithStatus(fullConfig, `{"strategy": "auto"}`)
+	// Even with legacy "strategy": "original" or "auto", Smart-only is enforced.
+	for _, ov := range []string{`{}`, `{"strategy": "original"}`, `{"strategy": "auto"}`} {
+		fullCfg, fullStatus, err := preparePlatformConfigWithStatus(fullConfig, ov)
+		if err != nil {
+			t.Fatalf("full config with overrides %s failed: %v", ov, err)
+		}
+		if fullStatus.Strategy != "smart" {
+			t.Fatalf("strategy for full config (%s) = %q, want smart", ov, fullStatus.Strategy)
+		}
+		if _, leaked := fullCfg.Proxies["AirportMain"]; leaked {
+			t.Fatalf("upstream proxy-group AirportMain leaked into Smart config")
+		}
+		if _, leaked := fullCfg.RuleProviders["upstream-ads"]; leaked {
+			t.Fatalf("upstream rule-provider upstream-ads leaked into Smart config")
+		}
+		for _, r := range fullCfg.Rules {
+			if strings.Contains(r.Payload(), "upstream-leak.test") || strings.Contains(r.Adapter(), "AirportMain") {
+				t.Fatalf("upstream rule leaked into Smart config: %s -> %s", r.Payload(), r.Adapter())
+			}
+		}
+	}
+
+	// Per-service overrides (OpenAI -> JP-1, Gemini -> SG-1) create only requested subgroups.
+	svcCfg, svcStatus, err := preparePlatformConfigWithStatus(fullConfig, `{"aiPolicy":{"mode":"auto","serviceOverrides":{"openai":"JP-1","gemini":"SG-1"}}}`)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("per-service override failed: %v", err)
 	}
-	if fullStatus.Strategy != "original" {
-		t.Fatalf("auto strategy for full config = %q, want original", fullStatus.Strategy)
+	if svcStatus.ServiceTargets["openai"] != managedOpenAIGroup || svcStatus.ServiceTargets["gemini"] != managedGeminiGroup {
+		t.Fatalf("unexpected serviceTargets: %+v", svcStatus.ServiceTargets)
+	}
+	if _, ok := svcCfg.Proxies[managedClaudeGroup]; ok {
+		t.Fatalf("unoverridden Claude group must not be created")
+	}
+	if got := groupNow(svcCfg, managedOpenAIGroup); got != "JP-1" {
+		t.Fatalf("OpenAI group = %q, want JP-1", got)
+	}
+	if got := groupNow(svcCfg, managedGeminiGroup); got != "SG-1" {
+		t.Fatalf("Gemini group = %q, want SG-1", got)
 	}
 
-	// Original strategy with zero nodes must be rejected when strategy is explicit.
-	if _, _, err := preparePlatformConfigWithStatus(`rules: ["MATCH,DIRECT"]`, `{"strategy": "original"}`); err == nil {
-		t.Fatal("expected error for original config with no usable proxy nodes")
+	// Config with zero usable proxy nodes / providers must be rejected.
+	if _, _, err := preparePlatformConfigWithStatus(`rules: ["MATCH,DIRECT"]`, `{}`); err == nil {
+		t.Fatal("expected error for config with no usable proxy nodes")
 	}
 
-	// Direct DNS override reflected in DNS settings.
-	cfgDNS, _, err := preparePlatformConfigWithStatus(nodesOnly, `{"strategy":"smart","directDns":["https://223.6.6.6/dns-query"]}`)
+	// Direct DNS override reflected in DNS settings without strategy field.
+	cfgDNS, _, err := preparePlatformConfigWithStatus(nodesOnly, `{"directDns":["https://223.6.6.6/dns-query"]}`)
 	if err != nil {
 		t.Fatal(err)
 	}

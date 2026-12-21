@@ -47,6 +47,8 @@ func TestControllerSecurity(t *testing.T) {
 bind-address: 127.0.0.1
 mode: direct
 log-level: debug
+proxies:
+  - {name: "JP-1", type: socks5, server: 127.0.0.1, port: 1081}
 external-controller: 0.0.0.0:9191
 external-controller-tls: 0.0.0.0:9192
 external-controller-unix: /tmp/not-the-app.sock
@@ -233,7 +235,7 @@ dns:
 	if code, _ := request("PUT", "/configs?force=true", bearer, string(body)); code != 204 {
 		t.Fatalf("safe reload rejected: %d", code)
 	}
-	if tunnel.Mode() != tunnel.Direct || listener.GetTunConf().Enable || executor.GetGeneral().MixedPort != 0 || listener.BindAddress() != "127.0.0.1" {
+	if tunnel.Mode() != tunnel.Rule || listener.GetTunConf().Enable || executor.GetGeneral().MixedPort != 0 || listener.BindAddress() != "127.0.0.1" {
 		t.Fatal("reload failed to reapply final platform/setting constraints")
 	}
 	if code, _ := request("GET", "/version", "", ""); code != 401 {
@@ -275,7 +277,7 @@ dns:
 				t.Fatal("HTTP 400 changed the active log-file policy")
 			}
 		}
-		body, _ := json.Marshal(map[string]string{"payload": "mixed-port: 0\nmode: direct\ndns: {enable: false}", "overrides": `{"logToFile":false}`})
+		body, _ := json.Marshal(map[string]string{"payload": "mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}", "overrides": `{"logToFile":false}`})
 		if code, _ := request("PUT", "/configs", bearer, string(body)); code != 204 {
 			t.Fatal("valid log policy reload rejected")
 		}
@@ -314,7 +316,7 @@ dns:
 			for _, path := range []string{"", "providers/synthetic.yaml", filepath.Join(home, "providers", "synthetic.yaml")} {
 				provider := map[string]any{"type": "http", "path": path, "url": "http://127.0.0.1:1/synthetic", "behavior": "domain", "format": "yaml"}
 				text, _ := yaml.Marshal(map[string]any{"mixed-port": 0, "dns": map[string]any{"enable": false}, section: map[string]any{"synthetic": provider}})
-				if _, err := preparePlatformConfig(string(text), ""); err != nil {
+				if _, err := prepareRawPlatformConfigForTest(string(text), ""); err != nil {
 					t.Fatalf("normal %s path %q rejected: %v", section, path, err)
 				}
 			}
@@ -326,7 +328,7 @@ dns:
 				t.Fatal(err)
 			}
 			text, _ := yaml.Marshal(map[string]any{section: map[string]any{"synthetic": map[string]any{"type": "http", "url": "http://127.0.0.1:1/synthetic"}}})
-			if _, err := preparePlatformConfig(string(text), ""); err == nil {
+			if _, err := prepareRawPlatformConfigForTest(string(text), ""); err == nil {
 				t.Fatal("default provider cache followed directory alias")
 			}
 			if err := os.Remove(filepath.Join(home, prefix)); err != nil {
@@ -339,7 +341,7 @@ dns:
 		}
 		t.Log("32 authenticated unsafe provider reloads rejected; credential bytes unchanged; six normal HTTP cache paths accepted")
 	})
-	if tunnel.Mode() != tunnel.Direct {
+	if tunnel.Mode() != tunnel.Rule {
 		t.Fatal("invalid reload changed running configuration")
 	}
 	link := filepath.Join(home, "symlink.yaml")
@@ -410,7 +412,7 @@ dns:
 			// Actual coreStartTun reaches its real TUN constructor, after init,
 			// Controller readiness and ApplyConfig. Deliberately invalid fd stops
 			// here; no device or system VPN is created or changed by this test.
-			err := coreStartTun(2147483647, "mixed-port: 0\nmode: direct\ndns: {enable: false}\n", `{"mixedPort":0}`)
+			err := coreStartTun(2147483647, "mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}\n", `{"mixedPort":0}`)
 			if err == nil || !strings.HasPrefix(err.Error(), "mihomoStartTun: start tun:") {
 				t.Fatalf("bad UI blocked VPN initialization before TUN boundary: %v", err)
 			}
@@ -431,7 +433,7 @@ dns:
 			if scenario == "old-version-symlink" {
 				conn := wsRead("", bearer, 101)
 				conn.CloseNow()
-				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nexternal-ui: controller-security\ndns: {enable: false}"}`); code != 204 {
+				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\nexternal-ui: controller-security\ndns: {enable: false}"}`); code != 204 {
 					t.Fatal("bad UI blocked reload")
 				}
 				if code, _ := request("GET", "/ui/secret", "", ""); code != 404 {
@@ -497,7 +499,7 @@ dns:
 		reserved.Close()
 		text := fmt.Sprintf("mixed-port: 0\ndns: {enable: false}\nlisteners:\n- name: synthetic-http\n  type: http\n  listen: 127.0.0.1\n  port: %d\n", port)
 		apply := func() {
-			cfg, err := preparePlatformConfig(text, `{"mixedPort":0}`)
+			cfg, err := prepareRawPlatformConfigForTest(text, `{"mixedPort":0}`)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -30,7 +30,7 @@ func TestSystemTunNetworkContract(t *testing.T) {
 		if enabled {
 			overrides = `{"mixedPort":0,"ipv6":true}`
 		}
-		cfg, err := preparePlatformConfig("ipv6: true\ndns: {enable: true, ipv6: false, nameserver: [1.1.1.1]}\nrules: ['MATCH,DIRECT']", overrides)
+		cfg, err := prepareRawPlatformConfigForTest("ipv6: true\ndns: {enable: true, ipv6: false, nameserver: [1.1.1.1]}\nrules: ['MATCH,DIRECT']", overrides)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,5 +1,4 @@
 import { UiText } from '../lib/UiText';
-import { LiveViewStrategyPicker } from './LiveViewStrategyPicker';
 import { BackgroundNotice } from './BackgroundNotice';
 import { CoreApi } from '../lib/CoreApi';
 import { VpnController, VpnStatus } from '../lib/VpnController';
@@ -307,9 +306,6 @@ export struct DiagnosticsPage {
               Button(UiText.get($r('app.string.diag_share'))).width('100%').constraintSize({ minHeight: 46 })
                 .backgroundColor(UI.soft).fontColor(UI.accentText).enabled(!this.busy)
                 .onClick(() => this.exportSupport(true))
-              Button(UiText.get($r('app.string.diag_repair_resources'))).width('100%').constraintSize({ minHeight: 46 })
-                .backgroundColor(UI.soft).fontColor(UI.ink).enabled(!this.busy)
-                .onClick(() => { this.navStack.pushPath({ name: 'resources' }); })
               Button(UiText.get($r('app.string.diag_copy_summary'))).width('100%').constraintSize({ minHeight: 46 })
                 .backgroundColor(UI.soft).fontColor(UI.ink)
                 .onClick(() => this.copySummary())
