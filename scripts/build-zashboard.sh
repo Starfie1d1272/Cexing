@@ -17,7 +17,7 @@ if [ -n "$(git -C "$SOURCE" ls-files --others --exclude-standard)" ]; then
 fi
 [ "$(pnpm --version)" = '11.20.0' ] || { echo 'Use locked pnpm 11.20.0' >&2; exit 1; }
 # Only the reviewed host patch may differ from the pinned upstream source.
-if git -C "$SOURCE" diff HEAD --quiet; then
+if [ -s "$PIN/host.patch" ] && git -C "$SOURCE" diff HEAD --quiet; then
   git -C "$SOURCE" apply --unidiff-zero "$PIN/host.patch"
 fi
 git -C "$SOURCE" diff HEAD --binary --unified=0 > "${TMPDIR:-/tmp}/zashboard-host-diff-$$"

@@ -229,7 +229,7 @@ class ReleaseTests(unittest.TestCase):
         git('init', '-q'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'fixture')
         fixture_files = {
             'cexing/AppScope/app.json5': json.dumps({'app': self.app}),
-            'third_party/zashboard/source.json': json.dumps({'repository': 'https://github.com/Zephyruso/zashboard', 'sha': 'e' * 40}),
+            'third_party/zashboard/source.json': json.dumps({'repository': 'https://github.com/Starfie1d1272/zashboard', 'sha': 'e' * 40}),
             'third_party/geodata/NOTICE.md': '# GeoData fixture\nGeoIP; source review incomplete.\n',
             'third_party/release/GEOIP-CC-BY-SA-4.0.txt': 'fixture license',
             'third_party/release/CHACHA20-LICENSE.txt': 'fixture license',

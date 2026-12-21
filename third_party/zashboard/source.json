@@ -1,10 +1,10 @@
 {
-  "repository": "https://github.com/Zephyruso/zashboard",
-  "tag": "v3.29.1",
-  "sha": "50717b02dac68425cdc5b80cb754bea768ee4fc9",
+  "repository": "https://github.com/Starfie1d1272/zashboard",
+  "tag": "cexing-host",
+  "sha": "ddac4a8441edb6953594489ef4ae6e32d77ea88d",
   "packageManager": "pnpm@11.20.0",
-  "lockSha256": "e6bb8f6bb7354f440e7338cc0746468c74809cf37c0c7d9f1d67324ee798e006",
-  "packageSha256": "9f9934819113dff618ccbaee58916578cc3b122df5420b9f8059b0f2366a80e6",
+  "lockSha256": "7f8f9d1942a2fc21ebf9f971858580a63b6803271413ab8fb61a19e2b601cb76",
+  "packageSha256": "ec2f319e413c93b872cf17fdef5ba71a4a5e959552c75bc84c88198f14889d44",
   "font": "firasans",
   "license": "MIT",
   "fontLicense": "SIL-OFL-1.1"

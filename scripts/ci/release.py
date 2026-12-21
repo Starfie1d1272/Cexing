@@ -569,12 +569,12 @@ def package():
         tool_module_sources(temp)
         z = json.loads(pathlib.Path("third_party/zashboard/source.json").read_text())
         require(
-            z["repository"] == "https://github.com/Zephyruso/zashboard"
+            z["repository"] == "https://github.com/Starfie1d1272/zashboard"
             and SHA.fullmatch(z["sha"]),
             "Unexpected panel source",
         )
         (sources / "Zashboard.tar.gz").write_bytes(
-            command(["gh", "api", "repos/Zephyruso/zashboard/tarball/" + z["sha"]])
+            command(["gh", "api", "repos/Starfie1d1272/zashboard/tarball/" + z["sha"]])
         )
         shutil.copyfile(target / "SOURCE-NOTICES.md", sources / "README.md")
         with tarfile.open(

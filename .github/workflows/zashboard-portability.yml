@@ -41,9 +41,10 @@ jobs:
         run: |
           source_dir="$RUNNER_TEMP/zashboard-source"
           mkdir "$source_dir"
+          repo="$(python3 -c 'import json; print(json.load(open("third_party/zashboard/source.json"))["repository"])')"
           sha="$(python3 -c 'import json; print(json.load(open("third_party/zashboard/source.json"))["sha"])')"
           git -C "$source_dir" init --quiet
-          git -C "$source_dir" fetch --depth 1 https://github.com/Zephyruso/zashboard.git "$sha"
+          git -C "$source_dir" fetch --depth 1 "$repo" "$sha"
           git -C "$source_dir" checkout --quiet --detach FETCH_HEAD
           export PATH="$PWD/scripts/ci/node_modules/.bin:$PATH"
           bash scripts/build-zashboard.sh "$source_dir"
