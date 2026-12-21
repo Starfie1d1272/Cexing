@@ -33,7 +33,7 @@ wrapper 声明。Quick/Full 的 `test-smart.sh` 和 `build-core.sh` 均调用此
 版本、私有签名、Cors 布局或补丁漂移会阻断。升级需重新审查并更新契约，不能只改版本锁。
 `test-controller-contract.py` 用真实固定源码的变异验证拒绝路径；
 `TestControllerSecurity` 使用真实路由验证 REST/WS 认证、停止回收、端口重绑和旧会话隔离。
-生成头文件与包内 ABI 仍由 Full 检查。这些结果不替代 #92 的真机验收。
+生成头文件与包内 ABI 仍由 Full 检查。这些结果不替代[设备指南](../how-to/device.md)的真机验收。
 
 依据：[Go 编译器的 linkname 约束](https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives)、
 [固定上游路由源码](https://github.com/vernesong/mihomo/blob/daf3ad03021cca6031f4a7303ca6d861a14d5a16/hub/route/server.go)。
@@ -56,7 +56,7 @@ Merge 不能覆盖。系统 fd 的栈由 OHOS `enforceStack` 强制 gVisor。
 块或显式禁用时不启用；已开启时只补缺省的协议端口、override-destination 与私网跳过段。
 默认值与安全强约束不可混称；具体网络范围见[配置契约](configuration.md#手机网络访问范围)。
 
-`VpnController` 设置 IPv4 地址、默认路由、HTTPDNS 地址/网段排除和应用名单；应用自身排除。Go 与系统 MTU 必须一致。排除网段意味着并非所有流量都进入代理。
+`VpnController` 设置 IPv4/可选 IPv6 地址、默认路由与应用名单（排除自身）。系统侧与 Go 侧统一使用 MTU 1400，不再保留历史 HTTPDNS `/16` 系统路由例外。
 
 IPv6 开关与默认路由不等于完整双栈实现；系统和 Go 的 IPv6 地址、DNS 和真实出口必须一致验证。Controller 可达不等于系统 VPN 健康。后台 dataTransfer 的可用性由系统、通知及签名权限共同决定，源码存在不证明长时间保活。
 

@@ -30,7 +30,6 @@ BASE = {
     "THIRD_PARTY_NOTICES.md",
     "LICENSE",
     "SMART-NOTICE.md",
-    "SMART-MODEL-SOURCE.json",
     "SMART-PATCH.patch",
 }
 EXTRA = {
@@ -513,7 +512,7 @@ def package():
         json.dumps({**expected, "signed": False, "deviceValidated": False}, indent=2)
         + "\n"
     )
-    notices = f"""# 对应源码与补充声明\n\n项目 GPL-3.0，无担保。cexing-sources.tar.gz 在同一 Release 免费提供：\n项目全部受跟踪源码、构建脚本和补丁（{sha}），实际链接 Go 模块的原始\n源码 ZIP/go.mod/版本元数据（Go Sum 与构建身份逐项匹配），以及锁定 Zashboard 源码。\n源码包另含本次固定输入生成的 geoip.dat 和已清空替换分类的 GeoSite 基线，摘要与构建身份匹配；\n新数据的来源快照和转换脚本在 geodata-build 下，旧基线的历史输入并未全部重建。\n源码 ZIP 保留各组件许可；Go 标准运行库按本次工具链版本和附带 BSD 正文提供，\n官方下载 https://go.dev/dl/ 。按项目 docs/how-to/build.md、docs/how-to/zashboard.md 重建，\nSmart、inbound-policy 与 gVisor 补丁由原构建脚本应用；不宣称 HAP 逐字节可复现。\n发行控制脚本来自单独的 {controller}，也在源码包内；未改写 tag 或原构建报告。\n\nSmart 模型按上游项目 GPL 声明，见 SMART-NOTICE.md / SMART-MODEL-SOURCE.json；\n项目原有补丁与完整 GPL 正文随包。Zashboard MIT、Fira Sans SIL OFL、纹理 CC BY\n归属和离线规则 MIT 正文保留在 HAP、锁定源码及第三方声明中。\nmetacubex/chacha 的 chacha/ 保留 Andreas Auernhammer 版权，补充 aead/chacha20\n的 MIT 正文（CHACHA20-LICENSE.txt）；fork 修改保留在精确模块源码。\nlibc++_shared.so 的 LLVM Apache-2.0 with LLVM Exceptions 与 native notices 随包。\n仅分发声明文本及所需运行库，不分发 SDK/NDK/工具、签名材料或用户配置。\nmodule-notices 中 graph-only 模块不在二进制实际链接列表。CI 的 distributionApproved\n等原值保留；来源清单和构建成功不是许可授权或法律认证。\n"""
+    notices = f"""# 对应源码与补充声明\n\n项目 GPL-3.0，无担保。cexing-sources.tar.gz 在同一 Release 免费提供：\n项目全部受跟踪源码、构建脚本和补丁（{sha}），实际链接 Go 模块的原始\n源码 ZIP/go.mod/版本元数据（Go Sum 与构建身份逐项匹配），以及锁定 Zashboard 源码。\n源码包另含本次固定输入生成的 geoip.dat，摘要与构建身份匹配；\n数据来源快照和转换脚本在 geodata-build 下。\n源码 ZIP 保留各组件许可；Go 标准运行库按本次工具链版本和附带 BSD 正文提供，\n官方下载 https://go.dev/dl/ 。按项目 docs/how-to/build.md、docs/how-to/zashboard.md 重建，\nSmart 离线补丁、inbound-policy 与 gVisor 补丁由原构建脚本应用；不宣称 HAP 逐字节可复现。\n发行控制脚本来自单独的 {controller}，也在源码包内；未改写 tag 或原构建报告。\n\nSmart 统计策略与离线补丁按上游项目 GPL 声明，见 SMART-NOTICE.md / SMART-PATCH.patch（已禁用 LightGBM 模型与联网下载）；\n项目原有补丁与完整 GPL 正文随包。Zashboard MIT、Fira Sans SIL OFL、纹理 CC BY\n归属和离线规则 MIT 正文保留在 HAP、锁定源码及第三方声明中。\nmetacubex/chacha 的 chacha/ 保留 Andreas Auernhammer 版权，补充 aead/chacha20\n的 MIT 正文（CHACHA20-LICENSE.txt）；fork 修改保留在精确模块源码。\nlibc++_shared.so 的 LLVM Apache-2.0 with LLVM Exceptions 与 native notices 随包。\n仅分发声明文本及所需运行库，不分发 SDK/NDK/工具、签名材料或用户配置。\nmodule-notices 中 graph-only 模块不在二进制实际链接列表。CI 的 distributionApproved\n等原值保留；来源清单和构建成功不是许可授权或法律认证。\n"""
     # Reuse the exact notice included in the HAP; preserve unresolved source limits.
     notices += "\n" + pathlib.Path("third_party/geodata/NOTICE.md").read_text()
     (target / "SOURCE-NOTICES.md").write_text(notices)
@@ -581,16 +580,6 @@ def package():
             target / "cexing-sources.tar.gz", "w:gz", compresslevel=1
         ) as archive:
             archive.add(sources, arcname="sources")
-    changes = (
-        "## 本版变化\n\n"
-        "- GeoIP 改用固定 DB-IP、运营商、Tor 和服务商快照；GeoSite 按固定来源重建部分分类。\n"
-        "- 修复合法组可写沙箱目录下的日志捕获与旧日志清理。\n"
-        "- CN、Steam @cn、OneDrive 和 tracker 的覆盖有变化：`steamcontent.com`\n"
-        "  不再命中 `steam@cn`，`cgpeers.com` 不再命中 `tracker`；详情见来源声明。\n"
-        "IP Geolocation by DB-IP: https://db-ip.com .\n\n"
-        if tag == "v0.1.1"
-        else ""
-    )
     (target / "release-notes.md").write_text(f"""策星 Cexing {tag}
 
 ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identity["app"]["versionCode"]}。
@@ -599,7 +588,7 @@ ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identi
 
 HAP SHA-256：`{identity["hapSha256"]}`
 
-{changes}[GeoIP 来源与许可声明](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
+[GeoIP 来源与许可声明](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
 [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz)。
 源码提交 [{sha}](https://github.com/{REPO}/tree/{sha})，构建记录 [CI {expected["runId"]}](https://github.com/{REPO}/actions/runs/{expected["runId"]})。
 """)

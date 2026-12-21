@@ -28,6 +28,6 @@ ResourceStr 支持位置直接使用 `$r('app.string.<name>')`。需要 string �
 
 运行 `node scripts/audit-ui.cjs` 生成当前提交的资源候选/点击点清单。它只读 Git 跟踪的生产 ArkTS 和资源，不访问应用沙箱、私人订阅或设备；候选包括库中的中文错误，需确认是否用户可见。报告为静态线索，不能当成无障碍通过证明。
 
-页面合流前由其单一所有者维护，资源/语义收口在稳定页面上逐个执行，不同时横扫多个组施工的页面。清单中的每个主要操作必须核对资源、原生或等价角色、选中/禁用语义、字号与焦点，验收结果记录在对应 PR/Issue，不在入口文档重复进度表。设备矩阵集中 [#92](https://github.com/Starfie1d1272/Cexing/issues/92)。
+页面合流前由其单一所有者维护，资源/语义收口在稳定页面上逐个执行，不同时横扫多个组施工的页面。清单中的每个主要操作必须核对资源、原生或等价角色、选中/禁用语义、字号与焦点，验收结果记录在对应 PR/Issue，不在入口文档重复进度表。真机验证按[设备指南](../how-to/device.md)执行。
 
 依据：[OpenHarmony 通用无障碍属性](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-arkui/arkui-ts/ts-universal-attributes-accessibility.md)、[ResourceManager 官方接口](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-localization-kit/js-apis-resource-manager.md)。接口签名另与本项目固定 API 26 SDK 声明核对。只借鉴平台契约，无复制外部 UI 模板。

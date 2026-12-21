@@ -13,7 +13,7 @@ bash scripts/ci/quick.sh
 
 宿主回归通过固定 TypeScript 7 CLI 转译真实 `.ets` 中可在宿主执行的逻辑，系统 API 使用既有 mocks。`transpile-arkts.cjs` 用官方命令行接口转译，**这不是 ArkTS 编译或 SDK/API 验证**。Full 重跑相同回归，并由官方 SDK 编译工程。
 
-Go 在独立临时模块/构建缓存执行 `go mod download`、`go mod verify` 和 `go test ./...`，强制 `-mod=readonly`、`GOTOOLCHAIN=local`。`test-smart.sh` 在专用缓存应用固定 Smart 补丁，执行真实上游 Smart API/模型 fixture 和本仓 root/configpipeline 回归；Quick 可缺模型，Full 提供已校验真实模型，不能把跳过模型预测的 Quick 称作真实模型验证。已下载的选定模块许可证/NOTICE 的相对路径及 SHA-256 形成清单，完全缺少声明时失败；只有子目录声明的模块和未下载的扩展模块图依赖单列待审查；清单不代表 GPL 或数据源分发义务已完成。
+Go 在独立临时模块/构建缓存执行 `go mod download`、`go mod verify` 和 `go test ./...`，强制 `-mod=readonly`、`GOTOOLCHAIN=local`。`test-smart.sh` 在专用缓存应用固定 Smart 离线补丁（统计模式，禁用 LightGBM 模型与联网下载），执行本仓内核与托管渲染回归。已下载的选定模块许可证/NOTICE 的相对路径及 SHA-256 形成清单，完全缺少声明时失败；只有子目录声明的模块和未下载的扩展模块图依赖单列待审查；清单不代表 GPL 或数据源分发义务已完成。
 
 ## Full 的官方环境
 
@@ -43,7 +43,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 
 有离线面板源码声明时，Full 校验已有缓存的完整 Zashboard 文件集及摘要；缓存未命中时以提交锁定的 pnpm 和一次性源码目录准备 Zashboard，验证实际 SHA、上游锁、宿主补丁及已有资源清单。生成的 manifest/Pin 必须与已审查 Git 输入相同，差异立即失败；不自动接受新的资源摘要。
 
-顺序是：模块完整性和许可证清单 → SDK mock 回归 → ohpm → 新编译 native core → 再次模块完整性 → 固定 GeoData → Hvigor clean → 未签名 HAP → wrapper 版本 → 包内校验。GeoIP 和 GeoSite 由固定的源码、数据快照和转换脚本生成；构建验证输入与结果摘要，并将身份记录与 HAP 内数据比较。输入、转换或摘要不符时失败，不以旧文件顶替。
+顺序是：模块完整性和许可证清单 → SDK mock 回归 → ohpm → 新编译 native core → 再次模块完整性 → 固定 GeoIP → Hvigor clean → 未签名 HAP → wrapper 版本 → 包内校验。GeoIP 由固定的源码、数据快照和转换脚本生成；构建验证输入与结果摘要，并将身份记录与 HAP 内数据比较。输入、转换或摘要不符时失败，不以旧文件顶替。
 
 内核构建使用 `-trimpath` 和自行创建的临时模块缓存：Go 1.27 禁止 overlay 覆盖模块缓存，因此下载并验证原始依赖后，只补丁所选固定 gVisor 的 `endpoint.go`，不更改共享 Go 缓存，不触碰其他版本。仅接受原归档或完全一致的历史 Fstat 补丁，其他差异失败；构建后在专用缓存中临时还原该文件执行模块完整性检查并恢复补丁；旧 `patch-gvisor-tun-fd.sh` 是保留的历史手动工具，CI 不调用它。Android stub 每次由所选 NDK 重编译，避免继承旧 clang 产物。现有 `build-core.sh` 的调用方式不变。
 
@@ -52,7 +52,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 - `build-identity.json`：commit/tree、固定工具组合、应用版本、输入 SHA-256、Go 实际版本/依赖图、HAP/native 和每个 ZIP entry 的摘要。
 - `module-notices.json`：已下载选定模块的许可证与 NOTICE 摘要，以及模块图中未下载和仅有子目录许可的依赖；发行授权明确标为未批准。
 
-校验 HAP CRC、路径和重复条目、证书形状文件、三个 ARM64 ELF DYN 库、全部七个生产 C ABI（四个基础兼容符号和三个扩展）及生成头文件原型、包内 Go metadata 与新编译库一致，且包内核心等于新核心经官方 `llvm-strip --strip-all` 的结果。逐项检查全部 rawfile、默认配置、固定 GeoIP 和包内应用/SDK 版本；strip 不改变内核身份的判断不能仅依赖 `/version`。
+校验 HAP CRC、路径和重复条目、证书形状文件、三个 ARM64 ELF DYN 库、四个生产 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`）及生成头文件原型、包内 Go metadata 与新编译库一致，且包内核心等于新核心经官方 `llvm-strip --strip-all` 的结果。逐项检查全部 rawfile、默认配置、固定 GeoIP 和包内应用/SDK 版本；strip 不改变内核身份的判断不能仅依赖 `/version`。
 
 这是可重复执行和可审计身份流程，**没有宣称 HAP 每次逐字节相同**。Hvigor ZIP 时间戳和 SDK 内部依赖等仍需单独研究；摘要记录实际产物，构建成功不证明 VPN 转发、后台稳定性、SDK 低版本兼容性或发行许可。
 
@@ -90,11 +90,11 @@ Renovate 通过仓库根目录的共享预设跟踪依赖和 Actions。`toolchai
 
 `Release unsigned HAP` 接受本仓库 `vMAJOR.MINOR.PATCH` tag push；tag 指向的提交必须已包含在 main 历史中。创建发行 tag 即请求在既有 `harmonyos-ci` 环境按已接受的工具链许可运行构建；工作流不更改 environment、分支保护或其他安全设置。tag 必须与 `AppScope/app.json5` 的 versionName 相等，versionCode 为正 int32、buildVersion 与其一致，并高于祖先发行 tag 的 versionCode。版本文件在此门禁要求保留当前严格 JSON 子集，解析失败直接拒绝。
 
-发行调用同一个 Full 工作流，检出精确 tag commit，重跑完整构建、真实模型测试和 HAP 校验；不额外再构建一次 HAP。Full 的手动测试包入口继续保留。构建任务只有 `contents: read`；独立 publish job 才授予 `contents: write`，用于普通 Release 正文、状态与资产写入。全部使用本次 Actions 内置短期 GITHUB_TOKEN，不需要 PAT、新 secret 或账号设置变更。SDK 仍使用已有可选镜像配置，不缓存 SDK。
+发行调用同一个 Full 工作流，检出精确 tag commit，重跑完整构建与 HAP 校验；不额外再构建一次 HAP。Full 的手动测试包入口继续保留。构建任务只有 `contents: read`；独立 publish job 才授予 `contents: write`，用于普通 Release 正文、状态与资产写入。全部使用本次 Actions 内置短期 GITHUB_TOKEN，不需要 PAT、新 secret 或账号设置变更。SDK 仍使用已有可选镜像配置，不缓存 SDK。
 
 仅发布 Full 在同一次 run 成功上传并下载复核的精确 artifact ID。publish job 不执行 HAP、应用代码或 artifact 内脚本；独立检查文件集合、SHA256SUMS、commit/tree、版本、构建 run/attempt 与发行控制源码身份。HAP、原 build-identity.json 和 notices 不改写；release-provenance.json 单列控制工作流 commit。源码包包含 tag 的项目源码、构建脚本/补丁、实际链接的 Go 依赖精确 ZIP/模块元数据、锁定 Zashboard 源码和发行控制脚本；各 Go Sum 必须匹配构建记录。额外提供 GeoIP、Go/LLVM/native 运行库与补充声明。原 CI 的发行批准标志不等同于许可授权，保持原值。
 
-publish 先读取现有 Release：API 错误不当成“不存在”；同名资产必须逐个名称、大小、SHA-256 完全相同，差异或未知资产直接失败，不使用 `--clobber`，不删除资产或修改 tag。允许继续上传同一构建剩余资产，全部匹配后才公开普通 Release，并明确标注早期测试与 #92 未完成验收。公开后匿名重新下载每个资产，核对字节摘要、latest API 与实时 tag commit；下载或授权失败仍使任务失败，不能宣称完成。
+publish 先读取现有 Release：API 错误不当成“不存在”；同名资产必须逐个名称、大小、SHA-256 完全相同，差异或未知资产直接失败，不使用 `--clobber`，不删除资产或修改 tag。允许继续上传同一构建剩余资产，全部匹配后才公开普通 Release。公开后匿名重新下载每个资产，核对字节摘要、latest API 与实时 tag commit；下载或授权失败仍使任务失败，不能宣称完成。
 
 失败后优先使用 GitHub **Re-run failed jobs**：保留已成功构建的 artifact 与原 build attempt，不重建相同包。重新调度整个 workflow 会重新构建；如果已有资产字节不同，将拒绝替换。artifact 过期或旧字节不能恢复时，保持原发行待人工核查，不能靠删除资产或移动 tag 绕过。
 

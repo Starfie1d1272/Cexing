@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="20" role="img" aria-label="Core: Mihomo Smart">
+  <rect width="40" height="20" fill="#1E293B"/>
+  <rect x="40" width="96" height="20" fill="#0F766E"/>
+  <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+    <text x="20" y="14">Core</text>
+    <text x="88" y="14">Mihomo Smart</text>
+  </g>
+</svg>

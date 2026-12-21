@@ -59,7 +59,7 @@ stderr，磁盘工作在独立消费者线程执行，失败有退避，不阻�
 
 “记录内核日志到文件”只控制普通 `mihomo.log`，不关闭 hilog、stderr 故障类别或有界诊断 journal。
 普通日志有容量/竞争丢弃边界；需要分享完整的已保留诊断事件、原因链及省略计数时使用 JSON。
-Linux 合成回归不证明 HarmonyOS 沙箱、进程强杀或真机崩溃捕获，仍在 #92 核验。
+Linux 合成回归不证明 HarmonyOS 沙箱、进程强杀或真机崩溃捕获，须按[设备指南](../how-to/device.md)在真机核验。
 
 轮转参考 [lumberjack](https://github.com/natefinch/lumberjack) 的容量/保留代次设计；其单进程
 假设不能直接用于本宿主，实际锁语义依据 [flock](https://man7.org/linux/man-pages/man2/flock.2.html)，
