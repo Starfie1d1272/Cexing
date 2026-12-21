@@ -433,7 +433,7 @@ dns:
 			if scenario == "old-version-symlink" {
 				conn := wsRead("", bearer, 101)
 				conn.CloseNow()
-				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nexternal-ui: controller-security\ndns: {enable: false}"}`); code != 204 {
+				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\nexternal-ui: controller-security\ndns: {enable: false}"}`); code != 204 {
 					t.Fatal("bad UI blocked reload")
 				}
 				if code, _ := request("GET", "/ui/secret", "", ""); code != 404 {
