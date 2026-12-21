@@ -274,12 +274,14 @@ export namespace DiagnosticsService {
     await initialize(context);
     snapshot(context);
     const runtimeVersion = await readRuntimeControllerVersion();
+    const emptyEnv: Record<string, Object> = {};
+    const offlineRuntime: Record<string, Object> = { 'status': 'offline_or_unavailable' };
     const bundle: Record<string, Object> = {
       'schema': 'cexing-support-bundle/1',
       'exportedAt': new Date().toISOString(),
-      'environment': cachedSnapshot ?? {},
+      'environment': cachedSnapshot ?? emptyEnv,
       'events': cachedEvents,
-      'runtime': runtimeVersion ?? { 'status': 'offline_or_unavailable' }
+      'runtime': runtimeVersion ?? offlineRuntime
     };
     const json = JSON.stringify(bundle, null, 2);
     const path = `${context.cacheDir}/cexing-support.json`;

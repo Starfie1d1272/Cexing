@@ -727,7 +727,7 @@ export struct ProfilePage {
   }
 
   private regionNames(): string[] {
-    return this.regionPreview?.regions ?? REGION_NAMES;
+    return REGION_NAMES;
   }
 
   private regionLabel(name: string): string {
@@ -1061,12 +1061,6 @@ export struct ProfilePage {
           Button(UiText.get($r('app.string.profile_add_short'))).constraintSize({ minHeight: 48 }).fontSize(14).backgroundColor(UI.soft).fontColor(UI.accentText)
             .onClick(() => { this.sheetMode = SHEET_IMPORT; this.importError = ''; this.showSheet = true; })
         }.width('100%').margin({ top: 16, bottom: 12 })
-        Button() {
-          Column({ space: 4 }) {
-            Text(UiText.get($r('app.string.profile_global'))).fontSize(16).fontColor(UI.ink)
-          }.alignItems(HorizontalAlign.Start).width('100%').padding({ left: 20, right: 20 })
-        }.fontColor(UI.ink).width('100%').constraintSize({ minHeight: 64 }).backgroundColor(UI.soft).borderRadius(16)
-          .onClick(() => { this.sheetMode = SHEET_GLOBAL; this.showSheet = true; })
         if (this.profiles.length === 0) {
           Column({ space: 20 }) {
             Text(UiText.get($r('app.string.profile_import_title'))).fontSize(32).fontWeight(FontWeight.Bold).fontColor(UI.ink).width('100%')
@@ -1089,7 +1083,7 @@ export struct ProfilePage {
       }
     }.width('100%').height('100%').padding({ left: 24, right: 24, bottom: 12 })
       .backgroundColor(UI.paper).constraintSize({ maxWidth: 760 }).alignSelf(ItemAlign.Center)
-      .bindSheet($$this.showSheet, this.MainSheet(), { height: this.sheetMode === SHEET_GLOBAL ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
+      .bindSheet($$this.showSheet, this.MainSheet(), { height: SheetSize.FIT_CONTENT,
         onDisappear: () => {
           if (!this.showSheet) {
             this.sheetMode = SHEET_NONE;
