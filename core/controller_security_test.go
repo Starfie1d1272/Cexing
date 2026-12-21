@@ -47,6 +47,8 @@ func TestControllerSecurity(t *testing.T) {
 bind-address: 127.0.0.1
 mode: direct
 log-level: debug
+proxies:
+  - {name: "JP-1", type: socks5, server: 127.0.0.1, port: 1081}
 external-controller: 0.0.0.0:9191
 external-controller-tls: 0.0.0.0:9192
 external-controller-unix: /tmp/not-the-app.sock

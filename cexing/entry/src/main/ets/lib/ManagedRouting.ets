@@ -1,11 +1,11 @@
 /*
- * ManagedRouting.ets - Wave 2B 托管分流协议序列化、热重载与自动判定锁定
+ * ManagedRouting.ets - Smart 托管分流协议序列化与热重载
  * 统一构造 startup HOST_SETTINGS / overridesJson 与 PUT /configs?force=true 的 overrides 字段，
  * 确保 VpnController、CexingVpnAbility、AutoUpdater 与 UI 共享同一协议契约。
  */
 import { common } from '@kit.AbilityKit';
-import { CoreApi, ManagedStatus } from './CoreApi';
-import { ProfileStore, ProfileRoutingConfig, ProfileStrategy, AiPolicy } from './ProfileStore';
+import { CoreApi } from './CoreApi';
+import { ProfileStore, ProfileRoutingConfig, AiPolicy } from './ProfileStore';
 import { AppSettings, Settings } from './Settings';
 import { Logger } from './Logger';
 
@@ -17,7 +17,6 @@ export interface StartupOverridesPayload {
   allowLan: boolean;
   mode: string;
   logToFile: boolean;
-  strategy: ProfileStrategy;
   aiPolicy: AiPolicy;
   manualOnlyProxies: string[];
   directDns: string[];
@@ -27,7 +26,6 @@ export interface ReloadOverridesPayload {
   mode: string;
   logLevel: string;
   logToFile: boolean;
-  strategy: ProfileStrategy;
   aiPolicy: AiPolicy;
   manualOnlyProxies: string[];
   directDns: string[];
@@ -56,7 +54,6 @@ export namespace ManagedRouting {
       allowLan: settings.allowLan,
       mode: settings.mode,
       logToFile: settings.logToFile,
-      strategy: routing.strategy,
       aiPolicy: routing.aiPolicy,
       manualOnlyProxies: routing.manualOnlyProxies.slice(),
       directDns: normalizeDirectDnsList(settings.directDns)
@@ -74,34 +71,11 @@ export namespace ManagedRouting {
       mode: settings.mode,
       logLevel: settings.logLevel,
       logToFile: settings.logToFile,
-      strategy: routing.strategy,
       aiPolicy: routing.aiPolicy,
       manualOnlyProxies: routing.manualOnlyProxies.slice(),
       directDns: normalizeDirectDnsList(settings.directDns)
     };
     return JSON.stringify(payload);
-  }
-
-  /**
-   * When active profile strategy is 'auto', query Go's GET /ohos/managed-status and
-   * lock the profile record to 'smart' or 'original' so future updates do not re-judge it.
-   */
-  export async function lockAutoStrategyIfNeeded(context: common.Context, file: string): Promise<ManagedStatus | null> {
-    const status = await CoreApi.getManagedStatus();
-    if (status === null) {
-      return null;
-    }
-    if (file.length > 0) {
-      try {
-        const routing = ProfileStore.getProfileRouting(context, file);
-        if (routing.strategy === 'auto') {
-          ProfileStore.lockResolvedStrategy(context, file, status.strategy);
-        }
-      } catch (e) {
-        Logger.warn(TAG, `lockAutoStrategy failed: ${(e as Error).message ?? ''}`);
-      }
-    }
-    return status;
   }
 
   /**
@@ -133,9 +107,6 @@ export namespace ManagedRouting {
       ProfileStore.markVerified(context, file);
     } catch (e) {
       Logger.warn(TAG, `markVerified after reload failed: ${(e as Error).message ?? ''}`);
-    }
-    if (routing.strategy === 'auto') {
-      await lockAutoStrategyIfNeeded(context, file);
     }
     return true;
   }

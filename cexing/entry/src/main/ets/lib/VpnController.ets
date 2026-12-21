@@ -395,13 +395,7 @@ export namespace VpnController {
         } catch (_) {
           Logger.error(TAG, 'connection preference save failed');
         }
-        try {
-          const activeFile = ProfileStore.getActiveFile(context);
-          await ManagedRouting.lockAutoStrategyIfNeeded(context, activeFile);
-          AppStorage.setOrCreate('managedStatusEpoch', Date.now());
-        } catch (_) {
-          Logger.warn(TAG, 'managed status sync after connect failed');
-        }
+        AppStorage.setOrCreate('managedStatusEpoch', Date.now());
         return true;
       }
       const saved = ConnectionFailures.decode(readLastStartError(context), instanceId);
@@ -580,7 +574,6 @@ export namespace VpnController {
       pendingSettings = Settings.restartKey(s, context.applicationInfo.name);
       const activeFile = ProfileStore.getActiveFile(context);
       const defaultRouting: ProfileRoutingConfig = {
-        strategy: 'original',
         aiPolicy: { mode: 'auto' },
         manualOnlyProxies: []
       };

@@ -361,32 +361,9 @@ func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*confi
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
-	effectiveStrategy := resolveManagedStrategy(overlay, managedOpts.Strategy)
-	var dnsPolicyEntries []dnsPolicyEntry
-	var managedStatus ManagedStatus
-	if effectiveStrategy == "smart" {
-		overlay, dnsPolicyEntries, managedStatus, err = renderSmartConfig(overlay, managedOpts, homeDir)
-		if err != nil {
-			return nil, ManagedStatus{}, err
-		}
-	} else {
-		// Original strategy: only enforce the usable-node check when managed strategy
-		// was explicitly requested (keep backward compatibility for existing tests that
-		// pass minimal configs without proxies/overrides).
-		if managedOpts.Strategy != "" {
-			managedStatus, err = validateOriginalConfig(overlay)
-			if err != nil {
-				return nil, ManagedStatus{}, err
-			}
-		} else {
-			pCount, _ := countDeclaredProxies(overlay)
-			managedStatus = ManagedStatus{
-				Strategy:      "original",
-				TotalProxies:  pCount,
-				AIStatus:      "not_applicable",
-				ManagedGroups: []string{},
-			}
-		}
+	overlay, dnsPolicyEntries, managedStatus, err := renderSmartConfig(overlay, managedOpts, homeDir)
+	if err != nil {
+		return nil, ManagedStatus{}, err
 	}
 	applyOverrides(overlay, overrides)
 	if runtime {
@@ -410,11 +387,6 @@ func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*confi
 	}
 	cfg, err := config.ParseRawConfig(raw)
 	if err != nil {
-		if !runtime {
-			if code := missingGeoSiteCode(err); code != "" {
-				return nil, ManagedStatus{}, newValidationFailure(code)
-			}
-		}
 		return nil, ManagedStatus{}, errors.New("configuration validation failed")
 	}
 	// Static UI is owned by our explicit router path. With nonempty ExternalUI,
