@@ -1,15 +1,14 @@
 import { UiText } from './UiText';
 /*
  * LiveViewKeeper.ets - dataTransfer 长时任务 + 系统实况窗常驻通知（后台保活）
- * VPN 连接成功且设置「后台运行」开启时申请 dataTransfer 长时任务
- * （MODE_DATA_TRANSFER + SUBMODE_LIVE_VIEW_NOTIFICATION），系统代理创建
- * "上传下载"实况窗（typeCode 8）；每 60s publish 更新（取消规则以 SDK/系统为准），
- * 每 5min 探测显示策略（不代表全局出口或所有网站延迟）。
- * 数据面全走 REST 单次请求；日志 tag 'liveview'。
- * 取代 lib/BackgroundKeeper.ets（经典 BackgroundMode.DATA_TRANSFER 通知方案）。
+ * 主包保持零受限 ACL：使用 MODE_DATA_TRANSFER + SUBMODE_LIVE_VIEW_NOTIFICATION
+ * 并基于真实流量计数（/connections 增量）更新实况窗。
+ * 已移除保活专用主动测速（delayTest）、虚构进度与高频后台轮询。
+ * 可选的授权本地自签构建可通过 BuildFlags 开启 taskKeeping，
+ * 复用同一套运行逻辑；未授权或设备不支持时自动回落至 dataTransfer 普通路径。
  */
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
-import { wantAgent, common } from '@kit.AbilityKit';
+import { wantAgent, WantAgent, common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { CoreApi, formatRate } from './CoreApi';
 import { Settings } from './Settings';
@@ -19,10 +18,10 @@ import { LiveViewStrategy } from './LiveViewStrategy';
 
 const TAG = 'liveview';
 
+/** 主包默认关闭；授权本地自签构建变体可置为 true 以尝试 taskKeeping。 */
+export const TASK_KEEPING_ENABLED: boolean = false;
 /** 实况窗刷新周期：60s（不保证系统授予持续运行） */
 const UPDATE_INTERVAL_MS = 60 * 1000;
-/** 心跳（显示策略探测）周期：5min */
-const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 /** 系统取消后的自愈重申请延迟 */
 const REAPPLY_DELAY_MS = 30 * 1000;
 /** 每小时最多自愈重申请次数，超出等前台 ensure */
@@ -91,7 +90,6 @@ export namespace LiveViewKeeper {
   /** VPN 连接时刻（实况窗正计时起点；自愈重申请不清零） */
   let connectedAt: number = 0;
   let timerId: number = -1;
-  let hbTimerId: number = -1;
   let lastContext: common.UIAbilityContext | null = null;
   let eventsRegistered: boolean = false;
   // 所有任务启动、停止和取消清理串行化，旧会话停止不能撤销新会话。
@@ -124,16 +122,35 @@ export namespace LiveViewKeeper {
   }
   let lastUpBps: number = 0;
   let lastDownBps: number = 0;
-  /** 显示策略/模式名缓存（每 5min 心跳刷新） */
+  let lastTotalUp: number = -1;
+  let lastTotalDown: number = -1;
+  let lastSampleAt: number = 0;
+  /** 显示策略/模式名缓存 */
   let displayGroup: string = '';
   let metadataGeneration: number = 0;
   let modeName: string = '';
-  /** 最近一次成功测速延迟 ms（-1 = 无） */
-  let lastDelay: number = -1;
-  let lastDelayAt: number = 0;
-  let lastDelayGroup: string = '';
   /** 自愈重申请时间戳（1 小时窗口内最多 3 次） */
   const reapplyLog: number[] = [];
+
+  async function requestBackgroundTask(ctx: common.UIAbilityContext,
+    agent: WantAgent): Promise<backgroundTaskManager.ContinuousTaskNotification> {
+    if (TASK_KEEPING_ENABLED) {
+      try {
+        const enhanced = new backgroundTaskManager.ContinuousTaskRequest();
+        enhanced.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_TASK_KEEPING];
+        enhanced.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_LIVE_VIEW_NOTIFICATION];
+        enhanced.wantAgent = agent;
+        return await backgroundTaskManager.startBackgroundRunning(ctx, enhanced);
+      } catch (e) {
+        Logger.warn(TAG, 'taskKeeping unavailable, falling back to dataTransfer: ' + errMsg(e));
+      }
+    }
+    const request = new backgroundTaskManager.ContinuousTaskRequest();
+    request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_DATA_TRANSFER];
+    request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_LIVE_VIEW_NOTIFICATION];
+    request.wantAgent = agent;
+    return await backgroundTaskManager.startBackgroundRunning(ctx, request);
+  }
 
   /** 申请 dataTransfer 长时任务 + 发布实况窗 + 启动 60s/5min 定时器 + 注册事件监听。幂等。 */
   export function start(context: common.UIAbilityContext): Promise<boolean> {
@@ -188,12 +205,8 @@ export namespace LiveViewKeeper {
       if (generation !== workGeneration) {
         return false;
       }
-      const request = new backgroundTaskManager.ContinuousTaskRequest();
-      request.backgroundTaskModes = [backgroundTaskManager.BackgroundTaskMode.MODE_DATA_TRANSFER];
-      request.backgroundTaskSubmodes = [backgroundTaskManager.BackgroundTaskSubmode.SUBMODE_LIVE_VIEW_NOTIFICATION];
-      request.wantAgent = agent;
       const ctx = lastContext !== null ? lastContext : context;
-      const res = await backgroundTaskManager.startBackgroundRunning(ctx, request);
+      const res = await requestBackgroundTask(ctx, agent);
       notificationId = res.notificationId;
       continuousTaskId = res.continuousTaskId !== undefined ? res.continuousTaskId : -1;
       if (generation !== workGeneration) {
@@ -221,11 +234,6 @@ export namespace LiveViewKeeper {
           Logger.warn(TAG, 'update tick error: ' + errMsg(e));
         });
       }, UPDATE_INTERVAL_MS);
-      hbTimerId = setInterval(() => {
-        doHeartbeat(generation).catch((e: Object) => {
-          Logger.warn(TAG, 'heartbeat error: ' + errMsg(e));
-        });
-      }, HEARTBEAT_INTERVAL_MS);
       return true;
     } catch (e) {
       Logger.error(TAG, 'start failed: ' + errMsg(e));
@@ -283,10 +291,6 @@ export namespace LiveViewKeeper {
       clearInterval(timerId);
       timerId = -1;
     }
-    if (hbTimerId >= 0) {
-      clearInterval(hbTimerId);
-      hbTimerId = -1;
-    }
     if (notificationId >= 0) {
       try {
         const id = notificationId;
@@ -339,10 +343,12 @@ export namespace LiveViewKeeper {
     connectedAt = 0;
     lastUpBps = 0;
     lastDownBps = 0;
+    lastTotalUp = -1;
+    lastTotalDown = -1;
+    lastSampleAt = 0;
     displayGroup = '';
     metadataGeneration++;
     modeName = '';
-    clearDelay();
   }
 
   function onCancel(info: backgroundTaskManager.ContinuousTaskCancelInfo): void {
@@ -440,44 +446,43 @@ export namespace LiveViewKeeper {
     Logger.info(TAG, 'cancel: reapply scheduled in 30s');
   }
 
-  /** 60s 周期：复用后台采集速率，publish 更新实况窗 */
+  /** 60s 周期：读取真实累计流量计数差值，更新实况窗 */
   async function updateTick(generation: number): Promise<void> {
     if (!isCurrent(generation)) {
       return;
     }
-    lastUpBps = 0;
-    lastDownBps = 0;
+    const sample = await CoreApi.getTraffic();
+    if (!isCurrent(generation)) {
+      return;
+    }
+    const now = Date.now();
+    if (sample !== null) {
+      if (lastSampleAt > 0 && lastTotalUp >= 0 && lastTotalDown >= 0 &&
+        sample.up >= lastTotalUp && sample.down >= lastTotalDown) {
+        const elapsedSec = Math.max(1, (now - lastSampleAt) / 1000);
+        lastUpBps = Math.round((sample.up - lastTotalUp) / elapsedSec);
+        lastDownBps = Math.round((sample.down - lastTotalDown) / elapsedSec);
+      } else {
+        lastUpBps = 0;
+        lastDownBps = 0;
+      }
+      lastTotalUp = sample.up;
+      lastTotalDown = sample.down;
+      lastSampleAt = now;
+    } else {
+      lastUpBps = 0;
+      lastDownBps = 0;
+    }
     await refreshMeta(generation);
     await publishLiveView(generation);
-    Logger.info(TAG, 'live view updated rate=' + Math.round(lastDownBps + lastUpBps) + ' progress=' + progressValue());
+    Logger.info(TAG, 'live view updated rate=' + Math.round(lastDownBps + lastUpBps));
   }
 
-  function clearDelay(): void {
-    lastDelay = -1; lastDelayAt = 0; lastDelayGroup = '';
-  }
-
-  /** Explicit display changes invalidate in-flight probes; no real policy is switched. */
+  /** Explicit display changes refresh metadata without active delay probing. */
   export async function refreshDisplayGroup(): Promise<void> {
     if (!running) { return; }
     const generation = workGeneration;
-    clearDelay();
     await refreshMeta(generation);
-    await publishLiveView(generation);
-  }
-
-  /** Probe the display group itself; the result is not attributed to a leaf or website. */
-  async function doHeartbeat(generation: number): Promise<void> {
-    if (!isCurrent(generation)) { return; }
-    clearDelay();
-    await refreshMeta(generation);
-    if (!isCurrent(generation) || displayGroup.length === 0) { return; }
-    const group = displayGroup;
-    const metadata = metadataGeneration;
-    const delay = await CoreApi.delayTest(group);
-    if (!isCurrent(generation) || metadata !== metadataGeneration || group !== displayGroup) { return; }
-    if (delay !== null && Number.isFinite(delay) && delay >= 0) {
-      lastDelay = delay; lastDelayAt = Date.now(); lastDelayGroup = group;
-    }
     await publishLiveView(generation);
   }
 
@@ -491,7 +496,6 @@ export namespace LiveViewKeeper {
     if (!isCurrent(generation) || metadata !== metadataGeneration) { return; }
     const requested = lastContext !== null ? Settings.load(lastContext).mainGroup : '';
     const next = proxies !== null ? LiveViewStrategy.choose(proxies, requested) : '';
-    if (next !== displayGroup || proxies === null) { clearDelay(); }
     displayGroup = next;
     modeName = cfg !== null ? LiveViewStrategy.mode(cfg.mode) : '';
   }
@@ -524,9 +528,6 @@ export namespace LiveViewKeeper {
         text = UiText.get($r('app.string.live_traffic'), formatRate(lastDownBps), formatRate(lastUpBps), formatUptime());
       } else {
         text = UiText.get($r('app.string.live_idle'));
-      }
-      if (lastDelay >= 0 && lastDelayGroup === displayGroup && Date.now() - lastDelayAt < HEARTBEAT_INTERVAL_MS) {
-        text = text + UiText.get($r('app.string.live_probe'), lastDelay);
       }
     }
     const capsule: notificationManager.NotificationCapsule = {
@@ -578,11 +579,9 @@ export namespace LiveViewKeeper {
     }
   }
 
-  /** 流量活跃度：avgBps / 1MB/s × 100，钳制 0-100 */
+  /** 实况窗模板要求 progressValue 字段；主包不制造虚构进度，固定为 0。 */
   function progressValue(): number {
-    const avgBps = lastDownBps + lastUpBps;
-    const pct = Math.round((avgBps / (1024 * 1024)) * 100);
-    return Math.min(100, Math.max(0, pct));
+    return 0;
   }
 
   /** 运行时长 HH:MM:SS（正计时） */

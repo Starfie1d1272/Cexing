@@ -18,7 +18,7 @@ export namespace ProfileRecovery {
       await Settings.idle();
       if (!isCurrent() || epoch !== VpnController.configurationEpoch()) { return false; }
       if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
-        if (!(await VpnController.stop(context, false, false))) { throw new Error('断开未确认，请重试'); }
+        if (!(await VpnController.stop(context, false))) { throw new Error('断开未确认，请重试'); }
       }
       if (!isCurrent()) { return false; }
       if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {

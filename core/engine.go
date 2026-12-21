@@ -91,7 +91,7 @@ func defaultTunExt() tunExt {
 	return tunExt{
 		stack:     "gvisor",
 		address:   "172.19.0.1/30",
-		mtu:       9000,
+		mtu:       1400,
 		dnsHijack: []string{"0.0.0.0:53"},
 	}
 }
@@ -138,6 +138,7 @@ func coreInit(home string) (result error) {
 	diagnosticKernelHome.Store(home)
 	_, _ = getDiagnosticStore(home, "kernel")
 	logFileMu.Unlock()
+	ensureCacheDbSafe(home)
 	constant.SetHomeDir(home)
 	log.SetLevel(log.INFO)
 
