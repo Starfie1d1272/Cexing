@@ -126,8 +126,7 @@ function readLastStartError(context: common.UIAbilityContext): string {
 
 function classifyDisconnectReason(failure: ConnectionFailure | null): DisconnectReason {
   if (failure === null) { return 'abnormal'; }
-  const code = failure.code ?? '';
-  if (code === '2203002') { return 'other_vpn'; }
+  if (failure.code === 2203002) { return 'other_vpn'; }
   if (failure.phase === 'authorization') { return 'revoked'; }
   return 'abnormal';
 }
