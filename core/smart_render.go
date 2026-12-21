@@ -32,7 +32,7 @@ type ManagedAIPolicy struct {
 
 // ManagedOptions holds optional backward-compatible fields carried in overridesJson.
 type ManagedOptions struct {
-	Strategy          string          `json:"strategy,omitempty"`          // "original" | "smart" | "auto"
+	Strategy          string          `json:"strategy,omitempty"` // "original" | "smart" | "auto"
 	AIPolicy          ManagedAIPolicy `json:"aiPolicy,omitempty"`
 	ManualOnlyProxies []string        `json:"manualOnlyProxies,omitempty"`
 	DirectDNS         []string        `json:"directDns,omitempty"`
@@ -679,13 +679,13 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 
 	// 6. Build clean managed config overlay from scratch (only proxies + proxy-providers preserved).
 	rendered := map[string]any{
-		"mode":               "rule",
-		"lgbm-auto-update":   false,
-		"find-process-mode":  "off",
-		"proxies":            usableProxies,
-		"proxy-groups":       groups,
-		"rule-providers":     ruleProviders,
-		"rules":              rules,
+		"mode":              "rule",
+		"lgbm-auto-update":  false,
+		"find-process-mode": "off",
+		"proxies":           usableProxies,
+		"proxy-groups":      groups,
+		"rule-providers":    ruleProviders,
+		"rules":             rules,
 		"profile": map[string]any{
 			"store-selected": true,
 			"store-fake-ip":  true,
