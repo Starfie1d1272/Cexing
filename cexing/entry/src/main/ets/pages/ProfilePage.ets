@@ -164,8 +164,8 @@ export struct ProfilePage {
   private async switchProfileStrategy(p: ProfileMeta, next: ProfileStrategy): Promise<void> {
     if (this.switchingStrategy) { return; }
     const context = getContext(this) as common.UIAbilityContext;
-    const current = ProfileStore.getProfileRouting(context, p.file).strategy;
-    if (current === next) { return; }
+    const prevRouting = ProfileStore.getProfileRouting(context, p.file);
+    if (prevRouting.strategy === next) { return; }
     this.switchingStrategy = true;
     try {
       ProfileStore.updateProfileRouting(context, p.file, { strategy: next });
@@ -177,8 +177,10 @@ export struct ProfilePage {
           AppStorage.setOrCreate('managedStatusEpoch', Date.now());
           this.toast(`已切换为${this.strategyBadge(next)}`);
         } else {
+          ProfileStore.updateProfileRouting(context, p.file, { strategy: prevRouting.strategy });
+          this.changed();
           AppStorage.setOrCreate('managedReloadError', '切换策略热重载失败，已保持当前运行配置');
-          this.toast('热重载失败，请检查配置或重新连接');
+          this.toast('热重载失败，已恢复原策略');
         }
       } else {
         this.toast(`已设为${this.strategyBadge(next)}`);
@@ -336,12 +338,28 @@ export struct ProfilePage {
     this.activating = true;
     this.importError = '';
     AppRuntime.cancelRestore();
+    const prevActive = ProfileStore.getActiveFile(context);
     try {
       ProfileStore.setActive(context, file);
       this.profileRevision++;
       if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
         this.sheetMode !== SHEET_READY) { return; }
-      if (VpnController.status === VpnStatus.Disconnected) {
+      if (VpnController.status === VpnStatus.Connected) {
+        const ok = await ManagedRouting.reloadActiveProfile(context, file);
+        if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
+          this.sheetMode !== SHEET_READY) { return; }
+        if (!ok) {
+          if (prevActive.length > 0 && prevActive !== file) {
+            ProfileStore.setActive(context, prevActive);
+            this.changed();
+          }
+          AppStorage.setOrCreate('managedReloadError', '切换订阅热重载失败，已保持当前运行配置');
+          this.importError = '热重载失败，已保持当前运行配置，请检查配置或断开后重试';
+          return;
+        }
+        AppStorage.setOrCreate('managedReloadError', '');
+        AppStorage.setOrCreate('managedStatusEpoch', Date.now());
+      } else if (VpnController.status === VpnStatus.Disconnected) {
         if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
           this.sheetMode !== SHEET_READY || ProfileStore.getActiveFile(context) !== file) { return; }
         if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
@@ -369,8 +387,25 @@ export struct ProfilePage {
     const tab = this.currentVisibleTab;
     const paths = this.navStack.getAllPathName();
     const context = getContext(this) as common.UIAbilityContext;
+    const prevActive = ProfileStore.getActiveFile(context);
     try {
       ProfileStore.setActive(context, p.file);
+      if (VpnController.status === VpnStatus.Connected) {
+        const ok = await ManagedRouting.reloadActiveProfile(context, p.file);
+        if (!ok) {
+          if (prevActive.length > 0 && prevActive !== p.file) {
+            ProfileStore.setActive(context, prevActive);
+            this.changed();
+          }
+          AppStorage.setOrCreate('managedReloadError', '切换订阅热重载失败，已保持当前运行配置');
+          if (this.activationPageCurrent(request, page, tab, paths)) {
+            this.toast('热重载失败，已保持原运行配置');
+          }
+          return;
+        }
+        AppStorage.setOrCreate('managedReloadError', '');
+        AppStorage.setOrCreate('managedStatusEpoch', Date.now());
+      }
       if (this.activationPageCurrent(request, page, tab, paths)) {
         this.toast(UiText.get($r('app.string.profile_selected'), p.name));
       }
@@ -691,6 +726,37 @@ export struct ProfilePage {
     }
   }
 
+  private async pickLocalFileForConfirm(): Promise<void> {
+    if (this.importing) { return; }
+    this.importing = true;
+    const page = this.pageGeneration;
+    const request = ++this.importGeneration;
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      const docPicker = new picker.DocumentViewPicker(context);
+      const picked = await docPicker.select({
+        maxSelectNumber: 1,
+        selectMode: picker.DocumentSelectMode.FILE,
+        fileSuffixFilters: ['.yaml', '.yml']
+      });
+      if (!picked || picked.length === 0) {
+        return;
+      }
+      if (!this.pageVisible || page !== this.pageGeneration || request !== this.importGeneration) { return; }
+      this.sharedFileUri = picked[0];
+      this.importError = '';
+      this.sheetMode = SHEET_SHARED_FILE;
+      this.showSheet = true;
+    } catch (e) {
+      if (this.pageVisible && page === this.pageGeneration && request === this.importGeneration) {
+        const message = ImportFailures.label(e as Error, 'read');
+        if (message !== '') { this.toast(message); }
+      }
+    } finally {
+      if (request === this.importGeneration) { this.importing = false; this.acceptExternalImport(); }
+    }
+  }
+
   private async importFile(sharedUri: string = ''): Promise<void> {
     if (this.importing) { return; }
     this.importing = true;
@@ -870,14 +936,17 @@ export struct ProfilePage {
           }
           if (this.isUrlProfile(p.file)) { Text(this.lastUpdated(p.file)).fontSize(14).fontColor(UI.muted).width('100%') }
           Column({ space: 8 }) {
-            Text('分流策略').fontSize(13).fontColor(UI.muted).width('100%')
+            Row() {
+              Text('分流策略').fontSize(13).fontColor(UI.muted).layoutWeight(1)
+              Text(this.strategyBadge(p.strategy)).fontSize(12).fontColor(p.strategy === 'smart' ? UI.accentText : UI.muted)
+            }.width('100%')
             Row({ space: 6 }) {
               Button('原配置')
                 .layoutWeight(1)
                 .constraintSize({ minHeight: 44 })
                 .fontSize(14)
-                .backgroundColor(p.strategy !== 'smart' ? UI.action : UI.soft)
-                .fontColor(p.strategy !== 'smart' ? UI.onAccent : UI.ink)
+                .backgroundColor(p.strategy === 'original' ? UI.action : UI.soft)
+                .fontColor(p.strategy === 'original' ? UI.onAccent : UI.ink)
                 .enabled(!this.switchingStrategy)
                 .onClick(() => { this.switchProfileStrategy(p, 'original'); })
               Button('策星 Smart')
@@ -973,7 +1042,7 @@ export struct ProfilePage {
       this.ImportEntry($r('sys.symbol.folder'), UiText.get($r('app.string.profile_file')), () => {
         this.showSheet = false;
         this.sheetMode = SHEET_NONE;
-        this.importFile();
+        this.pickLocalFileForConfirm();
       })
       this.ImportEntry($r('sys.symbol.text_clipboard'), UiText.get($r('app.string.profile_clipboard')), () => {
         this.showSheet = false;
@@ -1144,10 +1213,20 @@ export struct ProfilePage {
     }.padding(24).width('100%')
   }
 
+  private sharedFileName(): string {
+    if (this.sharedFileUri.length === 0) { return ''; }
+    const seg = this.sharedFileUri.split('/').pop() ?? '';
+    try { return decodeURIComponent(seg); } catch (_) { return seg; }
+  }
+
   @Builder
   SharedFileSheet() {
     Column({ space: 16 }) {
       Text(UiText.get($r('app.string.profile_import_file_title'))).fontSize(21).fontWeight(FontWeight.Bold).fontColor(UI.ink)
+      if (this.sharedFileName().length > 0) {
+        Text(this.sharedFileName()).fontSize(13).fontColor(UI.muted)
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      }
       this.ImportStrategyPicker(false)
       Button(this.importing ? UiText.get($r('app.string.profile_importing')) : UiText.get($r('app.string.profile_import'))).backgroundColor(UI.action).fontColor(UI.onAccent).width('100%').constraintSize({ minHeight: 48 })
         .enabled(!this.importing).onClick(() => { this.importFile(this.sharedFileUri); })
@@ -1212,7 +1291,7 @@ export struct ProfilePage {
             this.ImportEntry($r('sys.symbol.link'), UiText.get($r('app.string.profile_link')), () => {
               this.sheetMode = SHEET_URL; this.showSheet = true;
             })
-            this.ImportEntry($r('sys.symbol.folder'), UiText.get($r('app.string.profile_file')), () => { this.importFile(); })
+            this.ImportEntry($r('sys.symbol.folder'), UiText.get($r('app.string.profile_file')), () => { this.pickLocalFileForConfirm(); })
             this.ImportEntry($r('sys.symbol.text_clipboard'), UiText.get($r('app.string.profile_clipboard')), () => { this.importClipboard(); })
           }.padding(20).width('100%').backgroundColor(UI.surface).borderRadius(28)
         } else {

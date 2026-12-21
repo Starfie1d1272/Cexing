@@ -358,6 +358,7 @@ export struct HomePage {
     this.aiSaving = true;
     const ctx = getContext(this) as common.UIAbilityContext;
     const file = this.activeFile;
+    const prevRouting = ProfileStore.getProfileRouting(ctx, file);
     try {
       const updated = ProfileStore.updateProfileRouting(ctx, file, { aiPolicy: nextPolicy });
       this.aiPolicyMode = updated.aiPolicy.mode;
@@ -371,8 +372,13 @@ export struct HomePage {
           this.refreshManagedStatus();
           promptAction.showToast({ message: 'AI 出口策略已应用', duration: 1500 });
         } else {
+          const reverted = ProfileStore.updateProfileRouting(ctx, file, { aiPolicy: prevRouting.aiPolicy });
+          this.aiPolicyMode = reverted.aiPolicy.mode;
+          this.aiFixedProxy = reverted.aiPolicy.fixedProxy ?? '';
+          this.aiServiceOverrides = reverted.aiPolicy.serviceOverrides ?? {};
+          this.profileRevision++;
           this.managedReloadError = 'AI 策略热重载失败，已保持当前运行配置，请检查节点是否仍可用';
-          promptAction.showToast({ message: '未能热重载，请重新选择节点', duration: 2500 });
+          promptAction.showToast({ message: '未能热重载，已恢复原策略', duration: 2500 });
         }
       } else {
         promptAction.showToast({ message: 'AI 出口策略已保存', duration: 1500 });

@@ -65,6 +65,7 @@ export struct NetworkSettingsPage {
       return;
     }
     if (this.allowLan) { return; }
+    this.allowLan = true;
     AlertDialog.show({
       title: '允许局域网共享',
       message: '开启后，同一局域网设备可通过本机代理端口连接网络。仅在可信网络中使用，下次重连后生效。',
