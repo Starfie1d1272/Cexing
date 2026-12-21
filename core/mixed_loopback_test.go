@@ -101,7 +101,7 @@ proxies:
  - {name: local-b, type: http, server: 127.0.0.1, port: %s}
 rules: ['MATCH,%s']
 `, mixed, port(a.URL), port(b.URL), name)
-		cfg, err := preparePlatformConfig(text, `{"mixedPort":`+fmt.Sprint(mixed)+`}`)
+		cfg, err := prepareRawPlatformConfigForTest(text, `{"mixedPort":`+fmt.Sprint(mixed)+`}`)
 		if err != nil {
 			t.Fatal(err)
 		}

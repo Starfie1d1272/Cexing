@@ -235,7 +235,7 @@ dns:
 	if code, _ := request("PUT", "/configs?force=true", bearer, string(body)); code != 204 {
 		t.Fatalf("safe reload rejected: %d", code)
 	}
-	if tunnel.Mode() != tunnel.Direct || listener.GetTunConf().Enable || executor.GetGeneral().MixedPort != 0 || listener.BindAddress() != "127.0.0.1" {
+	if tunnel.Mode() != tunnel.Rule || listener.GetTunConf().Enable || executor.GetGeneral().MixedPort != 0 || listener.BindAddress() != "127.0.0.1" {
 		t.Fatal("reload failed to reapply final platform/setting constraints")
 	}
 	if code, _ := request("GET", "/version", "", ""); code != 401 {

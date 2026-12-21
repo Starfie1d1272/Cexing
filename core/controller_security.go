@@ -365,6 +365,14 @@ func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*confi
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
+	cfg, err := compilePlatformConfig(overlay, dnsPolicyEntries, overrides, runtime)
+	if err != nil {
+		return nil, ManagedStatus{}, err
+	}
+	return cfg, managedStatus, nil // never return arbitrary YAML values / credentials in errors
+}
+
+func compilePlatformConfig(overlay map[string]any, dnsPolicyEntries []dnsPolicyEntry, overrides string, runtime bool) (*config.Config, error) {
 	applyOverrides(overlay, overrides)
 	if runtime {
 		enforcePlatformSecurity(overlay)
@@ -373,27 +381,27 @@ func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*confi
 	}
 	buf, err := yaml.Marshal(overlay)
 	if err != nil {
-		return nil, ManagedStatus{}, errors.New("configuration cannot be encoded")
+		return nil, errors.New("configuration cannot be encoded")
 	}
 	raw := config.DefaultRawConfig()
 	if err := yaml.Unmarshal(buf, raw); err != nil {
-		return nil, ManagedStatus{}, errors.New("configuration has invalid field types")
+		return nil, errors.New("configuration has invalid field types")
 	}
 	if len(dnsPolicyEntries) > 0 {
 		raw.DNS.NameServerPolicy = buildOrderedNameServerPolicy(dnsPolicyEntries)
 	}
 	if err := validateProviderPaths(raw); err != nil {
-		return nil, ManagedStatus{}, err
+		return nil, err
 	}
 	cfg, err := config.ParseRawConfig(raw)
 	if err != nil {
-		return nil, ManagedStatus{}, errors.New("configuration validation failed")
+		return nil, errors.New("configuration validation failed")
 	}
 	// Static UI is owned by our explicit router path. With nonempty ExternalUI,
 	// Mihomo's executor attempts AutoDownloadUI even when its URL is empty.
 	// Disable that updater in the runtime object; never SetUIPath("").
 	cfg.Controller.ExternalUI = ""
-	return cfg, managedStatus, nil // never return arbitrary YAML values / credentials in errors
+	return cfg, nil
 }
 
 func validateUIRoot() error {
