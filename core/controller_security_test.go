@@ -277,7 +277,7 @@ dns:
 				t.Fatal("HTTP 400 changed the active log-file policy")
 			}
 		}
-		body, _ := json.Marshal(map[string]string{"payload": "mixed-port: 0\nmode: direct\ndns: {enable: false}", "overrides": `{"logToFile":false}`})
+		body, _ := json.Marshal(map[string]string{"payload": "mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}", "overrides": `{"logToFile":false}`})
 		if code, _ := request("PUT", "/configs", bearer, string(body)); code != 204 {
 			t.Fatal("valid log policy reload rejected")
 		}
@@ -316,7 +316,7 @@ dns:
 			for _, path := range []string{"", "providers/synthetic.yaml", filepath.Join(home, "providers", "synthetic.yaml")} {
 				provider := map[string]any{"type": "http", "path": path, "url": "http://127.0.0.1:1/synthetic", "behavior": "domain", "format": "yaml"}
 				text, _ := yaml.Marshal(map[string]any{"mixed-port": 0, "dns": map[string]any{"enable": false}, section: map[string]any{"synthetic": provider}})
-				if _, err := preparePlatformConfig(string(text), ""); err != nil {
+				if _, err := prepareRawPlatformConfigForTest(string(text), ""); err != nil {
 					t.Fatalf("normal %s path %q rejected: %v", section, path, err)
 				}
 			}
@@ -328,7 +328,7 @@ dns:
 				t.Fatal(err)
 			}
 			text, _ := yaml.Marshal(map[string]any{section: map[string]any{"synthetic": map[string]any{"type": "http", "url": "http://127.0.0.1:1/synthetic"}}})
-			if _, err := preparePlatformConfig(string(text), ""); err == nil {
+			if _, err := prepareRawPlatformConfigForTest(string(text), ""); err == nil {
 				t.Fatal("default provider cache followed directory alias")
 			}
 			if err := os.Remove(filepath.Join(home, prefix)); err != nil {
@@ -341,7 +341,7 @@ dns:
 		}
 		t.Log("32 authenticated unsafe provider reloads rejected; credential bytes unchanged; six normal HTTP cache paths accepted")
 	})
-	if tunnel.Mode() != tunnel.Direct {
+	if tunnel.Mode() != tunnel.Rule {
 		t.Fatal("invalid reload changed running configuration")
 	}
 	link := filepath.Join(home, "symlink.yaml")
