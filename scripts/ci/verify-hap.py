@@ -286,7 +286,9 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
             "bundled routing rule notice: " + notice,
         )
     require(
-        not [n for n in names if pathlib.PurePosixPath(n).name.casefold() == "model.bin"],
+        not [
+            n for n in names if pathlib.PurePosixPath(n).name.casefold() == "model.bin"
+        ],
         "unexpected bundled Model.bin in HAP",
     )
 report.mkdir(parents=True, exist_ok=True)
