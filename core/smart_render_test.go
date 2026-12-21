@@ -286,7 +286,7 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 	}
 }
 
-func TestSmartMissingFixedProxyRejected(t *testing.T) {
+func TestSmartMissingFixedProxyDegradesSafely(t *testing.T) {
 	home := t.TempDir()
 	if err := coreInit(home); err != nil {
 		t.Fatal(err)
@@ -299,7 +299,6 @@ proxies:
   - {name: "JP-B", type: socks5, server: 127.0.0.1, port: 1082}
 `
 	overrides := `{
-		"strategy": "smart",
 		"aiPolicy": {
 			"mode": "auto",
 			"serviceOverrides": {
@@ -307,19 +306,85 @@ proxies:
 			}
 		}
 	}`
-	if _, _, err := preparePlatformConfigWithStatus(subWithoutD, overrides); err == nil {
-		t.Fatal("expected error when pinned Claude proxy Manual-D disappears")
+	cfg, status, err := preparePlatformConfigWithStatus(subWithoutD, overrides)
+	if err != nil {
+		t.Fatalf("missing per-service AI proxy should degrade safely, got error: %v", err)
+	}
+	if status.AIStatus != "needs_selection" {
+		t.Fatalf("aiStatus = %q, want needs_selection", status.AIStatus)
+	}
+	if got := groupNow(cfg, managedClaudeGroup); got != "REJECT" {
+		t.Fatalf("missing Claude override should degrade to REJECT, got %q", got)
+	}
+	if got := groupNow(cfg, managedAIGroup); got != "JP-B" {
+		t.Fatalf("default AI group should remain JP-B, got %q", got)
 	}
 
 	fixedOverrides := `{
-		"strategy": "smart",
 		"aiPolicy": {
 			"mode": "fixed",
 			"fixedProxy": "Missing-Node"
 		}
 	}`
-	if _, _, err := preparePlatformConfigWithStatus(subWithoutD, fixedOverrides); err == nil {
-		t.Fatal("expected error when AI fixedProxy disappears")
+	cfgFixed, statusFixed, err := preparePlatformConfigWithStatus(subWithoutD, fixedOverrides)
+	if err != nil {
+		t.Fatalf("missing AI fixedProxy should degrade safely, got error: %v", err)
+	}
+	if statusFixed.AIStatus != "needs_selection" {
+		t.Fatalf("aiStatus = %q, want needs_selection", statusFixed.AIStatus)
+	}
+	if got := groupNow(cfgFixed, managedAIGroup); got != "REJECT" {
+		t.Fatalf("missing fixed AI group should degrade to REJECT, got %q", got)
+	}
+}
+
+func TestSmartServiceOverrideAutoIndependentOfDefault(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+
+	sub := `
+proxies:
+  - {name: "HK-A", type: socks5, server: 127.0.0.1, port: 1081, udp: true}
+  - {name: "JP-1", type: socks5, server: 127.0.0.1, port: 1082, udp: true}
+  - {name: "SG-1", type: socks5, server: 127.0.0.1, port: 1083, udp: true}
+`
+	// Default AI is paused (REJECT), while Gemini explicitly overrides to "auto".
+	cfg, status, err := preparePlatformConfigWithStatus(sub, `{"aiPolicy":{"mode":"paused","serviceOverrides":{"gemini":"auto"}}}`)
+	if err != nil {
+		t.Fatalf("paused default + gemini auto failed: %v", err)
+	}
+	if status.AIStatus != "paused" {
+		t.Fatalf("aiStatus = %q, want paused", status.AIStatus)
+	}
+	if got := groupNow(cfg, managedAIGroup); got != "REJECT" {
+		t.Fatalf("default AI group = %q, want REJECT", got)
+	}
+	if status.ServiceTargets["gemini"] != managedGeminiGroup {
+		t.Fatalf("gemini target = %q, want %q", status.ServiceTargets["gemini"], managedGeminiGroup)
+	}
+	if got := groupNow(cfg, managedGeminiGroup); got != managedAIAutoGroup {
+		t.Fatalf("Gemini group = %q, want %q", got, managedAIAutoGroup)
+	}
+	if target, _ := matchConfigRule(t, cfg, "gemini.google.com", C.TCP); target != managedGeminiGroup {
+		t.Fatalf("Gemini TCP routed to %q, want %q", target, managedGeminiGroup)
+	}
+	if target, _ := matchConfigRule(t, cfg, "api.openai.com", C.TCP); target != managedAIGroup {
+		t.Fatalf("OpenAI TCP routed to %q, want %q", target, managedAIGroup)
+	}
+
+	// Default AI is fixed to HK-A, while OpenAI explicitly overrides to "auto".
+	cfgFixed, _, err := preparePlatformConfigWithStatus(sub, `{"aiPolicy":{"mode":"fixed","fixedProxy":"HK-A","serviceOverrides":{"openai":"auto"}}}`)
+	if err != nil {
+		t.Fatalf("fixed default + openai auto failed: %v", err)
+	}
+	if got := groupNow(cfgFixed, managedAIGroup); got != "HK-A" {
+		t.Fatalf("default AI group = %q, want HK-A", got)
+	}
+	if got := groupNow(cfgFixed, managedOpenAIGroup); got != managedAIAutoGroup {
+		t.Fatalf("OpenAI group = %q, want %q", got, managedAIAutoGroup)
 	}
 }
 
@@ -545,17 +610,27 @@ func TestManagedMRSBuildCorruptionAndBoundary(t *testing.T) {
 		t.Fatalf("catalogSha256 not refreshed: got %q, want %q", refreshedManifest.CatalogSHA256, initialManifest.CatalogSHA256)
 	}
 
-	// Corrupt a critical MRS file and confirm candidate is rejected even when catalogSha256 differs.
-	upgradedManifest.CatalogSHA256 = "1111111111111111111111111111111111111111111111111111111111111111"
-	if err := writeManagedManifest(dir, upgradedManifest); err != nil {
-		t.Fatal(err)
-	}
+	// Corrupt a regular .mrs file and confirm it self-heals atomically from compiled-in rulecatalog.
 	targetPath := filepath.Join(home, specs["cexing-openai"].Path)
 	if err := os.WriteFile(targetPath, []byte("not-a-valid-mrs-file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{"strategy":"smart"}`); err == nil {
-		t.Fatal("expected corrupted .mrs ruleset to reject candidate config")
+	if _, _, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{}`); err != nil {
+		t.Fatalf("expected corrupted regular .mrs ruleset to self-heal, got error: %v", err)
+	}
+	if _, err := verifyMRSFile(targetPath, P.Domain, ""); err != nil {
+		t.Fatalf("rebuilt cexing-openai.mrs failed verification: %v", err)
+	}
+
+	// Symlinked .mrs file must still be rejected fail-closed.
+	if err := os.Remove(targetPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/hosts", targetPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{}`); err == nil {
+		t.Fatal("expected symlinked .mrs ruleset to be rejected")
 	}
 }
 

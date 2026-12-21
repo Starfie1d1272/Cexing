@@ -610,7 +610,7 @@ export struct HomePage {
           if (!this.hasProfile) {
             Column({ space: 18 }) {
               Text(UiText.get($r('app.string.home_import_profile'))).fontSize(36).fontWeight(FontWeight.Bold).fontColor(UI.ink)
-              Text('导入自己的订阅后即可连接，默认自动选择分流策略。').fontSize(14).fontColor(UI.muted).width('100%')
+              Text('导入自己的订阅后即可连接，自动启用 Smart 智能分流与独立 AI 出口。').fontSize(14).fontColor(UI.muted).width('100%')
             }.padding(24).width('100%').borderRadius(28).backgroundColor(UI.surface)
           } else {
             if (this.status === VpnStatus.Connected) { this.PanelEntry() }
