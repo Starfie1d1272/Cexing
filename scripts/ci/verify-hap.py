@@ -214,7 +214,7 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
                 "packaged native library differs from fresh CMake output: " + name,
             )
         if name == "libmihomo.so":
-            require(set(PROTOTYPES) <= symbols, "seven production C ABI exports")
+            require(set(PROTOTYPES) <= symbols, "four production C ABI exports")
             packaged = metadata(file)
             require(packaged == source, "packaged Go identity differs from fresh core")
             # Hvigor strips the native library. Compare the complete ELF after the same strip operation.
