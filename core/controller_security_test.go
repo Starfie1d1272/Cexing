@@ -412,7 +412,7 @@ dns:
 			// Actual coreStartTun reaches its real TUN constructor, after init,
 			// Controller readiness and ApplyConfig. Deliberately invalid fd stops
 			// here; no device or system VPN is created or changed by this test.
-			err := coreStartTun(2147483647, "mixed-port: 0\nmode: direct\ndns: {enable: false}\n", `{"mixedPort":0}`)
+			err := coreStartTun(2147483647, "mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}\n", `{"mixedPort":0}`)
 			if err == nil || !strings.HasPrefix(err.Error(), "mihomoStartTun: start tun:") {
 				t.Fatalf("bad UI blocked VPN initialization before TUN boundary: %v", err)
 			}
@@ -499,7 +499,7 @@ dns:
 		reserved.Close()
 		text := fmt.Sprintf("mixed-port: 0\ndns: {enable: false}\nlisteners:\n- name: synthetic-http\n  type: http\n  listen: 127.0.0.1\n  port: %d\n", port)
 		apply := func() {
-			cfg, err := preparePlatformConfig(text, `{"mixedPort":0}`)
+			cfg, err := prepareRawPlatformConfigForTest(text, `{"mixedPort":0}`)
 			if err != nil {
 				t.Fatal(err)
 			}
