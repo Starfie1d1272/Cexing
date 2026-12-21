@@ -17,7 +17,7 @@ for name, candidate, text, wrapper in [
     ('upstream pin', dict(module, Version='v0.0.0'), source, binding),
     ('router parameter', module, source.replace(b'isDebug bool', b'isDebug int'), binding),
     ('Cors layout', module, source.replace(b'AllowPrivateNetwork bool', b'AllowPrivateNetwork int'), binding),
-    ('missing patch', module, source.replace(b'\t\taddOHOSSmartRoutes(r, secret)\n', b''), binding),
+    ('unexpected patch', module, source + b'// drift\n', binding),
     ('wrapper ABI', module, source, binding.replace('func newMihomoControllerRouter(bool,', 'func newMihomoControllerRouter(int,')),
 ]:
     try:
