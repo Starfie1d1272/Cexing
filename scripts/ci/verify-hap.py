@@ -313,7 +313,6 @@ identity = {
     "core": source,
     "smartSource": smart_record,
     "geodata": geodata,
-    "smartModel": model_pin,
     "inputs": {
         file: sha((root / file).read_bytes())
         for file in json.loads(
