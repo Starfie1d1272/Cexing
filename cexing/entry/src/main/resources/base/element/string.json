@@ -318,15 +318,15 @@
     },
     {
       "name": "background_notification_ready",
-      "value": "Live view published"
+      "value": "Background notification published"
     },
     {
       "name": "background_notification_failed",
-      "value": "Could not publish live view"
+      "value": "Could not publish background notification"
     },
     {
       "name": "background_notification_unknown",
-      "value": "Live view unconfirmed"
+      "value": "Background notification unconfirmed"
     },
     {
       "name": "background_limited",

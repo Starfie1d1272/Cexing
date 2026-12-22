@@ -298,15 +298,15 @@
     },
     {
       "name": "background_notification_ready",
-      "value": "实况窗已发布"
+      "value": "后台通知已发布"
     },
     {
       "name": "background_notification_failed",
-      "value": "实况窗发布失败"
+      "value": "后台通知发布失败"
     },
     {
       "name": "background_notification_unknown",
-      "value": "实况窗尚未确认"
+      "value": "后台通知尚未确认"
     },
     {
       "name": "background_limited",

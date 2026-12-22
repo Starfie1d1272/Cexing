@@ -1,8 +1,9 @@
 import { UiText } from './UiText';
 /*
- * LiveViewKeeper.ets - dataTransfer 长时任务 + 系统实况窗常驻通知（后台保活）
+ * LiveViewKeeper.ets - dataTransfer 长时任务 + 系统后台常驻通知（后台保活）
  * 主包保持零受限 ACL：使用 MODE_DATA_TRANSFER + SUBMODE_LIVE_VIEW_NOTIFICATION
- * 并基于真实流量计数（/ohos/traffic-total 累计差分）更新实况窗。
+ * 与 downloadTemplate 长时任务通知，未接入 LiveViewKit 状态栏胶囊；
+ * 并基于真实流量计数（/ohos/traffic-total 累计差分）更新后台常驻通知。
  * 已移除保活专用主动测速、虚构进度与高频后台轮询。
  * 可选的授权本地自签构建可开启 taskKeeping，
  * 复用同一套运行逻辑；未授权或设备不支持时自动回落至 dataTransfer 普通路径。
@@ -21,7 +22,7 @@ const TAG = 'liveview';
 
 /** 主包默认关闭；授权本地自签构建变体可置为 true 以尝试 taskKeeping。 */
 export const TASK_KEEPING_ENABLED: boolean = false;
-/** 实况窗刷新周期：5min（降低后台唤醒与 REST 开销；不保证系统授予持续运行） */
+/** 后台常驻通知刷新周期：5min（降低后台唤醒与 REST 开销；不保证系统授予持续运行） */
 const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 /** 系统取消后的自愈重申请延迟 */
 const REAPPLY_DELAY_MS = 30 * 1000;
@@ -31,7 +32,7 @@ const MAX_REAPPLY_PER_HOUR = 3;
 const MAX_NAME_LEN = 18;
 /** 胶囊品牌蓝（ARGB） */
 const CAPSULE_BG = '#FF0A59F7';
-/** 实况窗类型：上传下载 */
+/** 后台常驻通知类型：上传下载 */
 const LIVE_VIEW_TYPE_CODE = 8;
 
 /** downloadTemplate 模板数据（ArkTS 严格模式：命名 interface 显式标注，extends Record 满足 data 类型） */
@@ -84,11 +85,11 @@ export namespace LiveViewKeeper {
   let running: boolean = false;
   /** start() 进行中门闩：防止 onCoreUp 与 ensure() 并发触发重复申请任务 */
   let starting: boolean = false;
-  /** 用户主动取消（划掉实况窗/关闭任务）：不再自动重建，等用户重新连接 */
+  /** 用户主动取消（划掉后台常驻通知/关闭任务）：不再自动重建，等用户重新连接 */
   let userStopped: boolean = false;
   let notificationId: number = -1;
   let continuousTaskId: number = -1;
-  /** VPN 连接时刻（实况窗正计时起点；自愈重申请不清零） */
+  /** VPN 连接时刻（后台常驻通知正计时起点；自愈重申请不清零） */
   let connectedAt: number = 0;
   let timerId: number = -1;
   let lastContext: common.UIAbilityContext | null = null;
@@ -153,7 +154,7 @@ export namespace LiveViewKeeper {
     return await backgroundTaskManager.startBackgroundRunning(ctx, request);
   }
 
-  /** 申请 dataTransfer 长时任务 + 发布实况窗 + 启动 5min 定时器 + 注册事件监听。幂等。 */
+  /** 申请 dataTransfer 长时任务 + 发布后台常驻通知 + 启动 5min 定时器 + 注册事件监听。幂等。 */
   export function start(context: common.UIAbilityContext): Promise<boolean> {
     rebindContext(context);
     lifecycleGeneration++;
@@ -266,7 +267,7 @@ export namespace LiveViewKeeper {
     });
   }
 
-  /** 停止定时器/监听，取消实况窗通知，stopBackgroundRunning（优先带 continuousTaskId）。幂等。 */
+  /** 停止定时器/监听，取消后台常驻通知，stopBackgroundRunning（优先带 continuousTaskId）。幂等。 */
   export function stop(context: common.UIAbilityContext): Promise<void> {
     rebindContext(context);
     lifecycleGeneration++;
@@ -443,7 +444,7 @@ export namespace LiveViewKeeper {
     Logger.info(TAG, 'cancel: reapply scheduled in 30s');
   }
 
-  /** 屏幕是否处于亮屏活跃状态；熄屏时跳过周期性实况窗推送，避免反复唤醒锁屏。 */
+  /** 屏幕是否处于亮屏活跃状态；熄屏时跳过周期性后台常驻通知推送，避免反复唤醒锁屏。 */
   function isScreenActive(): boolean {
     try {
       return power.isActive();
@@ -452,7 +453,7 @@ export namespace LiveViewKeeper {
     }
   }
 
-  /** 5min 周期：仅读取真实累计流量计数差值，更新实况窗（节点/模式元数据由显式切换刷新） */
+  /** 5min 周期：仅读取真实累计流量计数差值，更新后台常驻通知（节点/模式元数据由显式切换刷新） */
   async function updateTick(generation: number): Promise<void> {
     if (!isCurrent(generation)) {
       return;
@@ -513,7 +514,7 @@ export namespace LiveViewKeeper {
     modeName = cfg !== null ? LiveViewStrategy.mode(cfg.mode) : '';
   }
 
-  /** 按当前状态发布/更新实况窗 */
+  /** 按当前状态发布/更新后台常驻通知 */
   async function publishLiveView(generation: number): Promise<void> {
     if (!isCurrent(generation) || notificationId < 0) {
       return;
@@ -594,7 +595,7 @@ export namespace LiveViewKeeper {
     }
   }
 
-  /** 实况窗模板要求 progressValue 字段；主包不制造虚构进度，固定为 0。 */
+  /** 后台常驻通知模板要求 progressValue 字段；主包不制造虚构进度，固定为 0。 */
   function progressValue(): number {
     return 0;
   }
