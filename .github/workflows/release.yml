@@ -20,7 +20,7 @@ concurrency:
 jobs:
   resolve:
     if: github.repository == 'Starfie1d1272/Cexing' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.source.outputs.tag }}
@@ -51,7 +51,7 @@ jobs:
       HARMONYOS_CLT_URL: ${{ secrets.HARMONYOS_CLT_URL }}
   publish:
     needs: [resolve, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     concurrency:
       group: cexing-release-publication

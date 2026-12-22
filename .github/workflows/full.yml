@@ -52,7 +52,7 @@ jobs:
         ((github.event_name == 'push' && github.ref == format('refs/tags/{0}', inputs.release_tag)) ||
          (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))))
     # Never attach this runner to pull_request / pull_request_target events.
-    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "linux", "x64", "harmonyos-ci"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "linux", "x64", "harmonyos-ci"]') || 'ubuntu-26.04' }}
     environment: harmonyos-ci
     timeout-minutes: 60
     outputs:
