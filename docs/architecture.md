@@ -26,7 +26,7 @@ VPN Extension 持有系统 VPN 连接；NAPI worker 将 Go 调用移到专用线
 | `CexingVpnAbility` | TUN 创建、进程网络保护、资源铺盘、内核启动与清理 |
 | `ProfileStore` / `Settings` | 应用私有配置文件、来源元数据、激活选择及偏好 |
 | `CoreApi` | 原生 HTTP/WS 控制面客户端 |
-| `LiveViewKeeper` | 长时任务、实况窗更新、任务事件及有界重申请 |
+| `LiveViewKeeper` | 长时任务、后台常驻通知更新、任务事件及有界重申请 |
 | `AutoUpdater` | 按设置检查激活订阅来源并更新 |
 | `core/` / `cpp/` | 内核配置、平台适配、C ABI 和调用线程 |
 
