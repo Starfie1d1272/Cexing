@@ -47,14 +47,16 @@ wrapper 声明。Quick/Full 的 `test-smart.sh` 和 `build-core.sh` 均调用此
 
 ## 配置与网络
 
-`projectPlatformConfig` 是持久候选的唯一非敏感平台投影；运行副本再由
+`projectPlatformConfig` 用于托管配置快照与离线诊断的非敏感平台投影；运行副本再由
 `enforcePlatformSecurity` 注入应用凭据。Controller 回环/端口/CORS、UI 根、非特权 DNS
-监听、宿主 LAN 同意和代理监听范围、关闭 Mihomo 自动建 TUN 等均为最终强约束，订阅和
-Merge 不能覆盖。系统 fd 的栈由 OHOS `enforceStack` 强制 gVisor。
+监听、宿主 LAN 同意和代理监听范围、关闭 Mihomo 自动建 TUN 等均为最终强约束，订阅、
+托管渲染或用户设置均不能绕过。系统 fd 的栈由 OHOS `enforceStack` 强制 gVisor。
 
-`find-process-mode: off` 及嗅探参数是平台默认值，保留订阅的显式选择。未提供 sniffer
-块或显式禁用时不启用；已开启时只补缺省的协议端口、override-destination 与私网跳过段。
-默认值与安全强约束不可混称；具体网络范围见[配置契约](configuration.md#手机网络访问范围)。
+`find-process-mode: off` 与平台嗅探默认值由约束投影施加。Smart 渲染器总是生成带
+固定端口与跳过清单的 sniffer 基础块；`applySnifferDefaults` 补齐 TLS/HTTP/QUIC 端口、
+`override-destination` 与私网 `skip-dst-address`（不继承订阅 sniffer 覆盖）。只有在
+raw projection（测试/诊断）中未提供 sniffer 块或显式禁用时不启用。默认值与安全强约束
+不可混称；具体网络范围见[配置契约](configuration.md#手机网络访问范围)。
 
 `VpnController` 设置 IPv4/可选 IPv6 地址、默认路由与应用名单（排除自身）。系统侧与 Go 侧统一使用 MTU 1400，不再保留历史 HTTPDNS `/16` 系统路由例外。
 
@@ -72,6 +74,6 @@ Mihomo `/restart` 使用进程 exec 语义，不适合鸿蒙扩展宿主；整�
 
 1×2 卡片以状态和单个操作并排显示，根容器铺满主题背景、由桌面处理外轮廓，避免自绘圆角暴露底层背景；文字与按钮复用应用深浅色资源。未连接时连接，已连接或连接中时断开，断开中禁用操作。桌面长按菜单通过 API 20 的 `shortcutManager.setShortcutVisibleForSelf` 同步同一连接意图，先隐藏另一项再显示当前项；异步调用串行处理最新状态，避免迟到回调恢复旧入口。静态配置默认只显示连接。显示控制遵循官方 [shortcutManager](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-ability-kit/js-apis-shortcutManager.md)，背景叠层问题参考[圆角边框说明](https://developer.huawei.com/consumer/cn/doc/doccenter-dev-faq/faqs-arkui-1083)。
 
-卡片的 `postCardAction(router)` 和图标的 `ohos.ability.shortcuts` 都进入 singleton `EntryAbility`。前者的 JSON 数据位于 `Want.parameters.params`，后者直接位于 `Want.parameters`；冷启动由 `onCreate` 接收，已有实例由 `onNewWant` 接收。`ConnectionEntry` 仅接受显式 connect/disconnect 请求，运行时恢复后直接执行一次。异步配置准备后重新核对最新请求、上下文、当前订阅、配置事务占用及未知标记；重复请求保持对应连接意图，断开意图能取消在途准备或启动。连接和断开仍由 `VpnController` 执行，连接保留系统正常授权流程。可分别移除 form 扩展注册或 shortcuts metadata 停用对应桌面入口。
+卡片的 `postCardAction(router)` 和图标的 `ohos.ability.shortcuts` 都进入 singleton `EntryAbility`。前者的 JSON 数据位于 `Want.parameters.params`，后者直接位于 `Want.parameters`；冷启动由 `onCreate` 接收，已有实例由 `onNewWant` 接收。`ConnectionEntry` 仅接受显式 connect/disconnect 请求，运行时恢复后直接执行一次。每次异步步骤前后重新核对最新请求、上下文、当前订阅、连接/停止未知标记与请求代次；重复请求保持对应连接意图，断开意图能取消在途准备或启动。连接和断开仍由 `VpnController` 执行，连接保留系统正常授权流程。可分别移除 form 扩展注册或 shortcuts metadata 停用对应桌面入口。
 
 注册依据 [华为模块配置](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/module-configuration-file)、[卡片配置](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-ui-widget-configuration)、[router 事件](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-ui-widget-event-router)与官方 SDK 的 `modulecheck/forms.json`、`shortcuts.json`、`FormExtensionAbility`/`UIAbility`/`postCardAction` 声明。上游公开的[模块配置](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/quick-start/module-configuration-file.md)和[router 事件](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/form/arkts-ui-widget-event-router.md)说明同一注册与 Want 数据契约。普通应用不依赖系统专用的 `onChangeFormVisibility` 回调，也不注册控制中心 tile。

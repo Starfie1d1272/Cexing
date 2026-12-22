@@ -15,9 +15,11 @@
 
 首次默认分离概览，面板根路径进入概览；用户已关闭分离概览时保留原代理组入口。全球连接视图默认星空。沿上游 `useStorage` 默认值与路由实现，已有分离概览/星空偏好不覆盖。
 
-上游全球连接的城市数据库使用独立 DB-IP City Lite MMDB，由 Web Worker 读取 IndexedDB 并按需下载；它不是内核路由用的 `geoip.metadb`。离线宿主维持 `worker-src 'none'`、固定同源联网范围和 ArkWeb 数据库禁用，不启动无法完成的城市库检查，明确显示离线城市定位暂不可用并保留全球视图背景及其他连接功能。页面不会把远端失败或未执行检查显示为数据库已就绪，也不提供无效的重试下载动作。
+城市定位使用独立固定版本的 2026-10 DB-IP City Lite 数据，固定来源与摘要见 `third_party/city-geoip/source.json`，不替代内核路由用的 `geoip.metadb`。面板不内置城市库，也不自动下载：概览页在确认弹窗中由用户显式点击“下载数据库”后，才通过原生 `/ohos/geoip/download`（`confirmDownload: true`）下载并原子落盘；此前可“稍后下载”继续使用全球视图。已有数据时 `/ohos/geoip/status` 返回 `ready`，公网 IP 归属地只通过本机 `/ohos/geoip/lookup` 查询，不向外部接口上报访问记录。下载连接 DB-IP 会暴露当前出口 IP，由用户主动触发。
 
-[DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) 使用 CC BY 4.0，要求数据来源署名及使用结果页面链接。当前面板不内置该数据库；若后续分发，须独立固定来源/摘要、归属声明、大小预算和符合现有离线边界的数据读取方案。
+确认弹窗提供中英文与不同根字号自适应布局；离线、下载失败或数据缺失时保持全球连接视图背景与其他连接功能可用，不把失败显示为已就绪。
+
+[DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) 使用 CC BY 4.0，要求数据来源署名及使用结果页面链接；许可与固定身份随包声明。
 
 ## 主题
 
@@ -39,6 +41,6 @@
 
 ## Smart 和缓存验收
 
-固定上游 `src/api/clash.ts` 使用 `GET /group/weights`，响应包含 `message` 与 `weights: Record<string, NodeRank[]>`，节点字段 `Name`、`Rank`、`Weight`；清理权重使用无请求体 `POST /cache/smart/flush`。当前锁定 Smart fork 提供相同接口，前后端均通过真实核心 API fixture；仅有接口响应仍不证明模型参与预测，需另核模型/真实转发证据。
+固定上游 `src/api/clash.ts` 使用 `GET /group/weights`，响应包含 `message` 与 `weights: Record<string, NodeRank[]>`，节点字段 `Name`、`Rank`、`Weight`；清理权重使用无请求体 `POST /cache/smart/flush`。当前锁定 Smart fork 提供相同接口，前后端均通过真实核心 API fixture。策星运行时使用统计权重 Smart（离线补丁禁用 LightGBM 与模型下载），接口响应不包含模型预测；真实转发与设备表现按设备指南验收。
 
 打包检查须核实清单每个资源在 HAP 中且摘要一致。页面采用禁用 HTTP 缓存并显式阻止 service worker 注册的宿主构建，版本切换使用重新创建 WebView；PWA 文件仍入包。真机仍须验证旧缓存迁移、关闭/重开、离线 REST/WS、无凭据拒绝、正确凭据成功和资源失败不影响 VPN。

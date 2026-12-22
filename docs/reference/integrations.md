@@ -16,6 +16,6 @@
 
 当前 Go 模块替换为锁定的 `vernesong/mihomo` Smart fork，完整身份以 `core/go.mod` / `go.sum` 为准；经单一 C++ worker 暴露四个基础 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`）。升级须重验 gVisor 补丁、Smart 离线补丁、模块图和包内 ELF；不能直接复制其他客户端的 `.so`。
 
-构建时自动应用 `core/patches/smart-offline.patch`，**保留统计 Smart 策略，禁用 LightGBM 模型加载、热重载与全部联网模型下载**；不再分发 `Model.bin`，也不暴露 `/smart/model` 或 `/smart/status` 管理接口。
+构建时自动应用 `core/patches/smart-offline.patch`，**保留统计 Smart 策略，禁用 LightGBM 模型加载、模型热重载与全部联网模型下载**；不再分发 `Model.bin`，也不暴露 `/smart/model` 或 `/smart/status` 管理接口。
 
-策星采用纯 Smart 托管渲染（`core/smart_render.go`）：导入订阅时只保留 `proxies`，由内核统一生成统计 Smart 主代理组、独立 AI 出口组与编译内置的离线 `.mrs` 分流规则，详见[配置契约](configuration.md)与[设备指南](../how-to/device.md)。
+策星采用纯 Smart 托管渲染（`core/smart_render.go`）：导入订阅时只保留 `proxies` 与 `proxy-providers`，由内核统一生成统计 Smart 主代理组、独立 AI 出口组与编译内置的离线 `.mrs` 分流规则，详见[配置契约](configuration.md)与[设备指南](../how-to/device.md)。
