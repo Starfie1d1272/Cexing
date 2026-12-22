@@ -42,7 +42,8 @@ export class ZashboardSession {
     try {
       if (VpnController.status !== VpnStatus.Connected) { throw new Error('not ready'); }
       CoreApi.bindContext(context);
-      const session = await CoreApi.getControllerSession(); // authenticated REST, not static /ui/ 200
+      const core = await CoreApi.getSessionState(); // authenticated active session, not static /ui/ 200
+      const session = core.status === 'active' ? core.session : null;
       const ui = await CoreApi.getControllerUiStatus();
       if (session === null || ui === null || !ui.available) { throw new Error('not ready'); }
       if (generation !== this.generation) { return; }
