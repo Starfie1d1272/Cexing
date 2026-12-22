@@ -62,7 +62,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 
 Quick 在 PR、`main` push 和人工调度运行，只授予 `contents: read`，checkout 不保留凭据，只缓存经每次校验的公开 Go 下载归档，不共享解压模块或编译缓存。
 
-Full 提供 `workflow_dispatch` 与仅用于发行编排的 `workflow_call`。默认 `runner=github-hosted` 运行在 `ubuntu-24.04`，自动安装固定 Go、Node、JDK 27 和固定 CLT/SDK。`runner=self-hosted` 仅是可选备用，要求标签 `self-hosted, linux, x64, harmonyos-ci`，不要求用户购买或维护服务器。
+Full 提供 `workflow_dispatch` 与仅用于发行编排的 `workflow_call`。默认 `runner=github-hosted` 运行在 `ubuntu-26.04`，自动安装固定 Go、Node、JDK 27 和固定 CLT/SDK。`runner=self-hosted` 仅是可选备用，要求标签 `self-hosted, linux, x64, harmonyos-ci`，不要求用户购买或维护服务器。
 
 调度前审查本次提交，填写 `reviewed_sha`（所选分支完整 40 位 SHA）和 `authorized_sdk=true`。仅允许本仓库分支，须由有调度权限的维护者人工审查明确 SHA；不运行 PR 或 `pull_request_target`，不接受任意 checkout ref。任务仅 `contents: read`，checkout 不保留凭据。仓库管理员应为 `harmonyos-ci` environment 配置受信分支限制与审批；环境名称本身不建立审批规则。人工 SHA 复核也不等于 GitHub 的独立 reviewer 审批。请保护允许的分支和 workflow 写权限。
 
