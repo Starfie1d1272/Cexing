@@ -90,8 +90,7 @@ static bool ensureLoaded() {
     gFree = reinterpret_cast<MihomoFreeFn>(dlsym(h, "mihomoFree"));
     if (gInit == nullptr || gStartTun == nullptr || gStop == nullptr || gFree == nullptr) {
         const char *err = dlerror();
-        gLastError =
-            std::string("dlsym failed: ") + (err != nullptr ? err : "symbol not found");
+        gLastError = std::string("dlsym failed: ") + (err != nullptr ? err : "symbol not found");
         // Keep the handle and failed status; later requests must not reload it.
         VPN_LOGE("%{public}s", gLastError.c_str());
         return false;
