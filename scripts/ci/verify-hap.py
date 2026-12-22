@@ -287,7 +287,9 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
         )
     geoip_raw = raw / "geodata/geoip.metadb"
     require(geoip_raw.is_file(), "fixed GeoIP raw resource missing")
-    expect_raw("resources/rawfile/geodata/geoip.metadb", "fixed GeoIP", geoip_raw.read_bytes())
+    expect_raw(
+        "resources/rawfile/geodata/geoip.metadb", "fixed GeoIP", geoip_raw.read_bytes()
+    )
     for file in sorted((root / "third_party/geodata").rglob("*")):
         if file.is_file():
             expect_raw(
@@ -304,7 +306,9 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
                 "bundled routing rule notice",
                 file.read_bytes(),
             )
-    zashboard_manifest_bytes = (root / "third_party/zashboard/manifest.json").read_bytes()
+    zashboard_manifest_bytes = (
+        root / "third_party/zashboard/manifest.json"
+    ).read_bytes()
     zashboard_manifest = json.loads(zashboard_manifest_bytes)
     require(
         zashboard_manifest.get("schema") == 1
@@ -330,8 +334,14 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
             len(data) == item["size"] and sha(data) == item["sha256"],
             "Zashboard manifest mismatch: " + item["path"],
         )
-        expect_raw("resources/rawfile/zashboard/" + item["path"], "Zashboard asset", data)
-    expect_raw("resources/rawfile/zashboard/manifest.json", "Zashboard manifest", zashboard_manifest_bytes)
+        expect_raw(
+            "resources/rawfile/zashboard/" + item["path"], "Zashboard asset", data
+        )
+    expect_raw(
+        "resources/rawfile/zashboard/manifest.json",
+        "Zashboard manifest",
+        zashboard_manifest_bytes,
+    )
     packaged_raw = {name for name in names if name.startswith("resources/rawfile/")}
     require(
         not [
@@ -343,7 +353,10 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
     extra_raw = sorted(packaged_raw - set(expected_raw))
     require(
         not missing_raw and not extra_raw,
-        "raw resource mismatch: missing=" + str(missing_raw) + " extra=" + str(extra_raw),
+        "raw resource mismatch: missing="
+        + str(missing_raw)
+        + " extra="
+        + str(extra_raw),
     )
     for name, (label, data) in sorted(expected_raw.items()):
         require(archive.read(name) == data, label + ": " + name)

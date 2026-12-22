@@ -16,10 +16,16 @@ CORE = ROOT / "core"
 STATE = ".cexing-core-patch-state.json"
 MANIFEST_PATH = "scripts/ci/core-patches.json"
 MANIFEST = json.loads((ROOT / MANIFEST_PATH).read_text())
-if MANIFEST.get("schema") != 1 or not isinstance(MANIFEST.get("patches"), list) or not isinstance(MANIFEST.get("fixedInputs"), list):
+if (
+    MANIFEST.get("schema") != 1
+    or not isinstance(MANIFEST.get("patches"), list)
+    or not isinstance(MANIFEST.get("fixedInputs"), list)
+):
     raise SystemExit("Invalid core patch manifest")
 PATCHES = MANIFEST["patches"]
-FIXED_INPUTS = MANIFEST["fixedInputs"] + [item["patch"] for item in PATCHES] + [MANIFEST_PATH]
+FIXED_INPUTS = (
+    MANIFEST["fixedInputs"] + [item["patch"] for item in PATCHES] + [MANIFEST_PATH]
+)
 
 
 def digest(data):
