@@ -144,7 +144,7 @@ func coreInit(home string) (result error) {
 	debug.SetMemoryLimit(128 << 20)
 	ensureCacheDbSafe(home)
 	constant.SetHomeDir(home)
-	log.SetLevel(log.INFO)
+	log.SetLevel(log.WARNING)
 
 	// 宿主只暴露受认证的安全重载和有限 PATCH，保留上游 embed 限制。
 	route.SetEmbedMode(true)
@@ -172,7 +172,7 @@ func startLogRelay() {
 			line := fmt.Sprintf("[%s] %s", e.LogLevel.String(), redactOrdinaryLog(e.Payload))
 			hilogPrint(int(e.LogLevel), "mihomo", line)
 			kernelDiagnosticLog(e.Type(), e.Payload)
-			writeLogLine(line)
+			writeRedactedLogLine(line)
 		}
 	}()
 }

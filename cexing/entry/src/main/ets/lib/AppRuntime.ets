@@ -24,8 +24,21 @@ export namespace AppRuntime {
   let restoreGeneration: number = 0;
   let recoveryGeneration: number = -1;
   let healthTimer: number = -1;
+  let isForeground: boolean = true;
   let checking: boolean = false;
   let contextDestroyed: boolean = false;
+
+  function startHealthTimer(): void {
+    if (healthTimer >= 0 || !isForeground || !servicesStarted) { return; }
+    healthTimer = setInterval(() => { checkSession(); }, 15000);
+  }
+
+  function stopHealthTimer(): void {
+    if (healthTimer >= 0) {
+      clearInterval(healthTimer);
+      healthTimer = -1;
+    }
+  }
   let diagnosticsObserverOff: (() => void) | null = null;
   let diagnosticsPhaseOff: (() => void) | null = null;
   let lastStatus: VpnStatus = VpnController.status;
@@ -196,15 +209,14 @@ export namespace AppRuntime {
     }
     if (status === VpnStatus.Connected && !servicesStarted) {
       servicesStarted = true;
-      healthTimer = setInterval(() => { checkSession(); }, 15000);
+      startHealthTimer();
       TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
       LiveViewKeeper.start(ctx).catch(() => Logger.warn('runtime', 'background task start failed'));
       AutoUpdater.start(ctx);
       AutoUpdater.checkAndRun(ctx).catch(() => Logger.warn('runtime', 'subscription check failed'));
     } else if (status === VpnStatus.Disconnected && servicesStarted) {
       servicesStarted = false;
-      clearInterval(healthTimer);
-      healthTimer = -1;
+      stopHealthTimer();
       LiveViewKeeper.stop(ctx).catch(() => Logger.warn('runtime', 'background task stop failed'));
       AutoUpdater.stop();
     }
@@ -248,11 +260,18 @@ export namespace AppRuntime {
     LiveViewKeeper.refreshDisplayGroup().catch(() => Logger.warn('runtime', 'live view refresh failed'));
   }
 
+  export function background(): void {
+    isForeground = false;
+    stopHealthTimer();
+  }
+
   export function foreground(): void {
+    isForeground = true;
     const ctx = context;
     if (ctx === null) { return; }
     LiveViewKeeper.ensure(ctx);
     if (VpnController.status === VpnStatus.Connected) {
+      startHealthTimer();
       checkSession();
     } else if (VpnController.status === VpnStatus.Disconnected && canAutoRecover(ctx)) {
       // 冻结期间错过定时回调时，回前台立即核实并恢复

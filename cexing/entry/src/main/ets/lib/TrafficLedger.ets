@@ -279,6 +279,16 @@ export namespace TrafficLedger {
     }
     const nowMs = Date.now();
     const prev = ensureLoaded(context, nowMs);
+    const sameSession = sessionId.length > 0 && sessionId === prev.lastSessionId;
+    const up = Math.floor(traffic.up);
+    const down = Math.floor(traffic.down);
+    const curDay = localDayKey(nowMs);
+    const curMonth = localMonthKey(nowMs);
+    if (sameSession && prev.updatedAt > 0 &&
+      up === prev.lastObservedUp && down === prev.lastObservedDown &&
+      localDayKey(prev.updatedAt) === curDay && localMonthKey(prev.updatedAt) === curMonth) {
+      return toSnapshot(prev, nowMs);
+    }
     const next = applyTrafficSample(prev, traffic, sessionId, nowMs);
     cached = next;
     await persist(context, next);

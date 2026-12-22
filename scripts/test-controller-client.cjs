@@ -32,7 +32,7 @@ const modules = {
       request: async (url, options) => {
         requests.push({ url, options });
         if (url.endsWith('/version')) return { responseCode: versionCode, result: '{"version":"test"}' };
-        if (url.endsWith('/connections')) return { responseCode: 200, result: JSON.stringify(totals) };
+        if (url.endsWith('/ohos/traffic-total')) return { responseCode: 200, result: JSON.stringify(totals) };
         // An exception can contain the sensitive header. Client must not log it.
         throw new Error(`transport failed Authorization: ${options.header.Authorization}`);
       }, destroy: () => { destroys++; }

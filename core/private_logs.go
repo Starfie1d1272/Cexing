@@ -17,7 +17,7 @@ const logFileMaxBytes = 2 * 1024 * 1024
 const logRetention = 7 * 24 * time.Hour
 
 var logFileMu sync.Mutex
-var logToFileEnabled = true
+var logToFileEnabled = false
 var logSessionActive bool
 var logNeedsMaintenance bool
 var logRetryAfter time.Time
@@ -145,7 +145,10 @@ func appendPrivateLog(home, line string, now time.Time) error {
 
 func writeLogLine(line string) {
 	// Redact before truncation or disk I/O, including callers outside the relay.
-	line = redactOrdinaryLog(line)
+	writeRedactedLogLine(redactOrdinaryLog(line))
+}
+
+func writeRedactedLogLine(line string) {
 	logFileMu.Lock()
 	defer logFileMu.Unlock()
 	now := time.Now()

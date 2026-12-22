@@ -15,6 +15,7 @@ function compile(file) {
 }
 
 const prefStore = new Map();
+let flushCount = 0;
 let mockTraffic = { up: 0, down: 0 };
 
 const sandbox = {
@@ -26,7 +27,7 @@ const sandbox = {
           getPreferencesSync: () => ({
             getSync: (k, fb) => prefStore.has(k) ? prefStore.get(k) : fb,
             putSync: (k, v) => prefStore.set(k, v),
-            flush: async () => {}
+            flush: async () => { flushCount++; }
           })
         }
       };
@@ -132,7 +133,14 @@ assert.equal(snapNextMonth.monthKey, '2027-01');
   assert.equal(s2.todayUp, 100);
   assert.equal(s2.todayDown, 200);
 
-  console.log('PASS: TrafficLedger delta accumulation, reset baseline preservation, rollover & persistence');
+  // Identical zero-delta tick in same session/day must skip disk flush
+  const flushesBefore = flushCount;
+  const s3 = await TrafficLedger.sample(ctx, 'live-1');
+  assert.equal(s3.sessionUp, 100);
+  assert.equal(s3.sessionDown, 200);
+  assert.equal(flushCount, flushesBefore, 'zero-delta tick should skip Preferences flush');
+
+  console.log('PASS: TrafficLedger delta accumulation, reset baseline preservation, zero-delta skip, rollover & persistence');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

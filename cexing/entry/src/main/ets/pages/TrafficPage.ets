@@ -7,6 +7,7 @@ import { NativeTheme as UI } from './NativeTheme';
 
 @Component
 export struct TrafficPage {
+  @StorageLink('appForeground') @Watch('syncLive') appForeground: boolean = true;
   @State status: VpnStatus = VpnController.status;
   @State upRate: string = '—';
   @State downRate: string = '—';
@@ -58,7 +59,7 @@ export struct TrafficPage {
 
   private syncLive(): void {
     this.stopLive();
-    if (!this.visible || this.status !== VpnStatus.Connected) {
+    if (!this.visible || !this.appForeground || this.status !== VpnStatus.Connected) {
       return;
     }
     const ctx = getContext(this) as common.UIAbilityContext;

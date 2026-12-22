@@ -28,6 +28,7 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     AppStorage.setOrCreate('appForeground', false);
+    AppRuntime.background();
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

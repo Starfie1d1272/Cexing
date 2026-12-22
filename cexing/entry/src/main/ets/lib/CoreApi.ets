@@ -221,10 +221,10 @@ export namespace CoreApi {
   /**
    * 单次 REST 取累计流量。
    * 注意：/traffic 是无限流式端点（mihomo 每 1s tick 持续输出，REST 单次请求永不结束），
-   * 故改取 /connections 的累计总量实现同语义：up=uploadTotal, down=downloadTotal。
+   * 故通过轻量级 /ohos/traffic-total 直接读取内核原子累计值，避免全连接列表序列化开销。
    */
   export async function getTraffic(): Promise<TrafficMsg | null> {
-    const s = await request(http.RequestMethod.GET, '/connections');
+    const s = await request(http.RequestMethod.GET, '/ohos/traffic-total');
     if (s === null) {
       return null;
     }

@@ -18,6 +18,7 @@ export namespace ConnectionCards {
   let desiredAction: string = '';
   let appliedAction: string = '';
   let syncingShortcuts: boolean = false;
+  let lastPublishedKey: string = '';
 
   // Serialize visibility changes so an older callback cannot restore both entries.
   async function syncShortcuts(action: string): Promise<void> {
@@ -74,6 +75,7 @@ export namespace ConnectionCards {
     const current = ids(ctx);
     if (/^[0-9]+$/.test(id) && current.indexOf(id) < 0) {
       current.push(id);
+      lastPublishedKey = '';
       try { write(ctx, IDS, JSON.stringify(current)); }
       catch (_) { Logger.warn('card', 'form registration unavailable'); }
     }
@@ -90,11 +92,16 @@ export namespace ConnectionCards {
   }
 
   export function publish(ctx: common.Context, label: string, stopUnknown: boolean): void {
+    const key = `${label}|${stopUnknown}`;
+    if (key === lastPublishedKey) {
+      return;
+    }
     const report: ConnectionReport = { label, reportedAt: new Date().toLocaleString(), verifiedAt: Date.now(), stopUnknown,
       action: actionFor(label, stopUnknown) };
     syncShortcuts(report.action);
     try {
       write(ctx, REPORT, JSON.stringify(report));
+      lastPublishedKey = key;
       for (const id of ids(ctx)) { update(ctx, id, report); }
     } catch (_) { Logger.warn('card', 'connection report unavailable'); }
   }

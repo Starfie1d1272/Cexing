@@ -22,6 +22,7 @@ import (
 	"github.com/metacubex/mihomo/hub/route"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 	logrus "github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
 )
@@ -61,6 +62,7 @@ func init() {
 			_ = json.NewEncoder(w).Encode(map[string]string{"session": session})
 		})
 		r.Get("/ohos/managed-status", getManagedStatusHandler)
+		r.Get("/ohos/traffic-total", getTrafficTotalHandler)
 		r.Post("/ohos/memory/free", freeMemoryHandler)
 		for _, path := range []string{"/configs", "/configs/"} {
 			r.Put(path, reloadPlatformConfig)
@@ -452,12 +454,28 @@ func getManagedStatusHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	_ = json.NewEncoder(w).Encode(getManagedStatus())
 }
 
-func freeMemoryHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
+func getTrafficTotalHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
+	up, down := statistic.DefaultManager.Total()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		UploadTotal   int64 `json:"uploadTotal"`
+		DownloadTotal int64 `json:"downloadTotal"`
+	}{
+		UploadTotal:   up,
+		DownloadTotal: down,
+	})
+}
+
+func triggerThrottledFreeMemory() {
 	now := time.Now().Unix()
 	last := lastMemoryFreeUnix.Load()
 	if now-last >= 10 && lastMemoryFreeUnix.CompareAndSwap(last, now) {
 		debug.FreeOSMemory()
 	}
+}
+
+func freeMemoryHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
+	triggerThrottledFreeMemory()
 	w.WriteHeader(MHTTP.StatusNoContent)
 }
 
@@ -572,6 +590,7 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	activeOverrides = overrides
 	setManagedStatus(status)
 	kernelDiagnostic("config_reload", "completed", nil, nil)
+	time.AfterFunc(2*time.Second, triggerThrottledFreeMemory)
 	w.WriteHeader(MHTTP.StatusNoContent)
 }
 

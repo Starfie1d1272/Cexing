@@ -56,9 +56,9 @@ static void cexing_socket_net_available(NetConn_NetHandle *handle) {
 		return;
 	}
 	int32_t prev = atomic_exchange_explicit(&cexing_last_net_id, net_id, memory_order_acq_rel);
-	// Initial callback registration fires onNetworkAvailable for the already-active network;
-	// only reset connections when switching from a previously known physical netId.
-	if (prev > 0 && prev != net_id) {
+	// Initial callback registration (prev == 0) fires onNetworkAvailable for the already-active
+	// network. Reset on netId switch (prev > 0 && prev != net_id) or recovery after netLost (prev < 0).
+	if (prev < 0 || (prev > 0 && prev != net_id)) {
 		cexing_signal_net_event(CEXING_EVT_RESET);
 	}
 }
@@ -68,9 +68,16 @@ static void cexing_socket_net_properties(NetConn_NetHandle *handle, NetConn_Conn
 	cexing_invalidate_cache_only();
 	int32_t net_id = (handle != NULL) ? handle->netId : 0;
 	int32_t prev = atomic_load_explicit(&cexing_last_net_id, memory_order_acquire);
-	if (prev <= 0) {
+	if (prev == 0) {
 		if (net_id > 0) {
 			atomic_store_explicit(&cexing_last_net_id, net_id, memory_order_release);
+		}
+		return;
+	}
+	if (prev < 0) {
+		if (net_id > 0) {
+			atomic_store_explicit(&cexing_last_net_id, net_id, memory_order_release);
+			cexing_signal_net_event(CEXING_EVT_RESET);
 		}
 		return;
 	}
@@ -91,14 +98,18 @@ static void cexing_socket_net_capabilities(NetConn_NetHandle *handle, NetConn_Ne
 static void cexing_socket_net_lost(NetConn_NetHandle *handle) {
 	(void) handle;
 	cexing_invalidate_cache_only();
-	if (atomic_load_explicit(&cexing_last_net_id, memory_order_acquire) > 0) {
+	int32_t prev = atomic_load_explicit(&cexing_last_net_id, memory_order_acquire);
+	if (prev > 0) {
+		atomic_store_explicit(&cexing_last_net_id, -1, memory_order_release);
 		cexing_signal_net_event(CEXING_EVT_RESET);
 	}
 }
 
 static void cexing_socket_net_unavailable(void) {
 	cexing_invalidate_cache_only();
-	if (atomic_load_explicit(&cexing_last_net_id, memory_order_acquire) > 0) {
+	int32_t prev = atomic_load_explicit(&cexing_last_net_id, memory_order_acquire);
+	if (prev > 0) {
+		atomic_store_explicit(&cexing_last_net_id, -1, memory_order_release);
 		cexing_signal_net_event(CEXING_EVT_RESET);
 	}
 }
