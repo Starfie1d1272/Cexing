@@ -1,6 +1,6 @@
 # 架构与职责
 
-## 现有运行边界
+## 运行边界
 
 ```mermaid
 flowchart TD
@@ -9,6 +9,7 @@ flowchart TD
   Entry[EntryAbility] --> Runtime[AppRuntime]
   Runtime --> VC
   Runtime --> Background[LiveViewKeeper / AutoUpdater]
+  Runtime --> Routing[ManagedRouting]
   VC -->|系统授权与启动状态 IPC| VPN[CexingVpnAbility]
   VPN -->|系统 TUN fd| NAPI[NAPI async work]
   NAPI --> Worker[C++ 单 pthread worker]
@@ -22,27 +23,39 @@ VPN Extension 持有系统 VPN 连接；NAPI worker 将 Go 调用移到专用线
 |---|---|
 | `EntryAbility` | 应用启动、加载窗口、通知运行时前台事件 |
 | `AppRuntime` | 进程级状态监听、后台任务、订阅调度与自动恢复 |
-| `VpnController` | 系统授权、路由与应用名单、扩展连接、启动状态 |
+| `VpnController` | 系统授权、路由与应用名单、扩展连接、启动/停止会话核实 |
 | `CexingVpnAbility` | TUN 创建、进程网络保护、资源铺盘、内核启动与清理 |
 | `ProfileStore` / `Settings` | 应用私有配置文件、来源元数据、激活选择及偏好 |
-| `CoreApi` | 原生 HTTP/WS 控制面客户端 |
+| `ManagedRouting` | 激活、订阅更新、AI 偏好与配置重载的串行事务 |
+| `CoreApi` | 原生 HTTP/WS 控制面客户端、会话与配置身份计算 |
 | `LiveViewKeeper` | 长时任务、后台常驻通知更新、任务事件及有界重申请 |
 | `AutoUpdater` | 按设置检查激活订阅来源并更新 |
 | `core/` / `cpp/` | 内核配置、平台适配、C ABI 和调用线程 |
 
-原生入口为连接、订阅、设置，路径见[界面契约](reference/ui-workflows.md)。订阅支持 URL/文件/剪贴板/扫码/外部分享导入，以及启用、更新、重命名、导出与删除；不提供原生配置编辑器。网络与内核设置保留实际平台能力。Zashboard 是运行节点、策略组、连接与规则的控制面板入口，使用同一受认证 REST/WS；原生故障恢复、LKG 回退与 Smart 热重载独立运行。
+原生入口为连接、订阅、设置，路径见[界面契约](reference/ui.md)。订阅支持 URL/文件/剪贴板/扫码/外部分享导入，以及启用、更新、重命名、导出与删除；不提供原生配置编辑器。网络与内核设置保留实际平台能力。Zashboard 是运行节点、策略组、连接与规则的控制面板入口，使用同一受认证 REST/WS；原生故障恢复、LKG 回退与 Smart 热重载独立运行。
 
 ## 生命周期约束
 
 页面的流量 WS 与状态监听随页面释放；后台保活和订阅调度随 VPN 状态运行。关闭页面不能隐式调用 VPN stop。Connecting/Disconnecting 期间保留后台运行资源，Disconnected 才释放。后台任务启动、停止和取消清理串行执行，迟到的旧任务事件按任务身份过滤，避免旧停止清理新会话。
 
-扩展 `onConnect` 及时返回 IPC 对象，异步初始化完成后报告就绪。取消启动要先撤销系统 VPN，再回收迟到的内核启动。普通启动的 Connected 表示扩展报告就绪，实际网络健康仍须流量验证；冷启动 `recover` 在 Controller 探活后只读绑定现有扩展，核对同一会话的 TUN 创建与内核就绪再恢复状态；不重新创建 TUN。运行时定期核对会话身份及控制面响应，失联时展示故障；这些观测仍不能替代真实转发验证。未确认停止或未核实的绑定阻止新启动，首页提供“重试断开”。当前绑定的清理用本次 IPC 请求的应答确认，空会话 ID 也不能借旧文件回执宣称成功；失联后只读重绑并重试停止，迟到应答不自动清除未知状态。
+扩展 `onConnect` 及时返回 IPC 对象，异步初始化完成后报告就绪。取消启动要先撤销系统 VPN，再回收迟到的内核启动。认证 `/ohos/session` 是唯一会话权威：配置应用且 gVisor TUN 建立后才进入 active，启动失败或停止立即失效；`/version` 只查版本。普通启动与冷恢复都以 active 会话作为就绪依据；`recover` 只读绑定现有扩展并核对同一会话，不重新创建 TUN。运行时验证区分短暂失联、内核退出（inactive）与会话替换；短暂 `unreachable` 需累计确认才断开。停止失败时 `VpnController` 核实会话并提供重试，未确认停止阻止新启动，首页、断开按钮、卡片与订阅入口统一反馈。实际转发仍需真机流量验证。
 
-Ability 重建时为后台服务重新绑定上下文，订阅定时器读取最新上下文，不重复创建定时器。显式用户启停和 VPN 状态变化使待执行的自动恢复失效；超时前再次检查最新恢复偏好。
+Ability 重建时为后台服务重新绑定上下文，订阅定时器读取最新上下文，不重复创建定时器。显式用户启停和 VPN 状态变化使待执行的自动恢复失效；超时前再次检查最新恢复偏好。`VpnController.cancelRecovery()` 使在途恢复结果与回调失效；`AppRuntime.cancelRestore()` 同时取消定时恢复。显式启停、当前 Ability 销毁及新恢复意图都须拒绝旧结果，旧 Ability 销毁不能撤销新上下文。页面销毁不能停止已建立的 VPN。
+
+## 配置与数据边界
+
+`ManagedRouting` 串行处理激活、手动/自动更新、AI 出口修改与热重载；启动与重载合并公共 overrides，启动专属网络授权只在原生启动消费。页面只发起操作并展示结果。在线 `PUT /configs` 使用 `{payload, expectedSession, overrides?}`，由 active 会话与配置摘要核实超时结果，删除旧 `path`/`force` 兼容；只有成功才提交对应偏好、激活状态与 LKG，明确失败维持原状态，迟到结果不得覆盖新内容。启动与重载均让 `ProfileStore` 保存实际验证的快照。`ProfileStore` 保持独立 `filesDir/profiles-v2/`，不读取、不迁移、不删除旧目录；UI 层零 `libentry.so` 依赖。详见[配置参考](reference/configuration.md)。
+
+日志与诊断由独立脱敏器、低级别过滤和 UI host-events/支持包承担；Go 侧不再保留多代 journal 或通用探针存储。`ProfileStore`、设置、WANT、日志与支持包均不携带控制器 Secret；LAN、支持包导出、订阅删除与清空流量统计按需确认。详见[诊断参考](reference/diagnostics.md)与[隐私声明](privacy.md)。
 
 ## 集成边界
 
-Zashboard 承担节点、策略组、连接、日志、规则和 Smart 管理；原生宿主只承担系统、订阅、状态与故障恢复。配置生成统一经过平台约束，控制面共享一个端口与认证来源。详细要求见 [配置](reference/configuration.md)、[组件集成](reference/integrations.md)。
+Zashboard 承担节点、策略组、连接、日志、规则和 Smart 管理；原生宿主只承担系统、订阅、状态与故障恢复。配置生成统一经过平台约束，控制面共享一个端口与认证来源；面板宿主、会话与资源事务见 [Controller 与面板宿主参考](reference/controller.md)，Smart 渲染边界见[配置参考](reference/configuration.md)，平台与网络范围见[平台参考](reference/platform.md)。
 
+## 设计选择与演进
 
-`VpnController.cancelRecovery()` 使在途恢复结果与回调失效；`AppRuntime.cancelRestore()` 同时取消定时恢复。显式启停、当前 Ability 销毁及新恢复意图都须拒绝旧结果，旧 Ability 销毁不能撤销新上下文。页面销毁不能停止已建立的 VPN。
+- 沿用 ClashOH 的原生 HarmonyOS VPN/NAPI/Go 底座，而不是引入完整 Flutter 客户端，以保留系统 VPN、前台服务与扩展生命周期的一致性；Mihomo Smart 作为唯一数据面，Zashboard 作为唯一运行控制面板。
+- ArkUI 只拥有系统启停、授权、订阅、必要状态和设置，面板不拥有 VPN 生命周期；离线资源、认证与配置持久化由宿主统一管理。
+- 宿主入口保持精简：连接、订阅、设置与原生诊断/流量页；不提供原生 YAML 编辑、Merge 或高级策略覆写。历史配置存储与旧页面通过 Git 保留，运行时不迁移、不删除用户旧沙箱数据。
+- 当前配置采用独立 `profiles-v2`、LKG 与串行事务；订阅统一按 Smart 托管渲染，只保留节点与 provider。桌面连接卡片和入口已恢复，并通过同一 `VpnController` 状态/停止核实逻辑执行；面板故障恢复与离线错误链路独立保留。
+- 旧 ADR 的有效理由已并入本节；当前行为以本仓库源码和技术参考为准，一次性调查与验收结果留在对应 Issue/PR。

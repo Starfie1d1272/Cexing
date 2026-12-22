@@ -48,7 +48,7 @@
 |---|---|
 | **系统要求** | HarmonyOS 6.0.2+（API 22+），目标 API 26，ARM64 真机 |
 | **应用身份** | 包名 `com.starfie1d.cexing`，VPN 扩展 `CexingVpnAbility` |
-| **内核与策略** | 锁定 `vernesong/mihomo` Smart 统计模式（离线补丁已禁用 LightGBM 与联网模型下载） |
+| **内核与策略** | 锁定 `vernesong/mihomo` Smart 统计模式（Smart 组禁用 LightGBM 与联网模型下载，不分发 `Model.bin`） |
 | **构建与开源合规** | 每个正式 Release 均附带完整 `cexing-sources.tar.gz` 对应源码包、依赖许可清单与 `SHA256SUMS` |
 | **诚实边界** | 不做“永不掉线、零泄漏、防封号、零耗电”等绝对化承诺；后台常驻表现受系统电池与网络策略影响，以真机实测为准 |
 
@@ -59,10 +59,10 @@
 | [签名与设备验证](docs/how-to/device.md) | 本地签名、HDC 安装与 24 小时真机验收清单 |
 | [构建指南](docs/how-to/build.md) | 工具链配置、Go 内核与 HAP 本地编译步骤 |
 | [架构说明](docs/architecture.md) | ArkUI、AppRuntime、VPN Extension、C++ worker 与 Go 边界 |
-| [系统 VPN 与网络契约](docs/reference/vpn-network-contract.md) | MTU 1400、双栈 IPv6、进程防环路与应用分流契约 |
+| [平台与网络契约](docs/reference/platform.md) | MTU 1400、双栈 IPv6、进程防环路、平台投影与核心补丁契约 |
 | [Zashboard 离线构建](docs/how-to/zashboard.md) | 离线面板源码锁定、跨平台一致性验证与宿主接口 |
 | [隐私声明](docs/privacy.md) | 本地存储边界、零遥测原则与诊断日志脱敏机制 |
-| [完整文档索引](docs/README.md) | 全部技术参考、CI 规范、ADR 与品牌规范 |
+| [完整文档索引](docs/README.md) | 全部技术参考、CI 规范与品牌规范 |
 
 ## 致谢与许可
 

@@ -13,7 +13,7 @@ bash scripts/ci/quick.sh
 
 宿主回归通过固定 TypeScript 7 CLI 转译真实 `.ets` 中可在宿主执行的逻辑，系统 API 使用既有 mocks。`transpile-arkts.cjs` 用官方命令行接口转译，**这不是 ArkTS 编译或 SDK/API 验证**。Quick 执行 Python 回归、`source-check`、C ABI 契约、全部 `scripts/test-*.cjs`、Go 格式/模块校验、Smart 补丁与 Go 测试；Full 执行 `private-stderr`/`release` 检查与全部 `scripts/test-*.cjs`，并由官方 SDK 编译工程，不改用 mock 结论替代真实编译。
 
-Go 在独立临时模块/构建缓存执行 `go mod download`、`go mod verify` 和 `go test ./...`，强制 `-mod=readonly`、`GOTOOLCHAIN=local`。`test-smart.sh` 在专用缓存应用固定 Smart 离线补丁（统计模式，禁用 LightGBM 模型与联网下载），执行本仓内核与托管渲染回归。已下载的选定模块许可证/NOTICE 的相对路径及 SHA-256 形成清单，完全缺少声明时失败；只有子目录声明的模块和未下载的扩展模块图依赖单列待审查；清单不代表 GPL 或数据源分发义务已完成。
+Go 在独立临时模块/构建缓存执行 `go mod download`、`go mod verify` 和 `go test ./...`，强制 `-mod=readonly`、`GOTOOLCHAIN=local`。`test-smart.sh` 在专用缓存通过同一 `prepare-core-patches.py` 应用已审查核心补丁（alpha 兼容、inbound 并发快照、gVisor EPERM 收窄），执行本仓内核与托管渲染回归；Smart 组固定禁用 LightGBM 与联网模型下载，不分发 `Model.bin`。已下载模块的许可证/NOTICE 相对路径及 SHA-256 形成清单，并按 Android 构建标签区分实际链接模块；实际链接模块完全缺少声明时失败，未参与构建的 graph-only 模块与只有子目录声明的模块、未下载的扩展模块图依赖单列待审查；清单不代表 GPL 或数据源分发义务已完成。
 
 Quick 与 Full 的覆盖不同：Go/module/Smart 测试和 Python 脚本回归只在 Quick 运行，真实 SDK 构建与包校验只在 Full 运行；两者合起来才覆盖宿主、内核与 HAP。
 
@@ -47,7 +47,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 
 顺序是：模块完整性和许可证清单 → SDK mock 回归 → ohpm → 新编译 native core → 再次模块完整性 → 固定 GeoIP → Hvigor clean → 未签名 HAP → wrapper 版本 → 包内校验。GeoIP 由固定的源码、数据快照和转换脚本生成；构建验证输入与结果摘要，并将身份记录与 HAP 内数据比较。输入、转换或摘要不符时失败，不以旧文件顶替。
 
-内核构建使用 `-trimpath` 和自行创建的临时模块缓存：Go 1.27 禁止 overlay 覆盖模块缓存，因此下载并验证原始依赖后，只补丁所选固定 gVisor 的 `endpoint.go`，不更改共享 Go 缓存，不触碰其他版本。仅接受原归档或完全一致的历史 Fstat 补丁，其他差异失败；构建后在专用缓存中临时还原该文件执行模块完整性检查并恢复补丁；旧 `patch-gvisor-tun-fd.sh` 是保留的历史手动工具，CI 不调用它。Android stub 每次由所选 NDK 重编译，避免继承旧 clang 产物。现有 `build-core.sh` 的调用方式不变。
+内核构建使用 `-trimpath` 和自行创建的临时模块缓存：Go 1.27 禁止 overlay 覆盖模块缓存，因此下载并验证原始依赖后，由 `scripts/ci/prepare-core-patches.py` 在专用缓存应用固定补丁集合（`mihomo-alpha-compat.patch`、`inbound-policy-race.patch`、`gvisor-fstat-eperm.patch`），不更改共享 Go 缓存，不触碰其他版本。模块身份从 `core/go.mod` / `core/go.sum` 读取，源文件必须与上游归档一致；补丁或源摘要漂移即失败。构建后核对补丁/文件身份并写入 `core-build.json`（schemaVersion 2），再还原源码执行模块完整性检查。Android stub 每次由所选 NDK 重编译，避免继承旧 clang 产物。
 
 报告生成到忽略的 `cexing/dist/ci/`：
 
@@ -74,7 +74,7 @@ gh workflow run full.yml --ref main \
 
 `build-timings-<SHA>-<run>-<attempt>` artifact 保存 SDK 准备、Go 下载、Smart 测试/内核编译、Zashboard、ohpm、GeoIP、Hvigor clean、NAPI/ArkTS/HAP 和验证阶段的秒数/退出码，失败也保留已有计时。NAPI 与 ArkTS 分项时间可从同一 Hvigor 日志读取；上传时间在 Actions steps 中读取。SDK 每次冷下载，GeoData 使用固定输入构建；所谓热缓存仅表示公开依赖与面板资源命中，不意味着复用 SDK。没有成功跑两次前，不给出本项目冷/热耗时承诺。来源调查、方案成本和实测见 [调查证据](https://github.com/Starfie1d1272/Cexing/blob/df757138/docs/evidence/2026-10-13-github-hosted-hap.md)。
 
-Full 成功完成所有检查后，将该次 CI 构建的未签名 HAP、build-identity.json、module-notices.json、GO-NOTICES.txt（已下载模块的声明全文）、项目 GPL 许可、第三方/Smart notices、HoKit 说明和 SHA256SUMS 保存为 Actions artifact，7 天后过期。上传前要求报告 commit 与 GITHUB_SHA 相同、signed=false，并核对 HAP 字节摘要与已验证产物一致；上传后在同一次工作流下载 artifact，复核每个文件的 SHA256SUMS、HAP 摘要及 commit。artifact 名包含完整源码 SHA、run ID 和 attempt；没有宣称与其他构建逐字节相同。
+Full 成功完成所有检查后，将该次 CI 构建的未签名 HAP、build-identity.json、module-notices.json、GO-NOTICES.txt（已下载模块的声明全文）、项目 GPL 许可、第三方声明、HoKit 说明和 SHA256SUMS 保存为 Actions artifact，7 天后过期。上传前要求报告 commit 与 GITHUB_SHA 相同、signed=false，并核对 HAP 字节摘要与已验证产物一致；上传后在同一次工作流下载 artifact，复核每个文件的 SHA256SUMS、HAP 摘要及 commit。artifact 名包含完整源码 SHA、run ID 和 attempt；没有宣称与其他构建逐字节相同。
 
 下载方式：进入该次 Full run，在 Artifacts 下载 `cexing-unsigned-hap-<reviewed_sha>-<run_id>-<run_attempt>` 包并解压，核对 SHA256SUMS，然后用用户本地 HoKit 一键签名安装。HAP 包内包含所需原生库；不单独上传 SDK、工具、签名材料或用户配置。Quick 不生成 HAP。若 Full 排队等待 runner 或 environment 授权，尚无测试包，不能把 Quick 成功当成包已生成。GeoIP 数据源 notices 和分发义务仍需发行负责人核查。若镜像下载、版本、摘要或构建校验失败，Full 明确失败且不上传 HAP；Quick 可独立运行。签名仍遵循 [设备指南](device.md)，不属于 CI。
 
