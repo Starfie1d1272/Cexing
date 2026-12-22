@@ -1,7 +1,6 @@
 --- a/pkg/tcpip/link/fdbased/endpoint.go
 +++ b/pkg/tcpip/link/fdbased/endpoint.go
-@@ -473,7 +473,10 @@
- // IsSocketFD checks if the FD is a socket.
+@@ -474,6 +474,9 @@
  func IsSocketFD(fd int) (bool, error) {
  	var stat unix.Stat_t
  	if err := unix.Fstat(fd, &stat); err != nil {
