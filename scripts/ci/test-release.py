@@ -36,7 +36,6 @@ class ReleaseTests(unittest.TestCase):
         with zipfile.ZipFile(hap, 'w') as archive:
             archive.writestr('resources/rawfile/geodata/geoip.metadb', ip)
             archive.writestr('resources/rawfile/geodata-notices/NOTICE.md', notice)
-            archive.writestr('resources/rawfile/geodata-notices/sources/HTTPDNS.Block.list', 'fixture HTTPDNS source')
             archive.writestr('resources/rawfile/geodata-notices/source-materials.json', '[\"third_party/example/source.txt\"]')
             for name in ['GEOIP-CC-BY-SA-4.0.txt', 'GPL-3.0.txt',
                          'gfwlist-LGPL-2.1.txt', 'v2fly-MIT.txt', 'custom-MIT.txt',
@@ -73,8 +72,7 @@ class ReleaseTests(unittest.TestCase):
         geo, ip_source, notice = self.geodata_fixture(self.root / r.HAP)
         self.source_fixture(self.root / 'cexing-sources.tar.gz', ip_source)
         (self.root / 'SOURCE-NOTICES.md').write_bytes(notice)
-        identity = {'inputs': {'third_party/geodata/sources/HTTPDNS.Block.list': hashlib.sha256(b'fixture HTTPDNS source').hexdigest(),
-                               'third_party/geodata/source-materials.json': hashlib.sha256(b'[\"third_party/example/source.txt\"]').hexdigest(),
+        identity = {'inputs': {'third_party/geodata/source-materials.json': hashlib.sha256(b'[\"third_party/example/source.txt\"]').hexdigest(),
                                'third_party/example/source.txt': hashlib.sha256(b'fixture build source').hexdigest()},
                     'geodata': geo, 'app': self.app, 'commit': self.expected['commit'], 'tree': self.expected['tree'],
                     'signed': False, 'deviceValidated': False, 'hapSha256': r.digest(self.root / r.HAP),
@@ -249,8 +247,7 @@ class ReleaseTests(unittest.TestCase):
         geo, ip_source, _ = self.geodata_fixture(report / r.HAP)
         inputs = self.root / 'cexing/dist/geodata-inputs'; inputs.mkdir()
         (inputs / 'geoip.dat').write_bytes(ip_source)
-        identity = {'inputs': {'third_party/geodata/sources/HTTPDNS.Block.list': hashlib.sha256(b'fixture HTTPDNS source').hexdigest(),
-                               'third_party/geodata/source-materials.json': hashlib.sha256(b'[\"third_party/example/source.txt\"]').hexdigest(),
+        identity = {'inputs': {'third_party/geodata/source-materials.json': hashlib.sha256(b'[\"third_party/example/source.txt\"]').hexdigest(),
                                'third_party/example/source.txt': hashlib.sha256(b'fixture build source').hexdigest()},
                     'geodata': geo, 'app': self.app, 'commit': sha, 'tree': tree, 'signed': False, 'deviceValidated': False,
                     'hapSha256': r.digest(report / r.HAP), 'core': {'Deps': []},

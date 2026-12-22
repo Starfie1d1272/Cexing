@@ -9,7 +9,7 @@ npm ci --prefix scripts/ci --ignore-scripts --no-audit --no-fund
 bash scripts/ci/quick.sh
 ```
 
-工具链版本集中声明在 `scripts/ci/toolchain.json`，Actions 按完整 commit 固定。检查受 Git 跟踪的 JSON/JSON5/YAML、默认配置、ARM64 构建声明、空签名配置、shell 语法、敏感文件/常见密钥模式和来源声明。扫描发现风险只输出文件名，不打印匹配值；模式扫描不能证明所有秘密都已发现，也不能替代完整许可证审查。
+工具链版本集中声明在 `scripts/ci/toolchain.json`，Actions 按完整 commit 固定。检查受 Git 跟踪的 JSON/JSON5/YAML、ARM64 构建声明、空签名配置、shell 语法、敏感文件/常见密钥模式和来源声明。扫描发现风险只输出文件名，不打印匹配值；模式扫描不能证明所有秘密都已发现，也不能替代完整许可证审查。
 
 宿主回归通过固定 TypeScript 7 CLI 转译真实 `.ets` 中可在宿主执行的逻辑，系统 API 使用既有 mocks。`transpile-arkts.cjs` 用官方命令行接口转译，**这不是 ArkTS 编译或 SDK/API 验证**。Quick 执行 Python 回归、`source-check`、C ABI 契约、全部 `scripts/test-*.cjs`、Go 格式/模块校验、Smart 补丁与 Go 测试；Full 执行 `private-stderr`/`release` 检查与全部 `scripts/test-*.cjs`，并由官方 SDK 编译工程，不改用 mock 结论替代真实编译。
 
@@ -47,14 +47,14 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 
 顺序是：模块完整性和许可证清单 → SDK mock 回归 → ohpm → 新编译 native core → 再次模块完整性 → 固定 GeoIP → Hvigor clean → 未签名 HAP → wrapper 版本 → 包内校验。GeoIP 由固定的源码、数据快照和转换脚本生成；构建验证输入与结果摘要，并将身份记录与 HAP 内数据比较。输入、转换或摘要不符时失败，不以旧文件顶替。
 
-内核构建使用 `-trimpath` 和自行创建的临时模块缓存：Go 1.27 禁止 overlay 覆盖模块缓存，因此下载并验证原始依赖后，由 `scripts/ci/prepare-core-patches.py` 在专用缓存应用固定补丁集合（`mihomo-alpha-compat.patch`、`inbound-policy-race.patch`、`gvisor-fstat-eperm.patch`），不更改共享 Go 缓存，不触碰其他版本。模块身份从 `core/go.mod` / `core/go.sum` 读取，源文件必须与上游归档一致；补丁或源摘要漂移即失败。构建后核对补丁/文件身份并写入 `core-build.json`（schemaVersion 2），再还原源码执行模块完整性检查。Android stub 每次由所选 NDK 重编译，避免继承旧 clang 产物。
+内核构建使用 `-trimpath` 和自行创建的临时模块缓存：Go 1.27 禁止 overlay 覆盖模块缓存，因此下载并验证原始依赖后，由 `scripts/ci/prepare-core-patches.py` 读取受跟踪的 `scripts/ci/core-patches.json` 清单，在专用缓存应用固定补丁集合（`mihomo-alpha-compat.patch`、`inbound-policy-race.patch`、`gvisor-fstat-eperm.patch`），不更改共享 Go 缓存，不触碰其他版本。`verify-hap.py` 读取同一清单核对实际补丁、模块身份、目标文件集合与补丁摘要。模块身份从 `core/go.mod` / `core/go.sum` 读取，源文件必须与上游归档一致；补丁或源摘要漂移即失败。构建后核对补丁/文件身份并写入 `core-build.json`（schemaVersion 2），再还原源码执行模块完整性检查。Android stub 每次由所选 NDK 重编译，避免继承旧 clang 产物。
 
 报告生成到忽略的 `cexing/dist/ci/`：
 
 - `build-identity.json`：commit/tree、固定工具组合、应用版本、输入 SHA-256、Go 实际版本/依赖图、HAP/native 和每个 ZIP entry 的摘要。
 - `module-notices.json`：已下载选定模块的许可证与 NOTICE 摘要，以及模块图中未下载和仅有子目录许可的依赖；发行授权明确标为未批准。
 
-校验 HAP CRC、路径和重复条目、证书形状文件、三个 ARM64 ELF DYN 库、四个生产 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`）及生成头文件原型、包内 Go metadata 与新编译库一致，且包内核心等于新核心经官方 `llvm-strip --strip-all` 的结果。逐项检查全部 rawfile、默认配置、固定 GeoIP 和包内应用/SDK 版本；strip 不改变内核身份的判断不能仅依赖 `/version`。
+校验 HAP CRC、路径和重复条目、证书形状文件、三个 ARM64 ELF DYN 库、四个生产 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`）及生成头文件原型、包内 Go metadata 与新编译库一致，且包内核心等于新核心经官方 `llvm-strip --strip-all` 的结果。从受跟踪 rawfile、固定 GeoIP、第三方声明目录（GeoData 与路由规则）与 Zashboard 清单构造期望 rawfile 集合，与 HAP 中 rawfile 条目集合完全相等后再逐项核对摘要；移除 `override.yaml` 门禁，旧说明/分类等额外残留会直接失败；核对固定 GeoIP 和包内应用/SDK 版本；strip 不改变内核身份的判断不能仅依赖 `/version`。
 
 这是可重复执行和可审计身份流程，**没有宣称 HAP 每次逐字节相同**。Hvigor ZIP 时间戳和 SDK 内部依赖等仍需单独研究；摘要记录实际产物，构建成功不证明 VPN 转发、后台稳定性、SDK 低版本兼容性或发行许可。
 

@@ -14,20 +14,21 @@ REST 与原生 WS 使用 `Authorization: Bearer <secret>`。浏览器 WS 只能�
 
 ## 会话权威
 
-`GET /ohos/session` 是唯一的就绪依据，返回 `{ active, session?, configDigest? }`：
+`GET /ohos/session` 是唯一的就绪依据，返回 `{ active, session?, configDigest?, configRevision }`：
 
-- `startController()` 只建立 pending 会话；配置解析、`ApplyConfig` 与系统 fd gVisor TUN 全部成功后才 `activateControllerSession`，此时返回 32 位十六进制 `session` 与 64 位十六进制 `configDigest`。启动失败或 `mihomoStop` 立即失效。
+- `startController()` 只建立 pending 会话；配置解析、`ApplyConfig` 与系统 fd gVisor TUN 全部成功后才 `activateControllerSession`，此时返回 32 位十六进制 `session`、64 位十六进制 `configDigest` 与从 0 开始的 `configRevision`；每次成功重载递增修订号。启动失败或 `mihomoStop` 立即失效并清空修订号。
+- 会话激活时记录 `statistic.DefaultManager.Total()` 基线；`GET /ohos/traffic-total` 返回同一 `{ session, uploadTotal, downloadTotal }` 快照，累计值为当前总数减去该基线。`TrafficLedger` 仅在响应 `session` 与请求会话完全一致时记账并保留重置代次，页面/运行时在途回调同样核对同一会话。
 - `GET /version` 仅返回构建/版本元数据，不能用于判定内核就绪。
 - ArkTS `CoreApi.getSessionState()` 将响应归一为 `active` / `inactive` / `unreachable`；`inactive` 立即让连接状态失效，短暂 `unreachable` 需累计确认才视为断联。验证、恢复与停止核实均核对会话身份，旧会话或迟到结果被拒绝。
 - HTTP 状态与配置恢复仍受宿主生命周期约束；会话 active 不代表真实转发健康，真实流量按设备指南验收。
 
 ## 配置重载接口
 
-`PUT /configs` 与 `/configs/` 只接受 JSON 对象 `{ payload, expectedSession, overrides? }`：
+`PUT /configs` 与 `/configs/` 只接受 JSON 对象 `{ payload, expectedSession, expectedRevision, overrides? }`：
 
-- `payload` 为待验证的 YAML 文本（上限 16 MiB），`expectedSession` 必填且必须匹配当前 active 会话；`overrides` 为 ArkTS 传入的 JSON 字符串。`DisallowUnknownFields`，不再接受 `path` 字段或 `force` 查询参数；请求带 query、旧字段、缺少字段或未知字段均返回 400。
-- 服务端在运行锁内先检查初始化、Controller 运行状态、会话代次与 `expectedSession`；缺失、过期或会话未激活返回 409。`overrides` 中若提供 `allowLan` 或 `mixedPort`，必须与本次启动确认值一致，否则返回 400；否则由 Go 注入保持值并重新编码。LAN 授权与代理端口只能由宿主设置确认并重启 VPN 生效。
-- `CoreApi.applyConfigText(content, expectedSession, overrides?)` 发送 `payload`/`expectedSession`/可选 `overrides`：2xx 返回 `applied`，非 2xx 返回 `rejected`，凭据不可用或传输失败返回 `unknown`。`ManagedRouting` 在 `unknown` 时以同一会话的 `/ohos/session.configDigest` 与 `configurationIdentity` 核实；只有确认应用才提交对应偏好、激活状态与 LKG，迟到结果按基线校验。具体事务流程见 [配置参考](configuration.md#激活更新与热重载)。
+- `payload` 为待验证的 YAML 文本（上限 16 MiB），`expectedSession` 与整数 `expectedRevision` 必填；`overrides` 为 ArkTS 传入的 JSON 字符串。`DisallowUnknownFields`，不再接受 `path` 字段或 `force` 查询参数；请求带 query、旧字段、缺少字段或未知字段均返回 400。
+- 服务端在运行锁内先检查初始化、Controller 运行状态、会话代次、`expectedSession` 与 `expectedRevision`；缺失、过期、旧修订号或会话未激活返回 409（旧修订返回 `stale configuration revision`）。应用成功后以原始 `identityOverrides` 计算摘要并递增修订号。`overrides` 中若提供 `allowLan` 或 `mixedPort`，必须与本次启动确认值一致，否则返回 400；否则由 Go 注入保持值并重新编码。LAN 授权与代理端口只能由宿主设置确认并重启 VPN 生效。
+- `CoreApi.applyConfigText(content, expectedSession, expectedRevision, overrides?)` 发送 `payload`/`expectedSession`/`expectedRevision`/可选 `overrides`：2xx 返回 `applied`，非 2xx 返回 `rejected`，凭据不可用或传输失败返回 `unknown`。`ManagedRouting` 在成功或超时后以同一 active 会话、修订号加一与 `configurationIdentity` 对照 `/ohos/session` 复核；只有确认应用才提交对应偏好、激活状态与已验证快照。落盘失败或结果不明时用最近已保存快照做一次带当前修订号的恢复 PUT，仍未确认则执行一次受控重连；晚到原请求因修订号过期被拒绝。具体事务流程见 [配置参考](configuration.md#激活更新与热重载)。
 - 身份摘要为 `SHA-256(payload + "\n--cexing-overrides--\n" + identityOverrides)`，`identityOverrides` 在请求提供 `overrides` 时取客户端原始字符串（即使 Go 为保持宿主值而重编码了应用副本），否则取当前 `activeOverrides`；ArkTS `CoreApi.configurationIdentity` 使用同一算法。
 - 返回 204 表示解析通过并执行 Mihomo `ApplyConfig`；400 为无效请求/配置，409 为会话/生命周期不匹配或旧代次。上游 `ApplyConfig` 没有事务失败返回值；此接口不能宣称 provider 加载或网络转发已成功。失败解析在 `ApplyConfig` 前结束；错误不回显任意 YAML 值。重载调用 executor 不重建 Controller 或系统 TUN，既有 REST/WS 认证与 UI 参数保留。
 
@@ -42,7 +43,7 @@ REST 与原生 WS 使用 `Authorization: Bearer <secret>`。浏览器 WS 只能�
 - `projectPlatformConfig(map[string]any)` 施加平台默认与最终字段约束，并删除顶层 Controller `secret`。它用于托管配置的非敏感投影、离线诊断快照等，不得包含运行态凭据。
 - `enforcePlatformSecurity(map[string]any)` 先调用上述投影，再把应用 Secret 注入内存 map；只允许运行时解析/内核应用使用，严禁写入配置文件、日志、统计快照或验证回执。
 
-`compilePlatformConfig` 在投影后校验 provider 路径、解析 Mihomo 配置并清空运行态 `Controller.ExternalUI` 以禁用上游自动下载；其 `yaml.Marshal` 缓冲仅驻留内存，不作为文件输出。订阅原文顶层的 Controller `secret` 不继承到生成配置。
+启动与重载都直接通过平台投影与凭据注入编译配置，不保留仅供测试的分支或包装层。`compilePlatformConfig` 在投影后校验 provider 路径、解析 Mihomo 配置并清空运行态 `Controller.ExternalUI` 以禁用上游自动下载；其 `yaml.Marshal` 缓冲仅驻留内存，不作为文件输出。订阅原文顶层的 Controller `secret` 不继承到生成配置。
 
 ## 面板资源边界
 
@@ -81,7 +82,7 @@ Controller 使用宿主同步 `net.Listen(tcp4,127.0.0.1:9090)` 和自有 Server
 - VPN Extension 在初始化内核前调用 `ZashboardAssets.prepare(context)`。失败返回可恢复错误，不能阻止认证 API/VPN 启动；持久化投影的 external-ui 固定为 ui，运行态 ExternalUI 清空以禁用上游下载器；宿主 SetUIPath 只指向验证后的私有根，禁止联网下载。页面不调用 VPN start/stop。
 - `CoreApi.getSessionState()` 读取受认证 `/ohos/session`，只有 `active` 才建立会话；`getControllerUiStatus()` 区分静态资源可用性。静态 `/ui/` 的 200 不能建立面板授权。页面只接受当前 `ZASHBOARD_VERSION`，旧版回退资源可保留给宿主，但不接收本版凭据注入。
 - `javaScriptOnDocumentStart` 在前端 JS 之前运行；脚本规则限固定 Controller origin，脚本另行检查 top、准确版本路径和无 query。密钥只放入一次性、非枚举 bootstrap；前端模块立即删除该入口并清空 bootstrap 对象，将密钥保留在闭包。没有原生 JS bridge、URL/query/hash 凭据、后端密码编辑器或持久化后端列表。
-- 前端 REST 仅对受控相对路径添加 Bearer，固定 base origin；浏览器 WS 按锁定 Controller 的 token 查询契约握手，每次重连从内存读取。定时器和 socket 由宿主适配器持有，撤销后关闭已有 WS、取消重试并中止 HTTP。原生 `StreamWatcher` 仅允许 `/traffic` 并使用 Authorization header；连接时显式设置 `pingInterval: 0`，规避锁定内核服务端只写不读心跳控制帧导致的约 60 秒断连。原生流记录脱敏错误类别、关闭原因与页面可见性，5 秒无数据超时与 3 秒重连保留代次/旧 socket 防护。
+- 前端 REST 仅对受控相对路径添加 Bearer，固定 base origin；浏览器 WS 按锁定 Controller 的 token 查询契约握手，每次重连从内存读取。定时器和 socket 由宿主适配器持有，撤销后关闭已有 WS、取消重试并中止 HTTP。原生 `TrafficWatcher` 固定订阅 `/traffic`（`start(onTraffic, isVisible)` 不再携带路径状态），使用 Authorization header；连接时显式设置 `pingInterval: 0`，规避锁定内核服务端只写不读心跳控制帧导致的约 60 秒断连。原生流记录脱敏错误类别、关闭原因与页面可见性，5 秒无数据超时与 3 秒重连保留代次/旧 socket 防护。
 - 构建后的 HTML 在任何页面脚本前声明 CSP：脚本仅同源、不允许 inline/eval；connect 仅固定 Controller HTTP/WS；禁止 worker/frame/object、远程字体/图片及表单导航，referrer 为 no-referrer。Vue 的动态样式需要 style unsafe-inline；该许可不用于脚本。service worker 不自动注册，worker CSP 也拒绝显式注册。固定构建内的本地字体与资源不依赖外部 CDN。
 - ArkWeb 禁止文件、数据库、混合内容、弹窗和外部文档导航；保留本地展示偏好所需的 DOM storage。`onConsole` 消费控制台消息，不将浏览器错误对象或带 token 的 WS 诊断写入宿主日志。浏览器内部开发者诊断可能含 WS token URL；不能打开调试/导出完整网络追踪。手机上此回调和默认关闭的调试行为仍须验收。
 

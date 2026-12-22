@@ -4,6 +4,6 @@
 
 GeoIP 使用 DB-IP Lite 的国家与 ASN 数据，精度和覆盖与旧 GeoLite 不同；CN 沿用运营商输入语义，服务商 IP 和 Tor 数据按固定快照更新。各分类地址集合增减统计见源码包 `third_party/geodata-candidate/IP-DIFF.jsonl`。转换器 `MetaCubeX/geo` 按 GPL-3.0 提供，固定来源、补丁与 Go 依赖声明随源码包；工具许可本身不自动决定输出数据许可。
 
-`third_party/geodata/sources/HTTPDNS.Block.list` 取自 [GetSomeFries 固定版本](https://github.com/VirgilClyne/GetSomeFries/blob/b4aa767bcbc4d39bea5b549a3277a00517891d1e/ruleset/HTTPDNS.Block.list)，作为来源材料随包并在构建/发行校验中核对摘要；当前规则生成不再读取该文件，其上游内容和 GPL-3.0 许可原样保留。内部 ASN 与服务字段配置取自 [Loyalsoldier/geoip 固定提交](https://github.com/Loyalsoldier/geoip/blob/084eb113e458b82374919dabefbc49cd2c2dd079/config.json)，仓库声明 CC BY-SA 4.0，具体适用范围仍需按项目说明核对（对应许可文本随发行材料提供）。`MetaCubeX/geo` 转换器按 GPL-3.0 提供，固定来源与补丁见 `third_party/geodata-candidate/`。
+内部 ASN 与服务字段配置取自 [Loyalsoldier/geoip 固定提交](https://github.com/Loyalsoldier/geoip/blob/084eb113e458b82374919dabefbc49cd2c2dd079/config.json)，仓库声明 CC BY-SA 4.0，具体适用范围仍需按项目说明核对（对应许可文本随发行材料提供）。`MetaCubeX/geo` 转换器按 GPL-3.0 提供，固定来源与补丁见 `third_party/geodata-candidate/`。
 
 构建和发行检查核对资产身份、实际包含的声明与来源材料；它们不替代具体许可条件、订阅出口或设备验证。

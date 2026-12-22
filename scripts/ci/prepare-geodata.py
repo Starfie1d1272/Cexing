@@ -13,7 +13,6 @@ DIST = ROOT / "cexing/dist"
 OUT = ROOT / "cexing/entry/src/main/resources/rawfile/geodata"
 GEOIP_SOURCE_SHA = "02ec4566b23662b3508b481c4a35136fa9d2b56436775dd87a0c11860f89b001"
 GEOIP_SHA = "378a5083bde959a7c487f2c8f2dcd439bad5a48a23142f1f1d4e194d511f67c5"
-HTTPDNS_SOURCE_SHA = "1f22f942384e2f71ead423d3fbd02703734c17f93762975d74556ebcade89b86"
 
 
 def sha(path):
@@ -29,11 +28,6 @@ def require(condition, message):
 (DIST / "geodata-identity.json").unlink(missing_ok=True)
 with tempfile.TemporaryDirectory() as temporary:
     work = pathlib.Path(temporary)
-    require(
-        sha(ROOT / "third_party/geodata/sources/HTTPDNS.Block.list")
-        == HTTPDNS_SOURCE_SHA,
-        "HTTPDNS source digest mismatch",
-    )
     subprocess.run(
         [
             "bash",

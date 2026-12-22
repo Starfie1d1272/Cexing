@@ -1,6 +1,6 @@
 # 后台保活与通知参考
 
-`LiveViewKeeper` 在串行生命周期队列中维护 `BackgroundState`，不修改 `VpnController.status`。`task` 表示本进程拥有任务的观测状态：`unknown`、`disabled`、`requesting`、`active`、`failed`、`revoked`、`user-stopped`；`notification` 独立为 `unknown`、`ready`、`failed`；`suspended` 表示收到匹配当前任务的暂停事件，`suspendReason` 保存系统给出的原因码。`active` 不保证 VPN 数据路径、息屏存活或未来不被系统撤销；`notification=ready` 只表示本次发布成功。
+`LiveViewKeeper` 在串行生命周期队列中维护单一 `BackgroundState`，不修改 `VpnController.status`。`task` 表示本进程拥有任务的观测状态：`unknown`、`disabled`、`requesting`、`active`、`suspended`、`failed`、`revoked`、`user-stopped`、`permission-denied`；`notification` 独立为 `unknown`、`ready`、`failed`，`suspendReason` 保存系统给出的原因码。不再保留重复的 `running`、`suspended`、`userStopped`、`autoApplyAllowed` 布尔。`active` 不保证 VPN 数据路径、息屏存活或未来不被系统撤销；`notification=ready` 只表示本次发布成功。
 
 `AppRuntime.backgroundState()` 返回快照；`onBackgroundChanged(listener)` 返回解绑函数，页面销毁只解绑观察者。`retryBackground()` 仅在当前进程上下文、VPN Connected 且持久设置 `keepAlive` 已开启时调用 `LiveViewKeeper.retry`，不开启偏好、不重启 VPN；显式重试会清除用户移除与未授权导致的自动申请禁止，并在任务挂起或未运行时重新申请。后台常驻通知失败时复用已取得的任务重新发布；用户主动划掉任务后前台 `ensure` 不自动恢复，只有显式重试或重新连接恢复。
 
@@ -8,25 +8,25 @@
 
 ## 生命周期与系统撤销
 
-任务申请、取消、暂停/恢复和异步通知以当前任务身份（`continuousTaskId`）及代次过滤。关闭偏好或断开期间迟到的授权结果只清理任务，不发出新成功；重复点击不会同时申请两份任务。`ensure` 在任务运行且未挂起时幂等返回；若任务处于挂起状态则由 `retry` 重新恢复，不再被 `running` 标志短路。
+任务申请、取消、暂停/恢复和异步通知以当前任务身份（`continuousTaskId`）及代次过滤，全部启停、挂起、取消与通知发布串行执行。关闭偏好或断开期间迟到的授权结果只清理任务，不发出新成功；重复点击不会同时申请两份任务。`ensure` 对 `active`/`suspended` 不自动重建；挂起的任务由显式 `retry` 重新申请并重建。
 
 系统取消事件 `continuousTaskCancel` 优先读取 `detailedReason`，缺失时回退 `reason`：
 
 - `detailedReason=3`（`USER_CANCEL_REMOVE_NOTIFICATION`）或缺失 detailed 且 `reason` 为 `USER_CANCEL`/`USER_CANCEL_REMOVE_NOTIFICATION`：视为用户移除，记录 `user-stopped`，不自动重建；尊重用户意愿直到显式重试或重新连接。
-- `detailedReason=14`（`USER_UNAUTHORIZED`）：记录未授权撤销，停止自动申请。
+- `detailedReason=14`（`USER_UNAUTHORIZED`）：记录 `permission-denied`，停止自动申请直到显式重试。
 - `reason=USER_CANCEL(1)` 且 `detailedReason=DATA_TRANSFER_NOT_UPDATE(12)` 等其他系统撤销：记录 `revoked`，满足会话 active、VPN Connected、keepAlive 且未被用户取消/禁止时，30 秒后自动重申请；每小时最多 3 次，超出等待前台 `ensure`。
-- 申请任务返回权限错误码 `201`、`401`、`9800005` 时停止自动申请，直到显式重试；其他失败保留 `failed` 并有界退避。
+- 申请任务返回权限错误码 `201`、`401`、`9800005` 时记录 `permission-denied` 并停止自动申请，直到显式重试；其他失败保留 `failed` 并有界退避。
 
-`continuousTaskSuspend` 记录 `suspended=true` 与 `suspendReason`，`continuousTaskActive` 由系统恢复为 active 并立即刷新通知；`onSuspend` 收到 `suspendState=false` 也恢复到 active。挂起、恢复、取消与重申请通过 `DiagnosticsService.record` 写入 `operation=background` 的有界 host 事件（`task_start`、`task_cancel`、`task_suspend`、`task_resume`、`task_reapply`），默认界面不展示平台错误原文。
+`continuousTaskSuspend` 记录 `task=suspended` 与 `suspendReason` 并停止刷新定时器，`continuousTaskActive` 由系统恢复为 `active`，恢复 5 分钟更新并立即刷新通知；`onSuspend` 收到 `suspendState=false` 也恢复到 `active`。挂起、恢复、取消与重申请通过 `DiagnosticsService.record` 写入 `operation=background` 的有界 host 事件（`task_start`、`task_cancel`、`task_suspend`、`task_resume`、`task_reapply`），默认界面不展示平台错误原文。
 
 ## 后台常驻通知
 
 主包保持零受限 ACL，使用 `MODE_DATA_TRANSFER + SUBMODE_LIVE_VIEW_NOTIFICATION` 常驻通知，未接入 `LiveViewKit` 状态栏胶囊，也不使用未启用的 `taskKeeping`。通知通过当前 SDK 支持的 `notificationManager.publish` 更新同一通知 ID 的数据传输内容；不调用 `updateBackgroundRunning` 续期。
 
-后台常驻通知仅标 `显示策略 <组名>`，不会沿 `Selector.now` 推断全局出口，也不把 `REJECT` 当直连。显示组按可展示策略组顺序选择首个非 `GLOBAL` 可用组，不写回偏好；Controller 无法读取时省略名称。当前没有独立的显示组偏好或编辑入口。
+后台常驻通知只显示连接时长与真实流量，不再显示代理模式/策略组名称，也不查询 `/proxies`、`/configs` 或刷新元数据；已删除 `LiveViewStrategy.ets`、`refreshDisplayGroup()` 与 `refreshMeta()`。通知发布结果独立于任务状态，发布失败不撤销任务，失败时复用已取得任务重试发布。
 
 保活任务只读取真实流量，不发起主动测速、延迟探测或 PUT 选择组。`LiveViewKeeper` 每 5 分钟（`UPDATE_INTERVAL_MS`）读取 `/ohos/traffic-total` 的内核累计上/下行字节，与上次采样做差分得到速率并发布更新；熄屏同样按周期执行。短周期内没有流量时不伪造进度；计数回退时归零速率，Controller 失联或任务暂停/撤销时按状态清理显示。前台/后台切换时 `AppRuntime` 调整健康探活，后台不增加高频轮询。
 
-任务申请前会再次核对 VPN Connected 与 `/ohos/session` active；仅任务身份与当前工作代次匹配的异步流量/元数据结果可以写入通知。依据：[OpenHarmony backgroundTaskManager 官方接口](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-backgroundtasks-kit/js-apis-resourceschedule-backgroundTaskManager.md)。仅借鉴 API 契约，无复制外部实现。长时间息屏、低流量转发与系统撤销后的真实设备行为按 [设备指南](../how-to/device.md) 真机验收。
+任务申请前会再次核对 VPN Connected 与 `/ohos/session` active；仅任务身份与当前工作代次匹配的异步流量结果可以写入通知。依据：[OpenHarmony backgroundTaskManager 官方接口](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-backgroundtasks-kit/js-apis-resourceschedule-backgroundTaskManager.md)。仅借鉴 API 契约，无复制外部实现。长时间息屏、低流量转发与系统撤销后的真实设备行为按 [设备指南](../how-to/device.md) 真机验收。
 
 面板端 Smart 与策略组展示边界以锁定源码 [third_party/zashboard/source.json](../../third_party/zashboard/source.json)（`Starfie1d1272/zashboard` `cexing-host` 分支）为准；本实现不复制外部模板。

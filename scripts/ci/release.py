@@ -149,14 +149,6 @@ def verify_geodata_materials(folder, identity):
                 == expected,
                 "Packaged GeoData differs from build identity: " + name,
             )
-        httpdns = hap.read(
-            "resources/rawfile/geodata-notices/sources/HTTPDNS.Block.list"
-        )
-        require(
-            hashlib.sha256(httpdns).hexdigest()
-            == identity["inputs"]["third_party/geodata/sources/HTTPDNS.Block.list"],
-            "HTTPDNS source differs from build identity",
-        )
         source_manifest = hap.read(
             "resources/rawfile/geodata-notices/source-materials.json"
         )

@@ -27,9 +27,9 @@ bash scripts/prepare-geodata.sh
 bash scripts/build-hap.sh
 ```
 
-内核生成到 `cexing/entry/libs/arm64-v8a/`；未签名包位于 `cexing/entry/build/default/outputs/default/entry-default-unsigned.hap`。这些文件不入 Git。只改 ArkTS 时可复用同一模块图的内核；依赖变化须重建内核并核对模块元数据。`build-hap.sh` 在资源准备完成后统一执行一次 Hvigor clean；直接构建与 Full 共用此入口，避免打包旧缓存。
+内核生成到 `cexing/entry/libs/arm64-v8a/`；未签名包位于 `cexing/entry/build/default/outputs/default/entry-default-unsigned.hap`。这些文件不入 Git。只改 ArkTS 时可复用同一模块图的内核；依赖变化须重建内核并核对模块元数据。`build-hap.sh` 在资源准备完成后、Hvigor clean 之前每次清空并从当前 `third_party/geodata` 重建生成的 `rawfile/geodata-notices/`；直接构建与 Full 共用此入口，避免打包旧缓存或旧 GeoData 通知残留。
 
-`build-core.sh` 使用 OHOS clang，以 `GOOS=android GOARCH=arm64` 和 `netgo ohos cmfa with_gvisor` 构建 c-shared。脚本每次重建 Android 日志 stub，并通过 `scripts/ci/prepare-core-patches.py` 在构建专用临时模块缓存中验证原始模块后应用已审查的 alpha 兼容、inbound 并发快照与 gVisor EPERM 收窄补丁，记录补丁/源文件身份到 `core-build.json`，构建后还原源码复验模块完整性；不修改开发者共享缓存。原理与升级检查见 [平台参考](../reference/platform.md)。
+`build-core.sh` 使用 OHOS clang，以 `GOOS=android GOARCH=arm64` 和 `netgo ohos cmfa with_gvisor` 构建 c-shared。脚本每次重建 Android 日志 stub，并读取受跟踪的 `scripts/ci/core-patches.json` 清单；`prepare-core-patches.py` 与 `verify-hap.py` 共同使用清单中的补丁、模块与目标文件声明。构建脚本在专用临时模块缓存中验证原始模块后应用已审查的 alpha 兼容、inbound 并发快照与 gVisor EPERM 收窄补丁，记录实际补丁/源文件身份到 `core-build.json`，构建后还原源码复验模块完整性；不修改开发者共享缓存。原理与升级检查见 [平台参考](../reference/platform.md)。
 
 GeoData 准备脚本验证固定输入和转换源码，构建 GeoIP（`geoip.metadb`）并核对结果摘要。来源与许可声明见 `third_party/geodata/NOTICE.md`；域名分流规则已改为编译内置的离线 `.mrs`（`core/rulecatalog`），不再构建或随包分发 `geosite.dat`。
 
@@ -42,6 +42,6 @@ bash scripts/ci/quick.sh
 
 完整 Quick 入口包含 Python 脚本回归、`source-check`、C ABI 契约、全部 `scripts/test-*.cjs`、Go 格式/模块校验、Smart 补丁与 Go 测试；单项调试可运行对应的 `node scripts/test-*.cjs` 或 `python3 scripts/test-*.py`，交付前仍需执行整体检查和 `git diff --check`。
 
-用 ZIP 工具检查 HAP CRC，确认包含 `libmihomo.so`、`libentry.so`、`libc++_shared.so`、`override.yaml` 和 `geodata/geoip.metadb`；读取包内库的 ELF 架构及摘要。跨编译与 mock 测试只证明各自覆盖的构建/状态机行为，网络与后台运行用 [设备指南](device.md) 验收。
+用 ZIP 工具检查 HAP CRC，确认包含 `libmihomo.so`、`libentry.so`、`libc++_shared.so` 和 `geodata/geoip.metadb`，且 rawfile 文件集等于受跟踪 rawfile、固定 GeoIP、第三方声明目录与 Zashboard 清单的并集（不会打包 `override.yaml`、旧 GeoData 说明或其它残留）；读取包内库的 ELF 架构及摘要。跨编译与 mock 测试只证明各自覆盖的构建/状态机行为，网络与后台运行用 [设备指南](device.md) 验收。
 
 内核脚本在临时缓存中验证原始模块、应用固定补丁集合并记录身份，构建后临时还原再执行完整性检查。旧手动补丁曾改写开发者缓存的环境仍须核对历史差异，或用新隔离缓存验证；不忽略其他依赖完整性失败。固定工具组合、Quick/Full 入口与包内版本/ABI/资源检查见 [CI 指南](ci.md)。
