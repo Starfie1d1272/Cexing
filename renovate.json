@@ -6,7 +6,7 @@
   ],
   "packageRules": [
     {
-      "description": "CI pnpm tracks Zashboard packageManager; wrapper pnpm tracks toolchain.json and is verified by Full",
+      "description": "CI pnpm tracks Zashboard packageManager; wrapper pnpm is pinned by the SDK Hvigor wrapper and verified against toolchain.json by Full",
       "matchManagers": ["npm"],
       "matchPackageNames": ["pnpm"],
       "matchFileNames": ["scripts/ci/package.json", "scripts/ci/hvigor-wrapper/package.json"],
