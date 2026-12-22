@@ -254,7 +254,7 @@ export struct HomePage {
         this.lastTrafficAt = Date.now();
         this.upRate = formatRate(traffic.up);
         this.downRate = formatRate(traffic.down);
-      });
+      }, (): boolean => this.isPageActive());
       this.freshnessTimer = setInterval(() => {
         if (this.lastTrafficAt > 0 && Date.now() - this.lastTrafficAt > 4000) {
           this.upRate = '—';
@@ -266,16 +266,24 @@ export struct HomePage {
 
   private async stopVpn(ctx: common.UIAbilityContext): Promise<void> {
     const request = ++this.stopRequest;
+    let completed = false;
     try {
-      await VpnController.stop(ctx);
+      completed = await VpnController.stop(ctx);
     } catch (_) {}
     if (request !== this.stopRequest) { return; }
+    if (!completed) {
+      promptAction.showToast({ message: UiText.get($r('app.string.entry_disconnect_unconfirmed')), duration: 3000 });
+    }
   }
 
   private async toggle(): Promise<void> {
     AppRuntime.cancelRestore();
     const ctx = getContext(this) as common.UIAbilityContext;
     if (this.status === VpnStatus.Disconnected) {
+      if (VpnController.stopUnconfirmed()) {
+        this.stopVpn(ctx);
+        return;
+      }
       const file = ProfileStore.getActiveFile(ctx);
       if (file.length === 0) {
         this.tabJump = 1;
@@ -389,30 +397,25 @@ export struct HomePage {
     this.aiSaving = true;
     const ctx = getContext(this) as common.UIAbilityContext;
     const file = this.activeFile;
-    const prevRouting = ProfileStore.getProfileRouting(ctx, file);
     try {
-      const updated = ProfileStore.updateProfileRouting(ctx, file, { aiPolicy: nextPolicy });
-      this.aiPolicyMode = updated.aiPolicy.mode;
-      this.aiFixedProxy = updated.aiPolicy.fixedProxy ?? '';
-      this.aiServiceOverrides = updated.aiPolicy.serviceOverrides ?? {};
+      const outcome = await ManagedRouting.updateAiPolicy(ctx, file, nextPolicy);
+      const current = ProfileStore.getProfileRouting(ctx, file);
+      this.aiPolicyMode = current.aiPolicy.mode;
+      this.aiFixedProxy = current.aiPolicy.fixedProxy ?? '';
+      this.aiServiceOverrides = current.aiPolicy.serviceOverrides ?? {};
       this.profileRevision++;
-      if (this.status === VpnStatus.Connected) {
-        const ok = await ManagedRouting.reloadActiveProfile(ctx, file);
-        if (ok) {
-          this.managedReloadError = '';
+      if (outcome === 'applied') {
+        this.managedReloadError = '';
+        if (this.status === VpnStatus.Connected) {
           this.refreshManagedStatus();
           promptAction.showToast({ message: UiText.get($r('app.string.home_ai_applied')), duration: 1500 });
         } else {
-          const reverted = ProfileStore.updateProfileRouting(ctx, file, { aiPolicy: prevRouting.aiPolicy });
-          this.aiPolicyMode = reverted.aiPolicy.mode;
-          this.aiFixedProxy = reverted.aiPolicy.fixedProxy ?? '';
-          this.aiServiceOverrides = reverted.aiPolicy.serviceOverrides ?? {};
-          this.profileRevision++;
-          this.managedReloadError = UiText.get($r('app.string.home_ai_reload_failed_error'));
-          promptAction.showToast({ message: UiText.get($r('app.string.home_ai_reload_reverted')), duration: 2500 });
+          promptAction.showToast({ message: UiText.get($r('app.string.home_ai_saved_offline')), duration: 1500 });
         }
       } else {
-        promptAction.showToast({ message: UiText.get($r('app.string.home_ai_saved_offline')), duration: 1500 });
+        this.managedReloadError = outcome === 'unknown' ? UiText.get($r('app.string.profile_apply_unknown')) :
+          UiText.get($r('app.string.home_ai_reload_failed_error'));
+        promptAction.showToast({ message: UiText.get($r('app.string.home_ai_reload_reverted')), duration: 2500 });
       }
     } catch (_) {
       promptAction.showToast({ message: UiText.get($r('app.string.failure_save')), duration: 2000 });
@@ -456,6 +459,7 @@ export struct HomePage {
     if (this.status === VpnStatus.Connected) { return UiText.get($r('app.string.state_connected')); }
     if (this.status === VpnStatus.Connecting) { return UiText.get($r('app.string.state_connecting')); }
     if (this.status === VpnStatus.Disconnecting) { return UiText.get($r('app.string.state_disconnecting')); }
+    if (VpnController.stopUnconfirmed()) { return UiText.get($r('app.string.entry_disconnect_incomplete')); }
     return this.startFailed ? UiText.get($r('app.string.state_connect_failed')) : UiText.get($r('app.string.state_disconnected'));
   }
 
@@ -463,6 +467,7 @@ export struct HomePage {
     if (this.status === VpnStatus.Connected) { return UiText.get($r('app.string.state_connected_actions')); }
     if (this.status === VpnStatus.Connecting) { return UiText.get($r('app.string.state_system_connecting')); }
     if (this.status === VpnStatus.Disconnecting) { return UiText.get($r('app.string.state_system_disconnecting')); }
+    if (VpnController.stopUnconfirmed()) { return UiText.get($r('app.string.entry_retry_disconnect')); }
     return this.startFailed ? UiText.get($r('app.string.state_retry_diagnostics')) : UiText.get($r('app.string.state_ready_connect'));
   }
 
@@ -697,7 +702,8 @@ export struct HomePage {
 
       // 主按钮位置稳定：无订阅显示“导入订阅”，有订阅显示“连接 / 断开”。
       Button(!this.hasProfile ? UiText.get($r('app.string.action_add_profile')) :
-        (this.status === VpnStatus.Disconnected ? UiText.get($r('app.string.action_connect_vpn')) :
+        (this.status === VpnStatus.Disconnected ? (VpnController.stopUnconfirmed() ?
+          UiText.get($r('app.string.entry_disconnect_incomplete')) : UiText.get($r('app.string.action_connect_vpn'))) :
           (this.status === VpnStatus.Connecting ? UiText.get($r('app.string.action_cancel_connect')) :
             (this.status === VpnStatus.Disconnecting ? UiText.get($r('app.string.state_disconnecting')) :
               UiText.get($r('app.string.action_disconnect'))))))

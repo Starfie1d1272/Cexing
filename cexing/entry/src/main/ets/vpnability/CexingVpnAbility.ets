@@ -79,7 +79,6 @@ interface UserOverrides {
   /** 内核日志是否落盘 mihomo.log（false=仅系统 hilog；wrapper 消费，不进 mihomo 配置） */
   logToFile: boolean;
   aiPolicy?: AiPolicy;
-  manualOnlyProxies?: string[];
   directDns?: string[];
 }
 
@@ -328,9 +327,6 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       if (s.aiPolicy !== undefined && s.aiPolicy !== null) {
         overrides.aiPolicy = s.aiPolicy;
       }
-      if (Array.isArray(s.manualOnlyProxies)) {
-        overrides.manualOnlyProxies = s.manualOnlyProxies.filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0);
-      }
       if (Array.isArray(s.directDns)) {
         overrides.directDns = s.directDns.filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0);
       }
@@ -342,6 +338,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       const selected = await this.buildCoreConfig();
       activeFile = selected.file;
       let usedLkg = selected.isLkg;
+      let verifiedContent = selected.content;
 
       this.startupPhase = 'core-start';
       let startErr: string = await core.startTun(fd, selected.content, overridesJson);
@@ -351,6 +348,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
         if (lkg !== null && lkg.length > 0) {
           Logger.warn(TAG, `current snapshot failed (${activeFile}), falling back to LKG`);
           usedLkg = true;
+          verifiedContent = lkg;
           startErr = await core.startTun(fd, lkg, overridesJson);
         }
       }
@@ -359,11 +357,12 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
         throw new Error(startErr);
       }
       this.coreStarted = true;
-      if (!usedLkg && activeFile.length > 0) {
+      if (activeFile.length > 0) {
         try {
-          ProfileStore.markVerified(this.context, activeFile);
+          // Persist exactly the snapshot Go validated, never a newer file that arrived meanwhile.
+          ProfileStore.markVerifiedContent(this.context, activeFile, verifiedContent);
         } catch (e) {
-          Logger.warn(TAG, `markVerified failed: ${(e as Error).message ?? JSON.stringify(e)}`);
+          Logger.warn(TAG, `markVerifiedContent failed: ${(e as Error).message ?? JSON.stringify(e)}`);
         }
       }
       Logger.info(TAG, 'mihomo core started, TUN handed over');

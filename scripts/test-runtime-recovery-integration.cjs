@@ -6,7 +6,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('./ci/transpile-arkts.cjs');
 const root = process.argv[2] || path.join(__dirname, '..');
-const flush = () => new Promise(resolve => setImmediate(resolve));
+const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
+const SESSION = '0123456789abcdef0123456789abcdef';
+const DIGEST = 'a'.repeat(64);
+const active = () => ({ status: 'active', session: SESSION, configDigest: DIGEST });
+const inactive = () => ({ status: 'inactive', session: '', configDigest: '' });
 
 function load(name, modules, timers) {
   const source = fs.readFileSync(path.join(root, 'cexing/entry/src/main/ets/lib', name + '.ets'), 'utf8');
@@ -41,22 +45,21 @@ function fixture() {
     './CoreApi': {
       CoreApi: {
         bindContext() {},
-        isAlive: () => new Promise(resolve => probes.push(resolve)),
-        getControllerSession: async () => '0123456789abcdef0123456789abcdef'
+        getSessionState: () => new Promise(resolve => probes.push(resolve))
       }
     },
     './ProfileStore': {
       ProfileStore: {
         getActiveFile: () => '',
-        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' } })
       }
     },
     './ManagedRouting': {
       ManagedRouting: {
+        bindVpnState() {},
         buildStartupHostSettings: s => JSON.stringify({
           mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile
-        }),
-        lockAutoStrategyIfNeeded: async () => null
+        })
       }
     },
     './Settings': { Settings: { load: () => settings } },
@@ -73,15 +76,15 @@ function fixture() {
     './ProfileStore': {
       ProfileStore: {
         getActiveFile: () => '',
-        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' } })
       }
     },
     './ManagedRouting': {
       ManagedRouting: {
+        bindVpnState() {},
         buildStartupHostSettings: s => JSON.stringify({
           mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile
-        }),
-        lockAutoStrategyIfNeeded: async () => null
+        })
       }
     },
     './Settings': { Settings: { load: () => settings } },
@@ -107,7 +110,7 @@ function fixture() {
     f.runtime.initialize(context);
     if (cancel === 'explicit') f.runtime.cancelRestore();
     else f.runtime.abilityDestroyed(context);
-    f.probes[0](true);
+    f.probes[0](active());
     await flush();
     assert.equal(f.VpnController.status, f.VpnStatus.Disconnected, `${cancel}: late alive must not commit Connected`);
     assert.equal(f.calls.backgroundStart, 0, `${cancel}: old probe must not start services`);
@@ -120,10 +123,10 @@ function fixture() {
     let ready = 0;
     f.runtime.initialize(fresh, () => ready++);
     f.runtime.abilityDestroyed(old);
-    f.probes[0](true);
+    f.probes[0](active());
     await flush();
     assert.equal(f.VpnController.status, f.VpnStatus.Disconnected, 'Old initialization result must be suppressed');
-    f.probes[1](true);
+    f.probes[1](active());
     await flush();
     assert.equal(f.VpnController.status, f.VpnStatus.Connected, 'Old Ability destruction must preserve fresh probe');
     assert.equal(ready, 1, 'Connected recovery must still complete runtime initialization');
@@ -139,11 +142,11 @@ function fixture() {
     assert.deepEqual(Array.from(f.backoff), [2000, 15000, 60000, 300000], 'Wave 1B backoff schedule');
     f.runtime.initialize({});
     f.runtime.initialize({});
-    f.probes[1](false);
+    f.probes[1](inactive());
     await flush();
     assert.equal(f.timers.size, 1, 'Fresh disconnected result must schedule 2s backoff restore');
     assert.equal(Array.from(f.timers.values())[0].delay, 2000);
-    f.probes[0](true);
+    f.probes[0](active());
     await flush();
     assert.equal(f.VpnController.status, f.VpnStatus.Disconnected);
     assert.equal(f.timers.size, 1, 'Older alive result must not cancel newer restore');

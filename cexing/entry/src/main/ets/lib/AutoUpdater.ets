@@ -79,7 +79,7 @@ export namespace AutoUpdater {
     if (!Settings.load(context).autoUpdate) {
       return;
     }
-    if (!(await CoreApi.isAlive())) {
+    if ((await CoreApi.getSessionState()).status !== 'active') {
       return;
     }
     if (attempt !== generation) {
@@ -102,16 +102,15 @@ export namespace AutoUpdater {
     const current = (): boolean => attempt === generation && Settings.load(context).autoUpdate &&
       ProfileStore.getActiveFile(context) === active && ProfileStore.updateState(context, active).id === state.id;
     try {
-      const candidate = await ProfileStore.downloadFromOrigin(context, active);
+      const outcome = await ManagedRouting.updateProfileFromOrigin(context, active, current, false);
       if (!current()) { return; }
-      ProfileStore.commitDownloaded(context, active, candidate);
-      const reloaded = await ManagedRouting.reloadActiveProfile(context, active);
-      if (!current()) { return; }
-      if (!reloaded) {
+      if (outcome !== 'applied') {
         state.failedAt = Date.now();
         ProfileStore.saveUpdateState(context, active, state);
-        AppStorage.setOrCreate('managedReloadError', '订阅更新后未能应用（可能移除了已固定 AI 节点），已保持当前运行配置');
-        Logger.warn(TAG, 'auto update downloaded but hot reload failed; keeping current runtime');
+        AppStorage.setOrCreate('managedReloadError', outcome === 'unknown' ?
+          '订阅更新应用结果未确认，已保持当前运行配置' :
+          '订阅更新后未能应用（可能移除了已固定 AI 节点），已保持当前运行配置');
+        Logger.warn(TAG, `auto update not applied (${outcome}); keeping current runtime`);
         return;
       }
       state.succeededAt = Date.now();

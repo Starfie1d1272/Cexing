@@ -64,16 +64,20 @@ export struct TrafficPage {
       return;
     }
     const ctx = getContext(this) as common.UIAbilityContext;
-    TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
+    TrafficLedger.sample(ctx, VpnController.trafficSession(),
+      (): boolean => this.visible && this.appForeground && this.status === VpnStatus.Connected &&
+        VpnController.trafficSession().length > 0).catch(() => {});
     this.watcher.start('/traffic', (msg: TrafficMsg) => {
       if (this.visible) {
         this.upRate = formatRate(msg.up);
         this.downRate = formatRate(msg.down);
       }
-    });
+    }, (): boolean => this.visible && this.appForeground);
     this.pollTimer = setInterval(() => {
       if (this.visible && this.status === VpnStatus.Connected) {
-        TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
+        TrafficLedger.sample(ctx, VpnController.trafficSession(),
+      (): boolean => this.visible && this.appForeground && this.status === VpnStatus.Connected &&
+        VpnController.trafficSession().length > 0).catch(() => {});
       }
     }, 5000);
   }

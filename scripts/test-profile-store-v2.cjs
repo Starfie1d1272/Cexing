@@ -109,5 +109,23 @@ assert.equal(ProfileStore.list(ctx)[0].verified, false);
 assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml').toString('utf8'), v2);
 assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml.lkg').toString('utf8'), v1);
 
-console.log('PASS: profiles-v2 isolation, atomic replace, LKG preservation, and zero UI libentry.so');
+// Startup/reload verified snapshot must not mark a newer current snapshot or overwrite it late.
+const v3 = 'proxies:\n  - {name: n3, type: direct}\n';
+assert.equal(ProfileStore.markVerifiedContent(ctx, 'test.yaml', v1), true);
+assert.equal(ProfileStore.list(ctx)[0].verified, false, 'older verified snapshot must not mark newer current verified');
+assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml').toString('utf8'), v2);
+assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml.lkg').toString('utf8'), v1);
+assert.equal(ProfileStore.markVerifiedContent(ctx, 'test.yaml', v2), true);
+assert.equal(ProfileStore.list(ctx)[0].verified, true);
+assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml.lkg').toString('utf8'), v2);
+const meta = { origin: '', sub: { upload: 0, download: 0, total: 0, expire: 0 }, updatedAt: 2 };
+assert.equal(ProfileStore.commitVerifiedCandidate(ctx, 'test.yaml', { content: v3, meta }, v1), false,
+  'stale base must not overwrite newer current content');
+assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml').toString('utf8'), v2);
+assert.equal(ProfileStore.commitVerifiedCandidate(ctx, 'test.yaml', { content: v3, meta }, v2), true);
+assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml').toString('utf8'), v3);
+assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml.lkg').toString('utf8'), v3);
+assert.equal(ProfileStore.list(ctx)[0].verified, true);
+
+console.log('PASS: profiles-v2 isolation, atomic replace, verified snapshot LKG race, and zero UI libentry.so');
 })().catch(error => { console.error(error); process.exitCode = 1; });

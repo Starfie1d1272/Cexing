@@ -36,7 +36,6 @@ export interface AiPolicy {
 
 export interface ProfileRoutingConfig {
   aiPolicy: AiPolicy;
-  manualOnlyProxies: string[];
 }
 
 export interface ProfileMeta {
@@ -94,7 +93,6 @@ interface StoredProfileRecord {
   mtime: number;
   updateState: ProfileUpdateState;
   aiPolicy?: AiPolicy;
-  manualOnlyProxies?: string[];
 }
 
 interface StoreIndex {
@@ -239,20 +237,6 @@ export namespace ProfileStore {
     return out;
   }
 
-  function sanitizeManualOnlyList(list: string[] | undefined): string[] {
-    if (!Array.isArray(list)) { return []; }
-    const out: string[] = [];
-    for (const item of list) {
-      if (typeof item === 'string') {
-        const trimmed = item.trim();
-        if (trimmed.length > 0 && out.indexOf(trimmed) < 0) {
-          out.push(trimmed);
-        }
-      }
-    }
-    return out;
-  }
-
   export function list(context: common.Context): ProfileMeta[] {
     const idx = readIndex(context);
     const out: ProfileMeta[] = [];
@@ -271,18 +255,15 @@ export namespace ProfileStore {
     return out;
   }
 
-  /** Read per-profile Smart AI routing config. Legacy strategy field in index.json is ignored. */
+  /** Read per-profile Smart AI routing config. Legacy strategy/manual fields are ignored. */
   export function getProfileRouting(context: common.Context, file: string): ProfileRoutingConfig {
     assertValidFile(file);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec === undefined) {
-      return { aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] };
+      return { aiPolicy: { mode: 'auto' } };
     }
-    return {
-      aiPolicy: cloneAiPolicy(rec.aiPolicy),
-      manualOnlyProxies: sanitizeManualOnlyList(rec.manualOnlyProxies)
-    };
+    return { aiPolicy: cloneAiPolicy(rec.aiPolicy) };
   }
 
   /** Atomically persist per-profile routing config without affecting any other profile. */
@@ -297,14 +278,8 @@ export namespace ProfileStore {
     if (patch.aiPolicy !== undefined) {
       rec.aiPolicy = cloneAiPolicy(patch.aiPolicy);
     }
-    if (patch.manualOnlyProxies !== undefined) {
-      rec.manualOnlyProxies = sanitizeManualOnlyList(patch.manualOnlyProxies);
-    }
     writeIndex(context, idx);
-    return {
-      aiPolicy: cloneAiPolicy(rec.aiPolicy),
-      manualOnlyProxies: sanitizeManualOnlyList(rec.manualOnlyProxies)
-    };
+    return { aiPolicy: cloneAiPolicy(rec.aiPolicy) };
   }
 
   export function getMeta(context: common.Context): Record<string, ProfileMetaExt> {
@@ -419,18 +394,58 @@ export namespace ProfileStore {
     return sanitizeConfigContent(content);
   }
 
-  /** 标记当前快照已由 Go 内核验证生效，并将其保存为 LKG（上一份可用快照）。 */
-  export function markVerified(context: common.Context, file: string): void {
+  /** 保存实际通过 Go 内核验证的快照；若当前文件已被更新，不误标记新内容。 */
+  export function markVerifiedContent(context: common.Context, file: string, verifiedContent: string): boolean {
+    assertValidFile(file);
+    if (verifiedContent.length === 0) { return false; }
     const idx = readIndex(context);
     const rec = idx.profiles[file];
-    if (rec === undefined) { return; }
+    if (rec === undefined) { return false; }
     const current = itemPath(context, file);
-    if (!fileIo.accessSync(current)) { return; }
-    const content = fileIo.readTextSync(current);
-    atomicText(lkgPath(context, file), content);
-    rec.verified = true;
+    let currentContent: string | null = null;
+    try {
+      if (fileIo.accessSync(current)) { currentContent = fileIo.readTextSync(current); }
+    } catch (_) {}
+    atomicText(lkgPath(context, file), verifiedContent);
+    rec.verified = currentContent !== null && currentContent === verifiedContent;
     rec.hasLkg = true;
     writeIndex(context, idx);
+    return true;
+  }
+
+  /** 标记当前快照已由 Go 内核验证生效，并将其保存为 LKG（上一份可用快照）。 */
+  export function markVerified(context: common.Context, file: string): void {
+    try {
+      const current = itemPath(context, file);
+      if (fileIo.accessSync(current)) {
+        markVerifiedContent(context, file, fileIo.readTextSync(current));
+      }
+    } catch (_) {}
+  }
+
+  /** 仅在当前文件仍为 expectedCurrent 时提交已验证候选，避免迟到结果覆盖新内容。 */
+  export function commitVerifiedCandidate(context: common.Context, file: string, candidate: DownloadedProfile,
+    expectedCurrent: string): boolean {
+    const clean = prepareContent(candidate.content);
+    const idx = readIndex(context);
+    const rec = idx.profiles[file];
+    if (rec === undefined) { return false; }
+    const p = itemPath(context, file);
+    let actual: string | null = null;
+    try {
+      if (fileIo.accessSync(p)) { actual = fileIo.readTextSync(p); }
+    } catch (_) {}
+    if (actual === null || actual !== expectedCurrent) { return false; }
+    atomicText(lkgPath(context, file), clean);
+    atomicText(p, clean);
+    rec.meta = candidate.meta;
+    rec.verified = true;
+    rec.hasLkg = true;
+    rec.size = util.TextEncoder.create('utf-8').encodeInto(clean).byteLength;
+    rec.mtime = Math.floor(Date.now() / 1000);
+    writeIndex(context, idx);
+    Logger.info(TAG, `profile ${file} verified candidate committed (${rec.size} bytes)`);
+    return true;
   }
 
   function replaceProfileContent(context: common.Context, file: string, content: string,
@@ -600,8 +615,7 @@ export namespace ProfileStore {
         size: written,
         mtime: Math.floor(Date.now() / 1000),
         updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 },
-        aiPolicy: { mode: 'auto' },
-        manualOnlyProxies: []
+        aiPolicy: { mode: 'auto' }
       };
       if (idx.active.length === 0) { idx.active = file; }
       writeIndex(context, idx);

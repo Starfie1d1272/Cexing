@@ -7,7 +7,6 @@ export interface ConnectionReport {
   label: string;
   reportedAt: string;
   verifiedAt: number;
-  stopUnknown: boolean;
   action: string;
 }
 
@@ -38,10 +37,6 @@ export namespace ConnectionCards {
     finally { syncingShortcuts = false; }
   }
 
-  function actionFor(label: string, stopUnknown: boolean): string {
-    return stopUnknown || label === '已连接' || label === '连接中' || label === '断开中' ? 'disconnect' : 'connect';
-  }
-
   function write(ctx: common.Context, name: string, data: string): void {
     const path = `${ctx.filesDir}/${name}`;
     const file = fileIo.openSync(path + '.tmp', fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
@@ -51,16 +46,20 @@ export namespace ConnectionCards {
 
   export function read(ctx: common.Context): ConnectionReport {
     try {
-      const value = JSON.parse(fileIo.readTextSync(`${ctx.filesDir}/${REPORT}`)) as ConnectionReport;
-      if (typeof value.label === 'string' && typeof value.reportedAt === 'string' &&
-        typeof value.stopUnknown === 'boolean') {
-        const verifiedAt = typeof value.verifiedAt === 'number' && Number.isFinite(value.verifiedAt) &&
-          value.verifiedAt > 0 ? value.verifiedAt : 0;
-        return { label: value.label, reportedAt: value.reportedAt, verifiedAt,
-          stopUnknown: value.stopUnknown, action: actionFor(value.label, value.stopUnknown) };
+      const value = JSON.parse(fileIo.readTextSync(`${ctx.filesDir}/${REPORT}`)) as Record<string, Object>;
+      const label = value['label'];
+      const reportedAt = value['reportedAt'];
+      const action = value['action'];
+      if (typeof label === 'string' && typeof reportedAt === 'string' && typeof action === 'string' &&
+        (action === 'connect' || action === 'disconnect')) {
+        const rawVerified = value['verifiedAt'];
+        const verifiedAt = typeof rawVerified === 'number' && Number.isFinite(rawVerified) &&
+          rawVerified > 0 ? rawVerified : 0;
+        const actionText: string = action === 'disconnect' ? 'disconnect' : 'connect';
+        return { label: label, reportedAt: reportedAt, verifiedAt, action: actionText };
       }
     } catch (_) {}
-    return { label: '未连接', reportedAt: '', verifiedAt: 0, stopUnknown: false, action: 'connect' };
+    return { label: '未连接', reportedAt: '', verifiedAt: 0, action: 'connect' };
   }
 
   function ids(ctx: common.Context): string[] {
@@ -91,13 +90,14 @@ export namespace ConnectionCards {
       .catch(() => Logger.warn('card', 'form update unavailable'));
   }
 
-  export function publish(ctx: common.Context, label: string, stopUnknown: boolean): void {
-    const key = `${label}|${stopUnknown}`;
+  export function publish(ctx: common.Context, label: string, action: string): void {
+    const safeAction = action === 'disconnect' ? 'disconnect' : 'connect';
+    const key = `${label}|${safeAction}`;
     if (key === lastPublishedKey) {
       return;
     }
-    const report: ConnectionReport = { label, reportedAt: new Date().toLocaleString(), verifiedAt: Date.now(), stopUnknown,
-      action: actionFor(label, stopUnknown) };
+    const report: ConnectionReport = { label, reportedAt: new Date().toLocaleString(), verifiedAt: Date.now(),
+      action: safeAction };
     syncShortcuts(report.action);
     try {
       write(ctx, REPORT, JSON.stringify(report));

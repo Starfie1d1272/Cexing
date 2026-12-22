@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('./ci/transpile-arkts.cjs');
-const sandbox = {exports:{},require:()=>({})};
+const sandbox = {exports:{},require:name=>name==='./ManagedRouting'?{ManagedRouting:{bindVpnState(){}}}:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('cexing/entry/src/main/ets/lib/VpnController.ets','utf8')).outputText,sandbox);
 const {buildVpnRoutes,vpnRouteExceptions}=sandbox.exports;
 assert.deepEqual(Array.from(vpnRouteExceptions()),[],'Wave 1B removes default HTTPDNS route exceptions');

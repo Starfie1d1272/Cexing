@@ -6,6 +6,7 @@
 import { http, webSocket } from '@kit.NetworkKit';
 import { Logger } from './Logger';
 import { util } from '@kit.ArkTS';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { application, common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 
@@ -66,10 +67,29 @@ export interface ConfigsResp {
 }
 
 export type ConfigApplyResult = 'applied' | 'rejected' | 'unknown';
+export type CoreSessionStatus = 'unreachable' | 'inactive' | 'active';
+
+export interface CoreSessionState {
+  status: CoreSessionStatus;
+  session: string;
+  configDigest: string;
+}
+
+interface HttpResult {
+  kind: 'ok' | 'rejected' | 'transport';
+  code: number;
+  text: string;
+}
 
 interface ConnectionsResp {
   downloadTotal: number;
   uploadTotal: number;
+}
+
+interface ConfigApplyBody {
+  payload: string;
+  expectedSession: string;
+  overrides?: string;
 }
 
 export interface TrafficMsg {
@@ -101,10 +121,11 @@ export namespace CoreApi {
   }
 
 
-  async function request(method: http.RequestMethod, path: string, body?: string | ArrayBuffer, contentType: string = 'application/json'): Promise<string | null> {
+  async function send(method: http.RequestMethod, path: string, body?: string | ArrayBuffer,
+    contentType: string = 'application/json'): Promise<HttpResult> {
     const access = getControllerAccess();
     if (access === null) {
-      return null;
+      return { kind: 'transport', code: 0, text: '' };
     }
     const req = http.createHttp();
     try {
@@ -115,17 +136,24 @@ export namespace CoreApi {
         connectTimeout: TIMEOUT,
         readTimeout: TIMEOUT
       });
+      const text = typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result ?? '');
       if (resp.responseCode >= 200 && resp.responseCode < 300) {
-        return typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result);
+        return { kind: 'ok', code: resp.responseCode, text: text };
       }
       Logger.warn(TAG, `${method} request rejected (${resp.responseCode})`);
-      return null;
-    } catch (e) {
+      return { kind: 'rejected', code: resp.responseCode, text: text };
+    } catch (_) {
       Logger.warn(TAG, `${method} request failed`);
-      return null;
+      return { kind: 'transport', code: 0, text: '' };
     } finally {
       req.destroy();
     }
+  }
+
+  async function request(method: http.RequestMethod, path: string, body?: string | ArrayBuffer,
+    contentType: string = 'application/json'): Promise<string | null> {
+    const result = await send(method, path, body, contentType);
+    return result.kind === 'ok' ? result.text : null;
   }
 
   /** Startup UI degradation report; API readiness is independent of this status. */
@@ -141,18 +169,43 @@ export namespace CoreApi {
     }
   }
 
-  /** Non-secret Controller generation; distinguishes a new core from old page sessions. */
-  export async function getControllerSession(): Promise<string | null> {
-    const result = await request(http.RequestMethod.GET, '/ohos/session');
+  /** Authenticated session authority: active only after config applied and gVisor TUN created. */
+  export async function getSessionState(): Promise<CoreSessionState> {
+    const result = await send(http.RequestMethod.GET, '/ohos/session');
+    if (result.kind !== 'ok') {
+      return { status: 'unreachable', session: '', configDigest: '' };
+    }
+    try {
+      const parsed = JSON.parse(result.text) as Record<string, Object>;
+      if (parsed['active'] === false) {
+        return { status: 'inactive', session: '', configDigest: '' };
+      }
+      const session = parsed['session'];
+      const digest = parsed['configDigest'];
+      if (parsed['active'] === true && typeof session === 'string' && /^[0-9a-f]{32}$/.test(session) &&
+        typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)) {
+        return { status: 'active', session: session, configDigest: digest };
+      }
+    } catch (_) {}
+    return { status: 'unreachable', session: '', configDigest: '' };
+  }
+
+  /** Version is display metadata only; readiness is exclusively derived from /ohos/session. */
+  export async function getVersion(): Promise<string | null> {
+    const result = await request(http.RequestMethod.GET, '/version');
     if (result === null) { return null; }
     try {
-      const session = (JSON.parse(result) as Record<string, string>)['session'];
-      return typeof session === 'string' && /^[0-9a-f]{32}$/.test(session) ? session : null;
+      const version = (JSON.parse(result) as Record<string, Object>)['version'];
+      return typeof version === 'string' && version.length > 0 && version.length <= 64 ? version : null;
     } catch (_) { return null; }
   }
 
-  export async function isAlive(): Promise<boolean> {
-    return (await request(http.RequestMethod.GET, '/version')) !== null;
+  export async function configurationIdentity(content: string, overrides: string): Promise<string> {
+    const bytes = util.TextEncoder.create('utf-8').encodeInto(content + '\n--cexing-overrides--\n' + overrides);
+    const md = cryptoFramework.createMd('SHA256');
+    await md.update({ data: bytes });
+    const digest = await md.digest();
+    return Array.from(digest.data).map((b: number) => b.toString(16).padStart(2, '0')).join('');
   }
 
   /** 请求内核在低内存信号下立即归还空闲堆内存（内核侧 10s 节流）。 */
@@ -211,32 +264,15 @@ export namespace CoreApi {
   }
 
   /** A transport failure cannot establish whether the core accepted the request. */
-  export async function applyConfigText(content: string, expectedSession?: string, overrides?: string): Promise<ConfigApplyResult> {
-    const access = getControllerAccess();
-    if (access === null) { return 'unknown'; }
-    const req = http.createHttp();
-    try {
-      const body: Record<string, string> = {};
-      body['payload'] = content;
-      if (expectedSession !== undefined && expectedSession.length > 0) {
-        body['expectedSession'] = expectedSession;
-      }
-      if (overrides !== undefined) {
-        body['overrides'] = overrides;
-      }
-      const resp = await req.request(BASE + '/configs?force=true', {
-        method: http.RequestMethod.PUT,
-        header: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${access.secret}` },
-        extraData: JSON.stringify(body),
-        connectTimeout: TIMEOUT,
-        readTimeout: TIMEOUT
-      });
-      return resp.responseCode >= 200 && resp.responseCode < 300 ? 'applied' : 'rejected';
-    } catch (_) {
-      return 'unknown';
-    } finally {
-      req.destroy();
-    }
+  export async function applyConfigText(content: string, expectedSession: string,
+    overrides?: string): Promise<ConfigApplyResult> {
+    if (!/^[0-9a-f]{32}$/.test(expectedSession)) { return 'rejected'; }
+    const body: ConfigApplyBody = { payload: content, expectedSession: expectedSession };
+    if (overrides !== undefined) { body.overrides = overrides; }
+    const result = await send(http.RequestMethod.PUT, '/configs', JSON.stringify(body));
+    if (result.kind === 'ok') { return 'applied'; }
+    if (result.kind === 'rejected') { return 'rejected'; }
+    return 'unknown';
   }
 
   /** Read-only managed routing snapshot from Go (GET /ohos/managed-status). */
@@ -280,10 +316,15 @@ export namespace CoreApi {
     } catch (_) { return null; }
   }
 
-  /** 通用流订阅（/traffic /logs）：mihomo 流端点支持 WebSocket upgrade */
+  /**
+   * 原生页面只消费可见的 /traffic 流；面板在 ArkWeb 内自管连接。
+   * 服务端仅写文本帧、从不读取控制帧，SDK 默认 30s ping + 30s pong 超时会在
+   * 约 60s 关闭连接；本机回环关闭客户端心跳（pingInterval=0）。
+   */
   export class StreamWatcher<T> {
     private ws: webSocket.WebSocket | null = null;
     private cb: (msg: T) => void = () => {};
+    private isVisible: () => boolean = () => true;
     private path: string = '';
     private stopped: boolean = true;
     private gotFirst: boolean = false;
@@ -291,9 +332,9 @@ export namespace CoreApi {
     private trafficDeadline: number = -1;
     private generation: number = 0;
 
-    start(path: string, cb: (msg: T) => void): void {
-      // Do not accept caller-supplied tokens/URLs which could enter logs or history.
-      if (!/^\/(traffic|memory|connections|logs)(\?level=(debug|info|warning|error|silent))?$/.test(path)) {
+    start(path: string, cb: (msg: T) => void, visible?: () => boolean): void {
+      // Only the native visible traffic page may open a stream to the local controller.
+      if (!/^\/traffic$/.test(path)) {
         return;
       }
       if (!this.stopped && this.path === path) {
@@ -303,7 +344,16 @@ export namespace CoreApi {
       this.stopped = false;
       this.path = path;
       this.cb = cb;
+      this.isVisible = visible ?? ((): boolean => true);
       this.connect(this.generation);
+    }
+
+    private visibility(): string {
+      try {
+        return this.isVisible() ? 'visible' : 'hidden';
+      } catch (_) {
+        return 'hidden';
+      }
     }
 
     private retry(generation: number): void {
@@ -336,6 +386,16 @@ export namespace CoreApi {
       }
     }
 
+    private safeCloseReason(reason: string | undefined): string {
+      if (typeof reason !== 'string' || reason.length === 0) { return 'none'; }
+      return /^[A-Za-z0-9 _.-]{1,32}$/.test(reason) ? reason : 'other';
+    }
+
+    private safeErrorCategory(error: Object | undefined): string {
+      const code = error !== null && error !== undefined ? (error as Record<string, Object>)['code'] : undefined;
+      return typeof code === 'number' && Number.isInteger(code) && Math.abs(code) <= 2147483647 ? `code=${code}` : 'category=transport';
+    }
+
     private connect(generation: number): void {
       if (this.stopped || generation !== this.generation) {
         return;
@@ -343,14 +403,15 @@ export namespace CoreApi {
       this.releaseSocket();
       const access = getControllerAccess();
       if (access === null) {
+        Logger.warn(TAG, `ws credentials unavailable visibility=${this.visibility()}`);
         this.retry(generation);
         return;
       }
       const ws = webSocket.createWebSocket();
       this.ws = ws;
-      ws.on('open', () => {
+      ws.on('open', (_err: Object) => {
         if (this.ws === ws && generation === this.generation) {
-          Logger.info(TAG, 'ws open');
+          Logger.info(TAG, `ws open visibility=${this.visibility()}`);
         }
       });
       ws.on('message', (_err: Object, value: string | ArrayBuffer) => {
@@ -387,16 +448,27 @@ export namespace CoreApi {
         this.releaseSocket();
         this.retry(generation);
       };
-      ws.on('close', reconnect);
-      ws.on('error', () => {
-        Logger.warn(TAG, 'ws connection failed');
+      ws.on('close', (_err: Object, result?: webSocket.CloseResult) => {
+        if (this.ws !== ws || generation !== this.generation || this.stopped) { return; }
+        const code = result !== undefined && typeof result.code === 'number' && Number.isInteger(result.code) ? result.code : 0;
+        Logger.info(TAG, `ws close code=${code} reason=${this.safeCloseReason(result?.reason)} visibility=${this.visibility()}`);
+        reconnect();
+      });
+      ws.on('error', (err?: Object) => {
+        if (this.ws !== ws || generation !== this.generation || this.stopped) { return; }
+        Logger.warn(TAG, `ws error ${this.safeErrorCategory(err)} visibility=${this.visibility()}`);
         reconnect();
       });
       this.armTrafficDeadline(ws, generation);
+      // pingInterval=0 disables SDK control-frame heartbeat on the local loopback stream.
       ws.connect(access.wsBase + this.path, {
-        header: { 'Authorization': `Bearer ${access.secret}` }
+        header: { 'Authorization': `Bearer ${access.secret}` },
+        pingInterval: 0
       }).catch(() => {
-        reconnect();
+        if (this.ws === ws && generation === this.generation && !this.stopped) {
+          Logger.warn(TAG, `ws connect failed category=transport visibility=${this.visibility()}`);
+          reconnect();
+        }
       });
     }
 
@@ -406,6 +478,7 @@ export namespace CoreApi {
       this.trafficDeadline = setTimeout(() => {
         if (this.stopped || this.ws !== ws || generation !== this.generation) { return; }
         this.trafficDeadline = -1;
+        Logger.warn(TAG, `ws idle timeout category=no-data visibility=${this.visibility()}`);
         this.releaseSocket();
         this.retry(generation);
       }, 5000);

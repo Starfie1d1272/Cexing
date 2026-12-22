@@ -255,7 +255,7 @@ export struct ProfilePage {
     if (VpnController.status !== VpnStatus.Disconnected && VpnController.status !== VpnStatus.Connected) {
       this.importError = UiText.get($r('app.string.profile_connection_busy')); return;
     }
-    if (VpnController.needsStop()) {
+    if (VpnController.stopUnconfirmed()) {
       this.importError = UiText.get($r('app.string.profile_connection_unconfirmed')); return;
     }
     const file = this.importedFile;
@@ -270,31 +270,26 @@ export struct ProfilePage {
     this.activating = true;
     this.importError = '';
     AppRuntime.cancelRestore();
-    const prevActive = ProfileStore.getActiveFile(context);
     try {
-      ProfileStore.setActive(context, file);
-      this.profileRevision++;
+      const outcome = await ManagedRouting.activateProfile(context, file);
       if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
         this.sheetMode !== SHEET_READY) { return; }
-      if (VpnController.status === VpnStatus.Connected) {
-        const ok = await ManagedRouting.reloadActiveProfile(context, file);
-        if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
-          this.sheetMode !== SHEET_READY) { return; }
-        if (!ok) {
-          if (prevActive.length > 0 && prevActive !== file) {
-            ProfileStore.setActive(context, prevActive);
-            this.changed();
-          }
+      if (outcome !== 'applied') {
+        if (outcome === 'unknown') {
+          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_apply_unknown')));
+          this.importError = UiText.get($r('app.string.profile_apply_unknown'));
+        } else {
           AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_switch_reload_failed')));
           this.importError = UiText.get($r('app.string.profile_reload_failed_check'));
-          return;
         }
-        AppStorage.setOrCreate('managedReloadError', '');
-        AppStorage.setOrCreate('managedStatusEpoch', Date.now());
-      } else if (VpnController.status === VpnStatus.Disconnected) {
+        return;
+      }
+      this.profileRevision++;
+      AppStorage.setOrCreate('managedReloadError', '');
+      if (VpnController.status === VpnStatus.Disconnected) {
         if (!this.activationPageCurrent(request, page, tab, paths) || !this.showSheet ||
           this.sheetMode !== SHEET_READY || ProfileStore.getActiveFile(context) !== file) { return; }
-        if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
+        if (VpnController.status !== VpnStatus.Disconnected || VpnController.stopUnconfirmed()) {
           this.importError = UiText.get($r('app.string.profile_connection_changed')); return;
         }
         if (!VpnController.start(context)) {
@@ -319,25 +314,24 @@ export struct ProfilePage {
     const tab = this.currentVisibleTab;
     const paths = this.navStack.getAllPathName();
     const context = getContext(this) as common.UIAbilityContext;
-    const prevActive = ProfileStore.getActiveFile(context);
     try {
-      ProfileStore.setActive(context, p.file);
-      if (VpnController.status === VpnStatus.Connected) {
-        const ok = await ManagedRouting.reloadActiveProfile(context, p.file);
-        if (!ok) {
-          if (prevActive.length > 0 && prevActive !== p.file) {
-            ProfileStore.setActive(context, prevActive);
-            this.changed();
-          }
-          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_switch_reload_failed')));
+      const outcome = await ManagedRouting.activateProfile(context, p.file);
+      if (outcome !== 'applied') {
+        if (outcome === 'unknown') {
+          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_apply_unknown')));
           if (this.activationPageCurrent(request, page, tab, paths)) {
-            this.toast(UiText.get($r('app.string.profile_reload_failed_kept')));
+            this.toast(UiText.get($r('app.string.profile_apply_unknown')));
           }
           return;
         }
-        AppStorage.setOrCreate('managedReloadError', '');
-        AppStorage.setOrCreate('managedStatusEpoch', Date.now());
+        AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_switch_reload_failed')));
+        if (this.activationPageCurrent(request, page, tab, paths)) {
+          this.toast(UiText.get($r('app.string.profile_reload_failed_kept')));
+        }
+        return;
       }
+      AppStorage.setOrCreate('managedReloadError', '');
+      this.profileRevision++;
       if (this.activationPageCurrent(request, page, tab, paths)) {
         this.toast(UiText.get($r('app.string.profile_selected'), p.name));
       }
@@ -385,22 +379,24 @@ export struct ProfilePage {
       (this.detailFile.length === 0 ? this.rootVisible : this.detailOnTop());
     this.updatingFile = file;
     try {
-      const downloaded = await ProfileStore.downloadFromOrigin(context, file);
+      const activeAndConnected = ProfileStore.getActiveFile(context) === file &&
+        VpnController.status === VpnStatus.Connected;
+      const outcome = await ManagedRouting.updateProfileFromOrigin(context, file);
       if (!current()) { return; }
-      ProfileStore.commitDownloaded(context, file, downloaded);
-      if (ProfileStore.getActiveFile(context) === file && VpnController.status === VpnStatus.Connected) {
-        const ok = await ManagedRouting.reloadActiveProfile(context, file);
-        if (!current()) { return; }
-        if (ok) {
+      if (outcome === 'applied') {
+        if (activeAndConnected) {
           AppStorage.setOrCreate('managedReloadError', '');
-          AppStorage.setOrCreate('managedStatusEpoch', Date.now());
           this.toast(UiText.get($r('app.string.profile_updated')));
         } else {
-          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_update_reload_failed')));
-          this.toast(UiText.get($r('app.string.profile_update_downloaded_reload_failed')));
+          this.toast(UiText.get($r('app.string.profile_updated_saved')));
         }
+      } else if (activeAndConnected) {
+        AppStorage.setOrCreate('managedReloadError', outcome === 'unknown' ?
+          UiText.get($r('app.string.profile_apply_unknown')) :
+          UiText.get($r('app.string.profile_update_reload_failed')));
+        this.toast(UiText.get($r('app.string.profile_update_downloaded_reload_failed')));
       } else {
-        this.toast(UiText.get($r('app.string.profile_updated_saved')));
+        this.toast(UiText.get($r('app.string.profile_update_incomplete')));
       }
       this.changed();
     } catch (_) {

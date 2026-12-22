@@ -17,11 +17,11 @@ export namespace ProfileRecovery {
     try {
       await Settings.idle();
       if (!isCurrent() || epoch !== VpnController.configurationEpoch()) { return false; }
-      if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
+      if (VpnController.status !== VpnStatus.Disconnected || VpnController.stopUnconfirmed()) {
         if (!(await VpnController.stop(context, false))) { throw new Error('断开未确认，请重试'); }
       }
       if (!isCurrent()) { return false; }
-      if (VpnController.status !== VpnStatus.Disconnected || VpnController.needsStop()) {
+      if (VpnController.status !== VpnStatus.Disconnected || VpnController.stopUnconfirmed()) {
         throw new Error('连接已变化，请重试');
       }
       if (Settings.isLanPersistenceUncertain()) { throw new Error('共享设置未确认，请重试保存'); }

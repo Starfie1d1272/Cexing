@@ -6,7 +6,6 @@ import { LiveViewKeeper, BackgroundState } from './LiveViewKeeper';
 import { AutoUpdater } from './AutoUpdater';
 import { Settings } from './Settings';
 import { Logger } from './Logger';
-import { ConnectionCards } from './ConnectionCards';
 import { DiagnosticsService, DiagnosticPhase } from './DiagnosticsService';
 import { TrafficLedger } from './TrafficLedger';
 import { VpnPhase } from './VpnPhases';
@@ -131,6 +130,7 @@ export namespace AppRuntime {
 
   export function initialize(ctx: common.UIAbilityContext, onReady?: () => void): void {
     cancelRestore();
+    VpnController.bindManagedRouting();
     const generation = restoreGeneration;
     recoveryGeneration = generation;
     releaseDiagnostics();
@@ -210,7 +210,8 @@ export namespace AppRuntime {
     if (status === VpnStatus.Connected && !servicesStarted) {
       servicesStarted = true;
       startHealthTimer();
-      TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
+      TrafficLedger.sample(ctx, VpnController.trafficSession(),
+        (): boolean => VpnController.status === VpnStatus.Connected && VpnController.trafficSession().length > 0).catch(() => {});
       LiveViewKeeper.start(ctx).catch(() => Logger.warn('runtime', 'background task start failed'));
       AutoUpdater.start(ctx);
       AutoUpdater.checkAndRun(ctx).catch(() => Logger.warn('runtime', 'subscription check failed'));
@@ -232,8 +233,9 @@ export namespace AppRuntime {
     try {
       await VpnController.verify(ctx);
       if (context === ctx && VpnController.status === VpnStatus.Connected) {
-        ConnectionCards.publish(ctx, '已连接', false);
-        TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
+        TrafficLedger.sample(ctx, VpnController.trafficSession(),
+          (): boolean => VpnController.status === VpnStatus.Connected &&
+            VpnController.trafficSession().length > 0).catch(() => {});
       }
     } finally { checking = false; }
   }

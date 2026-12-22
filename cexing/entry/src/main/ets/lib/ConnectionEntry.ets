@@ -14,15 +14,18 @@ export namespace ConnectionEntry {
   let registered: boolean = false;
   let consumed: number = 0;
   let running: boolean = false;
-  let stopUnknown: boolean = false;
+
+  function desiredAction(): string {
+    if (VpnController.stopUnconfirmed() || VpnController.status === VpnStatus.Connected ||
+      VpnController.status === VpnStatus.Connecting || VpnController.status === VpnStatus.Disconnecting) {
+      return 'disconnect';
+    }
+    return 'connect';
+  }
 
   function changed(): void {
     if (context !== null && ready) {
-      stopUnknown = stopUnknown || VpnController.getLastStopCompleted() === false;
-      if (VpnController.getLastStopCompleted() === true) { stopUnknown = false; }
-      if (VpnController.status === VpnStatus.Connected && VpnController.getTunCreateObserved() &&
-        VpnController.getKernelReadyReported()) { stopUnknown = false; }
-      ConnectionCards.publish(context, label(), stopUnknown);
+      ConnectionCards.publish(context, label(), desiredAction());
     }
   }
 
@@ -32,7 +35,6 @@ export namespace ConnectionEntry {
     consumed = request;
     running = false;
     ready = false;
-    stopUnknown = ConnectionCards.read(ctx).stopUnknown;
     if (!registered) {
       registered = true;
       VpnController.onChanged(changed);
@@ -59,8 +61,6 @@ export namespace ConnectionEntry {
   // Explicit intents execute once after runtime recovery, without a second confirmation.
   export function receive(want: Want): void {
     let desired = want.parameters?.cexingConnectionAction;
-    // postCardAction's router payload is serialized under Want.parameters.params;
-    // static shortcut parameters are delivered directly on Want.parameters.
     if (desired === undefined && typeof want.parameters?.params === 'string') {
       try {
         const params = JSON.parse(want.parameters.params as string) as Record<string, Object>;
@@ -98,7 +98,7 @@ export namespace ConnectionEntry {
     if (VpnController.status === VpnStatus.Disconnecting) { return UiText.get($r('app.string.state_disconnecting')); }
     if (VpnController.status === VpnStatus.Connecting) { return UiText.get($r('app.string.state_connecting')); }
     if (VpnController.status === VpnStatus.Connected) { return UiText.get($r('app.string.state_connected')); }
-    if (stopUnknown || VpnController.getLastStopCompleted() === false) { return UiText.get($r('app.string.entry_disconnect_incomplete')); }
+    if (VpnController.stopUnconfirmed()) { return UiText.get($r('app.string.entry_disconnect_incomplete')); }
     if (VpnController.getLastStartFailure() !== null) { return UiText.get($r('app.string.state_connect_failed')); }
     return UiText.get($r('app.string.state_disconnected'));
   }
@@ -107,12 +107,10 @@ export namespace ConnectionEntry {
     consumed = expected;
     AppRuntime.cancelRestore();
     if (action === 'disconnect') {
-      if (VpnController.status === VpnStatus.Disconnected && !stopUnknown &&
-        !VpnController.needsStop()) { return ''; }
+      if (VpnController.status === VpnStatus.Disconnected && !VpnController.stopUnconfirmed()) { return ''; }
       let completed = false;
       try { completed = await VpnController.stop(ctx); } catch (_) {}
       if (context !== ctx || request !== expected) { return ''; }
-      stopUnknown = !completed;
       changed();
       return completed ? '' : UiText.get($r('app.string.entry_disconnect_unconfirmed'));
     }
@@ -122,14 +120,14 @@ export namespace ConnectionEntry {
     }
     if (VpnController.status === VpnStatus.Connected || VpnController.status === VpnStatus.Connecting) { return ''; }
     if (VpnController.status === VpnStatus.Disconnecting) { return UiText.get($r('app.string.entry_disconnecting_wait')); }
-    if (stopUnknown || VpnController.needsStop()) {
+    if (VpnController.stopUnconfirmed()) {
       return UiText.get($r('app.string.entry_retry_disconnect'));
     }
     const file = ProfileStore.getActiveFile(ctx);
     if (file.length === 0) { return UiText.get($r('app.string.entry_add_profile')); }
     if (context !== ctx || !ready || request !== expected || action !== 'connect' ||
-      VpnController.status !== VpnStatus.Disconnected || stopUnknown ||
-      VpnController.needsStop() || ProfileStore.getActiveFile(ctx) !== file) { return ''; }
+      VpnController.status !== VpnStatus.Disconnected || VpnController.stopUnconfirmed() ||
+      ProfileStore.getActiveFile(ctx) !== file) { return ''; }
     const started = VpnController.start(ctx);
     changed();
     if (!started) { return UiText.get($r('app.string.entry_start_failed')); }
