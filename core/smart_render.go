@@ -462,7 +462,6 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	if aiMode == "" {
 		aiMode = "auto"
 	}
-	aiStatus := aiMode
 	aiAutoGroupCreated := false
 	ensureAIAutoGroup := func() ([]string, bool) {
 		if len(aiAuto) > 1 || len(providerNames) > 0 {
@@ -488,22 +487,15 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 			"proxies":        []string{"REJECT"},
 			"empty-fallback": "REJECT",
 		}
-		aiStatus = "paused"
 	case "fixed":
 		aiGroup = buildSmartFixedGroup(managedAIGroup, opts.AIPolicy.FixedProxy, proxySet, providerNames)
-		aiStatus = "fixed"
 	default: // "auto"
-		choices, ok := ensureAIAutoGroup()
+		choices, _ := ensureAIAutoGroup()
 		aiGroup = map[string]any{
 			"name":           managedAIGroup,
 			"type":           "select",
 			"proxies":        choices,
 			"empty-fallback": "REJECT",
-		}
-		if ok {
-			aiStatus = "auto"
-		} else {
-			aiStatus = "needs_selection"
 		}
 	}
 	groups = append(groups, aiGroup)
@@ -530,16 +522,13 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 				// Already identical to the default AI group.
 				continue
 			}
-			choices, ok := ensureAIAutoGroup()
+			choices, _ := ensureAIAutoGroup()
 			groups = append(groups, map[string]any{
 				"name":           gName,
 				"type":           "select",
 				"proxies":        choices,
 				"empty-fallback": "REJECT",
 			})
-			if !ok {
-				aiStatus = "needs_selection"
-			}
 			serviceTargets[svcKey] = gName
 			continue
 		}
@@ -747,7 +736,7 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 		}
 	}
 
-	status := ManagedStatus{AIStatus: aiStatus, Proxies: []string{}}
+	status := ManagedStatus{Proxies: []string{}}
 	return rendered, dnsEntries, status, nil
 }
 

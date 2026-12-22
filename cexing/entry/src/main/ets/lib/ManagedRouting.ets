@@ -179,6 +179,31 @@ export namespace ManagedRouting {
     AppStorage.setOrCreate('managedStatusEpoch', Date.now());
   }
 
+  async function applyAndCommit(context: common.Context, file: string, content: string,
+    overrides: string, state: CoreSessionState, savedContent: string, savedOverrides: string,
+    commit: () => boolean, label: string): Promise<ConfigApplyResult> {
+    const outcome = await applyOnline(content, overrides, state);
+    if (outcome === 'rejected') {
+      Logger.warn(TAG, `${label} rejected for ${file}`);
+      return 'rejected';
+    }
+    if (outcome === 'unknown') {
+      Logger.warn(TAG, `${label} unknown for ${file}`);
+      return settleUnknown(context, savedContent, savedOverrides);
+    }
+    try {
+      if (!commit()) {
+        Logger.warn(TAG, `${label} commit conflict for ${file}`);
+        return settleUnknown(context, savedContent, savedOverrides);
+      }
+      markEpoch();
+      return 'applied';
+    } catch (_) {
+      Logger.warn(TAG, `${label} commit failed for ${file}`);
+      return settleUnknown(context, savedContent, savedOverrides);
+    }
+  }
+
   /**
    * Activate a profile. While connected, the target snapshot must be applied by
    * Go before it becomes active; offline activation only records selection.
@@ -209,24 +234,12 @@ export namespace ManagedRouting {
         savedOverrides = buildReloadOverrides(Settings.load(context), ProfileStore.getProfileRouting(context, previous));
       }
 
-      const outcome = await applyOnline(content, overrides, state);
-      if (outcome === 'rejected') {
-        Logger.warn(TAG, `profile activation reload rejected for ${file}`);
-        return 'rejected';
-      }
-      if (outcome === 'unknown') {
-        Logger.warn(TAG, `profile activation reload unknown for ${file}`);
-        return settleUnknown(context, savedContent, savedOverrides);
-      }
-      try {
-        ProfileStore.setActive(context, file);
-        ProfileStore.markVerifiedContent(context, file, refs.currentId);
-        markEpoch();
-        return 'applied';
-      } catch (_) {
-        Logger.warn(TAG, `profile activation commit failed for ${file}`);
-        return settleUnknown(context, savedContent, savedOverrides);
-      }
+      return applyAndCommit(context, file, content, overrides, state, savedContent, savedOverrides,
+        (): boolean => {
+          ProfileStore.setActive(context, file);
+          ProfileStore.markVerifiedContent(context, file, refs.currentId);
+          return true;
+        }, 'profile activation reload');
     });
   }
 
@@ -250,24 +263,12 @@ export namespace ManagedRouting {
       const savedOverrides = buildReloadOverrides(settings, ProfileStore.getProfileRouting(context, file));
       const candidate: ProfileRoutingConfig = { aiPolicy: cloneAiPolicy(policy) };
       const overrides = buildReloadOverrides(settings, candidate);
-      const outcome = await applyOnline(content, overrides, state);
-      if (outcome === 'rejected') {
-        Logger.warn(TAG, `AI policy reload rejected for ${file}`);
-        return 'rejected';
-      }
-      if (outcome === 'unknown') {
-        Logger.warn(TAG, `AI policy reload unknown for ${file}`);
-        return settleUnknown(context, content, savedOverrides);
-      }
-      try {
-        ProfileStore.updateProfileRouting(context, file, { aiPolicy: policy });
-        ProfileStore.markVerifiedContent(context, file, refs.currentId);
-        markEpoch();
-        return 'applied';
-      } catch (_) {
-        Logger.warn(TAG, `AI policy commit failed for ${file}`);
-        return settleUnknown(context, content, savedOverrides);
-      }
+      return applyAndCommit(context, file, content, overrides, state, content, savedOverrides,
+        (): boolean => {
+          ProfileStore.updateProfileRouting(context, file, { aiPolicy: policy });
+          ProfileStore.markVerifiedContent(context, file, refs.currentId);
+          return true;
+        }, 'AI policy reload');
     });
   }
 
@@ -341,26 +342,9 @@ export namespace ManagedRouting {
       if (base === null || base.length === 0 || refs.currentId.length === 0) { return 'rejected'; }
       const routing = ProfileStore.getProfileRouting(context, file);
       const overrides = buildReloadOverrides(Settings.load(context), routing);
-      const outcome = await applyOnline(downloaded.content, overrides, state);
-      if (outcome === 'rejected') {
-        Logger.warn(TAG, `subscription reload rejected for ${file}; keeping current snapshot`);
-        return 'rejected';
-      }
-      if (outcome === 'unknown') {
-        Logger.warn(TAG, `subscription reload unknown for ${file}; restoring saved snapshot`);
-        return settleUnknown(context, base, overrides);
-      }
-      try {
-        if (!ProfileStore.commitVerifiedCandidate(context, file, downloaded, refs.currentId)) {
-          Logger.warn(TAG, `late subscription result ignored for ${file}; restoring saved snapshot`);
-          return settleUnknown(context, base, overrides);
-        }
-        markEpoch();
-        return 'applied';
-      } catch (_) {
-        Logger.warn(TAG, `subscription commit failed for ${file}; restoring saved snapshot`);
-        return settleUnknown(context, base, overrides);
-      }
+      return applyAndCommit(context, file, downloaded.content, overrides, state, base, overrides,
+        (): boolean => ProfileStore.commitVerifiedCandidate(context, file, downloaded, refs.currentId),
+        'subscription reload');
     });
   }
 }
