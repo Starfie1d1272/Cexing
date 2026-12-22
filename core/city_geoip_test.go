@@ -6,10 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/metacubex/mihomo/hub/executor"
-	"github.com/oschwald/maxminddb-golang"
+	"github.com/oschwald/maxminddb-golang/v2"
 	"io"
-	"net"
 	HTTP "net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,7 +100,7 @@ func TestCityRealDataLocalReaderAndInstall(t *testing.T) {
 	}
 	defer reader.Close()
 	var record cityRecord
-	if err = reader.Lookup(net.ParseIP("8.8.8.8"), &record); err != nil {
+	if err = reader.Lookup(netip.MustParseAddr("8.8.8.8")).Decode(&record); err != nil {
 		t.Fatal(err)
 	}
 	if record.Location.Latitude == nil || record.Location.Longitude == nil || record.Country.Names["en"] == "" {

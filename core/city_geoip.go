@@ -10,8 +10,8 @@ import (
 	"errors"
 	"io"
 	"math"
-	"net"
 	HTTP "net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -21,7 +21,7 @@ import (
 	MHTTP "github.com/metacubex/http"
 	"github.com/metacubex/mihomo/component/ca"
 	"github.com/metacubex/mihomo/hub/route"
-	"github.com/oschwald/maxminddb-golang"
+	"github.com/oschwald/maxminddb-golang/v2"
 )
 
 const cityRelease = "2026-10"
@@ -362,17 +362,18 @@ func (s *cityStore) lookup(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 			controllerError(w, 400, "invalid IP")
 			return
 		}
-		ip := net.ParseIP(text)
-		if ip == nil {
+		addr, err := netip.ParseAddr(text)
+		if err != nil {
 			controllerError(w, 400, "IP literals only; no hostname resolution")
 			return
 		}
 		out[text] = nil
-		if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() {
 			continue
 		}
 		var record cityRecord
-		if reader.Lookup(ip, &record) != nil || record.Location.Latitude == nil || record.Location.Longitude == nil {
+		result := reader.Lookup(addr)
+		if !result.Found() || result.Decode(&record) != nil || record.Location.Latitude == nil || record.Location.Longitude == nil {
 			continue
 		}
 		lat, lon := *record.Location.Latitude, *record.Location.Longitude
