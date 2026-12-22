@@ -10,11 +10,16 @@
 
 namespace bridge {
 
+struct Status {
+    bool loaded; // libmihomo.so 四个 ABI 符号是否加载成功
+};
+
 // Init/StartTun/Stop 都经专用 worker 线程进入 Go（鸿蒙 musl 主线程 TLS 布局不同，
 // 主线程直进 Go c-shared 会 SIGSEGV）。返回错误串，空串 = 成功。
 std::string Init(const std::string &homeDir);
 std::string StartTun(int fd, const std::string &configJson, const std::string &overridesJson);
 std::string Stop();
+Status GetStatus();
 
 } // namespace bridge
 
