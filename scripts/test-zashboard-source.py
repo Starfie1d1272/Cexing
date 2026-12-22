@@ -23,8 +23,10 @@ with tempfile.TemporaryDirectory(prefix='zashboard-source-gate-') as temporary:
     checkout = temp / 'source'
     result = run(['git', 'clone', '--shared', '--no-hardlinks', str(SOURCE), str(checkout)])
     assert result.returncode == 0, result.stderr
-    result = run(['git', '-C', str(checkout), 'apply', '--unidiff-zero', str(host / 'third_party/zashboard/host.patch')])
-    assert result.returncode == 0, result.stderr
+    patch = host / 'third_party/zashboard/host.patch'
+    if patch.stat().st_size:
+        result = run(['git', '-C', str(checkout), 'apply', '--unidiff-zero', str(patch)])
+        assert result.returncode == 0, result.stderr
     main = checkout / 'src/main.ts'
     main.write_text(main.read_text() + '\n// synthetic staged source mutation\n')
     assert run(['git', '-C', str(checkout), 'add', 'src/main.ts']).returncode == 0

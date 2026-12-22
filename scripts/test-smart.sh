@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Quick may run without a model; Full supplies the verified bundled model path.
+# Run Go module verification, Smart patch application, controller contracts and all Go tests in an isolated cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/test-smart-loader.sh

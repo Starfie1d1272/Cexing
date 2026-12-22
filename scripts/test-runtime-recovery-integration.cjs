@@ -48,7 +48,7 @@ function fixture() {
     './ProfileStore': {
       ProfileStore: {
         getActiveFile: () => '',
-        getProfileRouting: () => ({ strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
       }
     },
     './ManagedRouting': {
@@ -73,7 +73,7 @@ function fixture() {
     './ProfileStore': {
       ProfileStore: {
         getActiveFile: () => '',
-        getProfileRouting: () => ({ strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
       }
     },
     './ManagedRouting': {

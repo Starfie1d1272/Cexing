@@ -8,7 +8,7 @@ const body=(source.slice(0,source.indexOf('  @Builder'))+paste+'\n}').split('\n'
 function fixture(){
  const r=create(),toasts=[],box={exports:{},...ui.globals,getContext:()=>r.ctx};let clipboard='proxies: [synthetic]',clipboardError=null;
  const mods={'../lib/ImportFailure':r.failures,'../lib/ProfileStore':{ProfileStore:r.store},'../lib/BoundedFileReader':{BoundedFileReader:r.reader},
-  '../lib/UiText':ui.module,'../lib/Logger':{Logger:{warn:(...x)=>r.logs.push(x.join(' '))}},'../lib/ProfileTransactions':{ProfileTransactions:{isBusy:()=>false}},
+  '../lib/UiText':ui.module,'../lib/Logger':{Logger:{warn:(...x)=>r.logs.push(x.join(' '))}},
   '../lib/ProfileImportInput':{ProfileImportInput:{take:()=>null,release(){}}},'@kit.ArkUI':{promptAction:{showToast:x=>toasts.push(x.message)}},
   '@kit.CoreFileKit':{picker:{DocumentViewPicker:class{async select(){return ['file://picked.yaml']}},DocumentSelectMode:{FILE:0}}},
   '@kit.BasicServicesKit':{pasteboard:{getSystemPasteboard:()=>({getData:async()=>{if(clipboardError)throw clipboardError;return{getPrimaryText:()=>clipboard}}})}}};
