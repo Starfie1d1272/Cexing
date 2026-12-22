@@ -199,8 +199,7 @@ export struct DiagnosticsPage {
       const version = `${bundle.versionName}+${bundle.versionCode}`;
       const system = /^[A-Za-z0-9 ._()+-]{1,128}$/.test(deviceInfo.osFullName) ? deviceInfo.osFullName : 'unknown';
       const text = ConnectionFailures.summary(states[this.status], control,
-        VpnController.getLastStartFailure(), version, VpnController.getTunCreateObserved(),
-        VpnController.getKernelReadyReported()) + `\nsystem_version=${system}\ncontroller_checked_at=${checkedAt || 'not-run'}`;
+        VpnController.getLastStartFailure(), version) + `\nsystem_version=${system}\ncontroller_checked_at=${checkedAt || 'not-run'}`;
       await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text));
       if (this.visible && attempt === this.generation) {
         promptAction.showToast({ message: UiText.get($r('app.string.diag_summary_copied')) });

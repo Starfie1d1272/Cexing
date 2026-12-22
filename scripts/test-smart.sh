@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run Go module verification, Smart patch application, controller contracts and all Go tests in an isolated cache.
+# Run Go module verification, shared core patch preparation, controller contracts and all Go tests in an isolated cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/test-smart-loader.sh
@@ -12,9 +12,9 @@ cd core
 go mod download
 go mod verify
 ci_save_go_download_cache
-python3 ../scripts/ci/patch-smart.py "$GOMODCACHE"
+python3 ../scripts/ci/prepare-core-patches.py "$GOMODCACHE"
 python3 ../scripts/ci/check-controller-contract.py
 python3 ../scripts/ci/test-controller-contract.py
 go test ./... -count=1
-python3 ../scripts/ci/patch-smart.py "$GOMODCACHE" restore
+python3 ../scripts/ci/prepare-core-patches.py "$GOMODCACHE" restore
 go mod verify

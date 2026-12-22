@@ -1,38 +1,72 @@
 #!/usr/bin/env python3
-"""Critical patch boundaries: selected module, legacy compatibility, fail on drift."""
+"""gVisor Fstat patch boundary: EPERM-only fallback and fail on drift."""
+
+from pathlib import Path
 import json
-import os
-import pathlib
 import subprocess
 import tempfile
-import zipfile
 
-helper = pathlib.Path('scripts/ci/patch-gvisor.py').resolve()
-old = '\t\treturn false, fmt.Errorf("unix.Fstat(%v,...) failed: %v", fd, err)\n'
-new = '\t\treturn false, nil // OHOS: VPN tun fd is not Fstat-able (musl/SELinux); treat as non-socket\n'
-original = '// synthetic endpoint\n' + old
+root = Path(__file__).resolve().parents[2]
+patch = root / "core/patches/gvisor-fstat-eperm.patch"
+prepare = (root / "scripts/ci/prepare-core-patches.py").read_text()
+manifest = json.loads((root / "scripts/ci/core-patches.json").read_text())
+original = (
+    "// IsSocketFD checks if the FD is a socket.\n"
+    "func IsSocketFD(fd int) (bool, error) {\n"
+    "\tvar stat unix.Stat_t\n"
+    "\tif err := unix.Fstat(fd, &stat); err != nil {\n"
+    '\t\treturn false, fmt.Errorf("unix.Fstat(%v,...) failed: %v", fd, err)\n'
+    "\t}\n"
+    "\treturn (stat.Mode & unix.S_IFSOCK) == unix.S_IFSOCK, nil\n"
+    "}\n"
+)
+padding = "// padding\n" * 472
 with tempfile.TemporaryDirectory() as directory:
-    root = pathlib.Path(directory)
-    module = root / 'selected'
-    endpoint = module / 'pkg/tcpip/link/fdbased/endpoint.go'
-    endpoint.parent.mkdir(parents=True)
-    archive = root / 'module.zip'
-    name, version = 'github.com/metacubex/gvisor', 'v0.0.0-test'
-    with zipfile.ZipFile(archive, 'w') as file:
-        file.writestr(name + '@' + version + '/pkg/tcpip/link/fdbased/endpoint.go', original)
-    fake = root / 'go'
-    fake.write_text('#!/usr/bin/env python3\nimport os,sys\nprint(os.environ["CACHE"] if sys.argv[1] == "env" else os.environ["MODULE" if sys.argv[1] == "list" else "DOWNLOAD"])\n')
-    fake.chmod(0o755)
-    env = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'],
-               MODULE=json.dumps({'Path': name, 'Version': version, 'Dir': str(module)}),
-               DOWNLOAD=json.dumps({'Zip': str(archive)}), CACHE=str(module))
-    other = root / 'other-version.go'
-    other.write_text(original)
-    for case, source, succeeds in [('original', original, True), ('legacy', original.replace(old, new), True),
-                                  ('drift', original + '// unexpected change\n', False)]:
-        endpoint.write_text(source)
-        result = subprocess.run(['python3', str(helper), str(module)], env=env, capture_output=True, text=True)
-        assert (result.returncode == 0) == succeeds, result.stderr
-        assert endpoint.read_text() == (original.replace(old, new) if succeeds else source)
-        assert other.read_text() == original, 'unselected version was changed'
-print('PASS: selected private-cache patch, legacy compatibility and unexpected drift refusal')
+    root_path = Path(directory)
+    target = root_path / "pkg/tcpip/link/fdbased/endpoint.go"
+    target.parent.mkdir(parents=True)
+    target.write_text(padding + original)
+    subprocess.check_call(
+        [
+            "patch",
+            "--batch",
+            "--fuzz=0",
+            "--forward",
+            "-d",
+            str(root_path),
+            "-p1",
+            "-i",
+            str(patch),
+        ],
+        stdout=subprocess.DEVNULL,
+    )
+    patched = target.read_text()
+    expected = padding + original.replace(
+        '\tif err := unix.Fstat(fd, &stat); err != nil {\n',
+        '\tif err := unix.Fstat(fd, &stat); err != nil {\n'
+        "\t\tif err == unix.EPERM {\n"
+        "\t\t\treturn false, nil // OHOS: VPN tun fd is not Fstat-able (musl/SELinux); treat as non-socket\n"
+        "\t\t}\n",
+    )
+    assert patched == expected, patched
+    assert "return false, nil" in patched and "return false, fmt.Errorf" in patched
+    target.write_text(padding + original.replace("\tvar stat unix.Stat_t\n", "\tvar stat unix.Stat_t // unexpected upstream change\n"))
+    drift = subprocess.run(
+        [
+            "patch",
+            "--batch",
+            "--fuzz=0",
+            "--forward",
+            "-d",
+            str(root_path),
+            "-p1",
+            "-i",
+            str(patch),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert drift.returncode != 0, "unexpected patch drift was accepted"
+assert "core-patches.json" in prepare
+assert any(item["patch"] == "core/patches/gvisor-fstat-eperm.patch" for item in manifest["patches"])
+print("PASS: gVisor Fstat patch narrows fallback to EPERM and rejects drift")

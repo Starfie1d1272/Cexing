@@ -42,7 +42,6 @@ static MihomoStopFn gStop = nullptr;
 static MihomoFreeFn gFree = nullptr;
 static std::mutex gMutex;
 static std::string gLastError;
-static bool gLoaded = false;
 static bool gStderrRedirected = false;
 
 enum class Op { Init, StartTun, Stop };
@@ -81,7 +80,6 @@ static bool ensureLoaded() {
     if (h == nullptr) {
         const char *err = dlerror();
         gLastError = err != nullptr ? err : "unknown dlopen error";
-        gLoaded = false;
         VPN_LOGE("dlopen libmihomo.so failed: %{public}s", gLastError.c_str());
         return false;
     }
@@ -93,13 +91,11 @@ static bool ensureLoaded() {
     if (gInit == nullptr || gStartTun == nullptr || gStop == nullptr || gFree == nullptr) {
         const char *err = dlerror();
         gLastError = std::string("dlsym failed: ") + (err != nullptr ? err : "symbol not found");
-        gLoaded = false;
         // Keep the handle and failed status; later requests must not reload it.
         VPN_LOGE("%{public}s", gLastError.c_str());
         return false;
     }
     gLastError.clear();
-    gLoaded = true;
     VPN_LOGI("libmihomo.so loaded");
     return true;
 }
@@ -221,11 +217,6 @@ std::string Stop() {
     auto job = std::make_shared<Job>();
     job->op = Op::Stop;
     return submit(job);
-}
-
-Status GetStatus() {
-    std::lock_guard<std::mutex> lock(gMutex);
-    return {gLoaded};
 }
 
 } // namespace bridge

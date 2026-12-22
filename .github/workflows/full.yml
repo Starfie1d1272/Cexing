@@ -174,9 +174,7 @@ jobs:
           (report / 'HOKIT-QUICKSTART.md').write_text(guide)
           shutil.copyfile('THIRD_PARTY_NOTICES.md', report / 'THIRD_PARTY_NOTICES.md')
           shutil.copyfile('LICENSE', report / 'LICENSE')
-          shutil.copyfile('core/patches/NOTICE.md', report / 'SMART-NOTICE.md')
-          shutil.copyfile('core/patches/smart-offline.patch', report / 'SMART-PATCH.patch')
-          files = ['entry-default-unsigned.hap', 'build-identity.json', 'module-notices.json', 'GO-NOTICES.txt', 'HOKIT-QUICKSTART.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE', 'SMART-NOTICE.md', 'SMART-PATCH.patch']
+          files = ['entry-default-unsigned.hap', 'build-identity.json', 'module-notices.json', 'GO-NOTICES.txt', 'HOKIT-QUICKSTART.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE']
           (report / 'SHA256SUMS').write_text(''.join(sha(report / name) + '  ' + name + '\n' for name in files))
           PYCODE
       - name: Prepare release source and license assets

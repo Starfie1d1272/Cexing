@@ -6,7 +6,7 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='cexing-stderr-') as tmp:
     binary = Path(tmp) / 'test'
-    home = Path(tmp) / 'home'
+    home = Path(tmp).resolve() / 'home'
     home.mkdir(mode=0o700)
     subprocess.run(['c++', '-std=c++14', '-Wall', '-Wextra', '-Werror', '-pthread',
                     '-I', str(root / 'cexing/entry/src/main/cpp'),

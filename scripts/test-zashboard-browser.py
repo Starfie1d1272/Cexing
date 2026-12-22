@@ -214,7 +214,8 @@ process.stdout.write(context.exports.ZashboardSession.bootstrap(fixture.secret,f
             assert not page.evaluate('!!window.__inlineRan'), 'Inline script executed'
             assert page.evaluate("() => navigator.serviceWorker.register('./sw.js').then(()=>false,()=>true)"), 'Service worker registration accepted'
             assert page.evaluate("() => navigator.serviceWorker.getRegistrations().then(r=>r.length)") == 0
-            assert api('/configs?force=true', 'PUT', {'payload': PAYLOAD, 'overrides': '{"mixedPort":0}'})[0] == 204
+            assert api('/configs?force=true', 'PUT', {'payload': PAYLOAD, 'expectedSession': fixture['session']})[0] == 400
+            assert api('/configs', 'PUT', {'payload': PAYLOAD, 'expectedSession': fixture['session']})[0] == 204
             assert api('/version')[0] == 200, 'Reload lost authentication'
             assert page.evaluate("""secret => fetch('/proxies', {headers:{Authorization:'Bearer '+secret}}).then(r=>r.status)""", secret) == 200
             frames_before = len(traffic_frames)

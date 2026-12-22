@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "patches": [
+    {
+      "name": "alphaCompat",
+      "module": "github.com/metacubex/mihomo",
+      "patch": "core/patches/mihomo-alpha-compat.patch",
+      "files": ["adapter/adapter.go"]
+    },
+    {
+      "name": "inboundPolicy",
+      "module": "github.com/metacubex/mihomo",
+      "patch": "core/patches/inbound-policy-race.patch",
+      "files": ["adapter/inbound/auth.go", "adapter/inbound/ipfilter.go"]
+    },
+    {
+      "name": "gvisorFstat",
+      "module": "github.com/metacubex/gvisor",
+      "patch": "core/patches/gvisor-fstat-eperm.patch",
+      "files": ["pkg/tcpip/link/fdbased/endpoint.go"]
+    }
+  ],
+  "fixedInputs": [
+    "core/go.mod",
+    "core/go.sum",
+    "scripts/build-core.sh",
+    "scripts/ci/prepare-core-patches.py",
+    "scripts/ci/go_identity.py",
+    "scripts/ci/check-controller-contract.py"
+  ]
+}

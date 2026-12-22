@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 
 from abi_contract import PROTOTYPES, check_header, check_source
+from go_identity import gvisor_identity, mihomo_identity
 
 hap, report = map(pathlib.Path, sys.argv[1:3])
 (report / "build-identity.json").unlink(missing_ok=True)
@@ -36,17 +37,17 @@ def metadata(file):
     )
 
 
+mihomo_pin = mihomo_identity(root / "core")
+gvisor_pin = gvisor_identity(root / "core")
+
+
 def selected(dep):
     replacement = dep.get("Replace")
     if replacement:
         require(
             dep["Path"] == "github.com/metacubex/mihomo"
             and (replacement["Path"], replacement["Version"], replacement.get("Sum"))
-            == (
-                "github.com/vernesong/mihomo",
-                "v1.19.10-0.20261012020909-daf3ad03021c",
-                "h1:23XrQ5vZacJbpvuIadl9FNjak2VXIQbzwXx+xU/OtME=",
-            ),
+            == (mihomo_pin["path"], mihomo_pin["version"], mihomo_pin["sum"]),
             "unexpected Go replacement",
         )
         return (replacement["Path"], replacement["Version"], replacement.get("Sum"))
@@ -110,33 +111,64 @@ require(
     == {"netgo", "ohos", "cmfa", "with_gvisor"},
     "platform tags",
 )
-smart_record = json.loads(
-    (root / "cexing/entry/libs/arm64-v8a/smart-build.json").read_text()
+core_record = json.loads(
+    (root / "cexing/entry/libs/arm64-v8a/core-build.json").read_text()
 )
+require(core_record.get("schemaVersion") == 2, "core build record schema")
+require(core_record.get("mihomo") == mihomo_pin, "core build upstream identity")
+patch_manifest_path = "scripts/ci/core-patches.json"
+patch_manifest = json.loads((root / patch_manifest_path).read_text())
 require(
-    smart_record["patchSha256"]
-    == sha((root / "core/patches/smart-offline.patch").read_bytes()),
-    "reviewed Smart patch identity",
+    patch_manifest.get("schema") == 1
+    and isinstance(patch_manifest.get("patches"), list)
+    and patch_manifest["patches"]
+    and isinstance(patch_manifest.get("fixedInputs"), list),
+    "core patch manifest",
 )
+expected_patches = {}
+for item in patch_manifest["patches"]:
+    require(
+        isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and item["name"] not in expected_patches
+        and isinstance(item.get("module"), str)
+        and isinstance(item.get("patch"), str)
+        and isinstance(item.get("files"), list)
+        and all(isinstance(name, str) and name for name in item["files"]),
+        "core patch manifest entry",
+    )
+    upstream = {
+        "github.com/metacubex/mihomo": mihomo_pin,
+        "github.com/metacubex/gvisor": gvisor_pin,
+    }.get(item["module"])
+    require(upstream is not None, "unknown core patch module: " + item["module"])
+    expected_patches[item["name"]] = (
+        upstream,
+        item["patch"],
+        set(item["files"]),
+    )
 require(
-    smart_record["inboundPolicy"]["patchSha256"]
-    == sha((root / "core/patches/inbound-policy-race.patch").read_bytes()),
-    "reviewed inbound snapshot patch identity",
+    set(core_record.get("patches", {})) == set(expected_patches),
+    "core build patch set",
 )
+for name, (upstream, patch, files) in expected_patches.items():
+    record = core_record["patches"][name]
+    require(record.get("upstream") == upstream, name + " upstream identity")
+    require(record.get("patch") == patch, name + " patch path")
+    require(
+        record.get("patchSha256") == sha((root / patch).read_bytes()),
+        name + " patch identity",
+    )
+    require(set(record.get("files", {})) == files, name + " source set")
 require(
-    set(smart_record["inboundPolicy"]["files"])
-    == {"adapter/inbound/auth.go", "adapter/inbound/ipfilter.go"},
-    "inbound snapshot source set",
-)
-require(
-    smart_record["librarySha256"]
+    core_record["librarySha256"]
     == sha((root / "cexing/entry/libs/arm64-v8a/libmihomo.so").read_bytes()),
-    "Smart build record fresh library identity",
+    "core build record fresh library identity",
 )
 require(
-    smart_record["headerSha256"]
+    core_record["headerSha256"]
     == sha((root / "cexing/entry/libs/arm64-v8a/libmihomo.h").read_bytes()),
-    "Smart build record ABI header identity",
+    "core build record ABI header identity",
 )
 go_inputs = {
     file.relative_to(root).as_posix()
@@ -148,17 +180,17 @@ require(
     go_inputs
     == {
         name
-        for name in smart_record["inputs"]
+        for name in core_record["inputs"]
         if name.startswith("core/") and name.endswith(".go")
     },
-    "Smart production Go source set changed; rebuild core",
+    "Core production Go source set changed; rebuild core",
 )
 require(
     all(
         digest == sha((root / name).read_bytes())
-        for name, digest in smart_record["inputs"].items()
+        for name, digest in core_record["inputs"].items()
     ),
-    "Smart build inputs changed; rebuild core",
+    "Core build inputs changed; rebuild core",
 )
 entries = []
 with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory:
@@ -229,15 +261,105 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
                 sha(stripped.read_bytes()) == sha(data),
                 "packaged core is not the freshly built/stripped ELF",
             )
-    # Every rawfile is checked, including offline panel/assets.
+    # Every rawfile is checked; the packaged rawfile set must match tracked,
+    # fixed GeoIP, third-party notices and the reviewed Zashboard manifest exactly.
     raw = root / "cexing/entry/src/main/resources/rawfile"
-    for file in sorted(raw.rglob("*")):
+    expected_raw = {}
+
+    def expect_raw(name, label, data):
+        require(name not in expected_raw, "duplicate expected raw resource: " + name)
+        expected_raw[name] = (label, data)
+
+    tracked_raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "cexing/entry/src/main/resources/rawfile"],
+        cwd=root,
+        text=True,
+    ).split("\0")
+    for rel in tracked_raw:
+        if not rel:
+            continue
+        file = root / rel
+        require(file.is_file(), "tracked raw resource missing: " + rel)
+        expect_raw(
+            "resources/rawfile/" + file.relative_to(raw).as_posix(),
+            "tracked raw resource",
+            file.read_bytes(),
+        )
+    geoip_raw = raw / "geodata/geoip.metadb"
+    require(geoip_raw.is_file(), "fixed GeoIP raw resource missing")
+    expect_raw(
+        "resources/rawfile/geodata/geoip.metadb", "fixed GeoIP", geoip_raw.read_bytes()
+    )
+    for file in sorted((root / "third_party/geodata").rglob("*")):
         if file.is_file():
-            name = "resources/rawfile/" + file.relative_to(raw).as_posix()
-            require(
-                sha(archive.read(name)) == sha(file.read_bytes()),
-                "raw resource mismatch: " + name,
+            expect_raw(
+                "resources/rawfile/geodata-notices/"
+                + file.relative_to(root / "third_party/geodata").as_posix(),
+                "bundled GeoData notice",
+                file.read_bytes(),
             )
+    for file in sorted((root / "third_party/routing-rules").rglob("*")):
+        if file.is_file():
+            expect_raw(
+                "resources/rawfile/routing-rules/"
+                + file.relative_to(root / "third_party/routing-rules").as_posix(),
+                "bundled routing rule notice",
+                file.read_bytes(),
+            )
+    zashboard_manifest_bytes = (
+        root / "third_party/zashboard/manifest.json"
+    ).read_bytes()
+    zashboard_manifest = json.loads(zashboard_manifest_bytes)
+    require(
+        zashboard_manifest.get("schema") == 1
+        and isinstance(zashboard_manifest.get("files"), list),
+        "Zashboard asset manifest",
+    )
+    for item in zashboard_manifest["files"]:
+        require(
+            isinstance(item, dict)
+            and isinstance(item.get("path"), str)
+            and item["path"]
+            and item["path"] != "manifest.json"
+            and ".." not in pathlib.PurePosixPath(item["path"]).parts
+            and not item["path"].startswith("/")
+            and isinstance(item.get("size"), int)
+            and isinstance(item.get("sha256"), str),
+            "Zashboard asset manifest entry",
+        )
+        raw_zashboard = raw / "zashboard" / item["path"]
+        require(raw_zashboard.is_file(), "Zashboard raw asset missing: " + item["path"])
+        data = raw_zashboard.read_bytes()
+        require(
+            len(data) == item["size"] and sha(data) == item["sha256"],
+            "Zashboard manifest mismatch: " + item["path"],
+        )
+        expect_raw(
+            "resources/rawfile/zashboard/" + item["path"], "Zashboard asset", data
+        )
+    expect_raw(
+        "resources/rawfile/zashboard/manifest.json",
+        "Zashboard manifest",
+        zashboard_manifest_bytes,
+    )
+    packaged_raw = {name for name in names if name.startswith("resources/rawfile/")}
+    require(
+        not [
+            n for n in names if pathlib.PurePosixPath(n).name.casefold() == "model.bin"
+        ],
+        "unexpected bundled Model.bin in HAP",
+    )
+    missing_raw = sorted(set(expected_raw) - packaged_raw)
+    extra_raw = sorted(packaged_raw - set(expected_raw))
+    require(
+        not missing_raw and not extra_raw,
+        "raw resource mismatch: missing="
+        + str(missing_raw)
+        + " extra="
+        + str(extra_raw),
+    )
+    for name, (label, data) in sorted(expected_raw.items()):
+        require(archive.read(name) == data, label + ": " + name)
     geodata = json.loads((root / "cexing/dist/geodata-identity.json").read_text())
     require(geodata["policy"] == "fixed-source", "GeoIP fixed selection policy")
     digest = sha(archive.read("resources/rawfile/geodata/geoip.metadb"))
@@ -251,32 +373,6 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
         len(ip_source) == geodata["geoipSource"]["bytes"]
         and sha(ip_source) == geodata["geoipSource"]["sha256"],
         "GeoIP source input identity",
-    )
-    require(
-        bool(archive.read("resources/rawfile/override.yaml")),
-        "nonempty default configuration",
-    )
-    for file in sorted((root / "third_party/geodata").rglob("*")):
-        if file.is_file():
-            name = (
-                "resources/rawfile/geodata-notices/"
-                + file.relative_to(root / "third_party/geodata").as_posix()
-            )
-            require(
-                archive.read(name) == file.read_bytes(),
-                "bundled GeoData notice: " + name,
-            )
-    for notice in ["LICENSE", "source.json"]:
-        require(
-            archive.read("resources/rawfile/routing-rules/" + notice)
-            == (root / "third_party/routing-rules" / notice).read_bytes(),
-            "bundled routing rule notice: " + notice,
-        )
-    require(
-        not [
-            n for n in names if pathlib.PurePosixPath(n).name.casefold() == "model.bin"
-        ],
-        "unexpected bundled Model.bin in HAP",
     )
 report.mkdir(parents=True, exist_ok=True)
 identity = {
@@ -298,22 +394,17 @@ identity = {
         (root / "cexing/entry/libs/arm64-v8a/libmihomo.so").read_bytes()
     ),
     "core": source,
-    "smartSource": smart_record,
+    "coreBuild": core_record,
     "geodata": geodata,
     "inputs": {
         file: sha((root / file).read_bytes())
         for file in json.loads(
             (root / "third_party/geodata/source-materials.json").read_text()
         )
+        + patch_manifest["fixedInputs"]
+        + [item["patch"] for item in patch_manifest["patches"]]
         + [
-            "core/go.mod",
-            "core/go.sum",
-            "core/patches/smart-offline.patch",
-            "scripts/ci/patch-smart.py",
-            "scripts/build-core.sh",
-            "scripts/ci/patch-gvisor.py",
-            "core/patches/inbound-policy-race.patch",
-            "scripts/ci/patch-inbound-race.py",
+            patch_manifest_path,
             "scripts/prepare-geodata.sh",
             "scripts/build-hap.sh",
             "scripts/env.sh",
@@ -325,7 +416,6 @@ identity = {
             "scripts/ci/go-download-cache.sh",
             "scripts/ci/prepare-geodata.py",
             "third_party/geodata/source-materials.json",
-            "third_party/geodata/sources/HTTPDNS.Block.list",
             "scripts/ci/hvigor-wrapper/package-lock.json",
             ".github/workflows/full.yml",
         ]

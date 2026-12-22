@@ -16,7 +16,7 @@ import { vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { rpc } from '@kit.IPCKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { AbilityConstant, Configuration, EnvironmentCallback, Want } from '@kit.AbilityKit';
-import { process, util } from '@kit.ArkTS';
+import { process } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import core from 'libentry.so';
 import { Logger } from '../lib/Logger';
@@ -34,39 +34,11 @@ const EXPLICIT_START_PARAM = 'EXPLICIT_START';
 const SESSION_ID_PARAM = 'SESSION_ID';
 const VPN_CONFIG_PARAM = 'VPN_CONFIG';
 const HOST_SETTINGS_PARAM = 'HOST_SETTINGS';
+const SNAPSHOT_CURRENT_PARAM = 'SNAPSHOT_CURRENT';
+const SNAPSHOT_LKG_PARAM = 'SNAPSHOT_LKG';
 // 独立扩展销毁看门狗：3 秒内未完成清理则仅退出扩展进程，交由系统回收 fd 与 VPN。
 const DESTROY_WATCHDOG_MS = 3000;
-// 与 lib/VpnController.ets 的 VpnConfig.addresses 保持一致（系统 tun 接口地址）
-const TUN_ADDR = '172.19.0.1';
-const TUN_PREFIX = 30;
-const TUN_MTU = 1400;
-
-interface CoreTunConfig {
-  stack: string;
-  address: string;
-  mtu: number;
-  'dns-hijack': string[];
-}
-
-interface CoreDnsConfig {
-  enable: boolean;
-  listen: string;
-  'enhanced-mode': string;
-  'fake-ip-range': string;
-  nameserver: string[];
-  'default-nameserver': string[];
-}
-
-interface CoreConfig {
-  'mixed-port': number;
-  mode: string;
-  'log-level': string;
-  'external-controller': string;
-  ipv6: boolean;
-  'find-process-mode': string;
-  dns: CoreDnsConfig;
-  tun: CoreTunConfig;
-}
+const SNAPSHOT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 /** 设置页用户覆写（键名与 Settings.ets 一致，Go 侧做驼峰->kebab 映射）；
  *  mode 取 rule/global/direct；空值兜底由 Go 沿用已渲染配置的 mode */
@@ -79,14 +51,7 @@ interface UserOverrides {
   /** 内核日志是否落盘 mihomo.log（false=仅系统 hilog；wrapper 消费，不进 mihomo 配置） */
   logToFile: boolean;
   aiPolicy?: AiPolicy;
-  manualOnlyProxies?: string[];
   directDns?: string[];
-}
-
-interface SelectedProfileConfig {
-  file: string;
-  content: string;
-  isLkg: boolean;
 }
 
 /** 轻量宿主绑定对象：不承载业务 IPC，仅用于系统进程优先级绑定与存活观察。 */
@@ -105,6 +70,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
   private starting: Promise<void> | null = null;
   private stopping = false;
   private cleanupPending: Promise<void> | null = null;
+  private stopCorePending: Promise<void> | null = null;
   private startupPhase: string = 'vpn';
   private startupSession: string = '';
   private activeBindings: number = 0;
@@ -203,6 +169,11 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     this.startupSession = session;
     this.stopping = false;
     this.tunDestroyed = false;
+    this.cleanupPending = null;
+    this.stopCorePending = null;
+    this.coreInitialized = false;
+    this.coreStarted = false;
+    this.tunFd = -1;
     this.clearLastError();
     this.clearCleanStop();
     this.starting = this.startCore(want, session);
@@ -225,9 +196,20 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     Logger.info(TAG, `CexingVpnAbility.onDisconnect bindings=${this.activeBindings}`);
   }
 
+  private isCancelled(session: string): boolean {
+    return this.stopping || session !== this.startupSession;
+  }
+
+  private snapshotParam(want: Want, key: string): string {
+    const value = want?.parameters?.[key];
+    if (typeof value !== 'string' || !SNAPSHOT_ID_PATTERN.test(value)) {
+      return '';
+    }
+    return value;
+  }
+
   private async startCore(want: Want, session: string): Promise<void> {
     let fd = -1;
-    let activeFile = '';
     try {
       const connection = this.connection;
       if (connection === null) {
@@ -243,7 +225,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
         throw new Error('process network protection unavailable');
       }
       const ipv6 = config.isIPv6Accepted === true;
-      if (this.stopping || session !== this.startupSession) { return; }
+      if (this.isCancelled(session)) { return; }
 
       try {
         fd = await connection.create(config);
@@ -260,7 +242,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
             }
             Logger.warn(TAG, `stale TUN destroy failed (${destroyCode ?? 'unknown'}), retrying create once`);
           }
-          if (this.stopping || session !== this.startupSession) { return; }
+          if (this.isCancelled(session)) { return; }
           fd = await connection.create(config);
         } else {
           throw createErr as Error;
@@ -269,7 +251,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       this.tunFd = fd;
       this.tunDestroyed = false;
       Logger.info(TAG, `tun fd acquired: ${fd}`);
-      if (this.stopping || session !== this.startupSession) {
+      if (this.isCancelled(session)) {
         await this.destroyTunOnce();
         return;
       }
@@ -277,7 +259,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       this.startupPhase = 'protect';
       await connection.protectProcessNet();
       Logger.info(TAG, 'protectProcessNet done, starting mihomo core...');
-      if (this.stopping || session !== this.startupSession) {
+      if (this.isCancelled(session)) {
         await this.destroyTunOnce();
         return;
       }
@@ -287,87 +269,98 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       await this.seedGeoData();
       // Static resource failure is recoverable; Controller credentials still fail closed.
       await ZashboardAssets.prepare(this.context);
-      if (this.stopping || session !== this.startupSession) {
+      if (this.isCancelled(session)) {
         await this.destroyTunOnce();
         return;
       }
 
       this.startupPhase = 'core-init';
       const initErr: string = await core.initCore(filesDir);
+      if (this.isCancelled(session)) {
+        if (!initErr) {
+          // Late init success after cancellation still needs the cleanup stop.
+          this.coreInitialized = true;
+        }
+        return;
+      }
       if (initErr) {
         Logger.error(TAG, 'initCore failed');
         throw new Error(`initCore failed: ${initErr}`);
       }
       Logger.info(TAG, `initCore ok, homeDir=${filesDir}`);
       this.coreInitialized = true;
-      if (this.stopping || session !== this.startupSession) {
-        await this.releaseCurrentInstance();
-        return;
-      }
 
-      // 用户覆写合并进内核配置：覆写项 > 订阅配置同名键（IPv6 使用本次系统 TUN 快照）
+      // 设置原文由宿主捕获并经 WANT 传入，原样交给 Go；不在此重新序列化。
       const hostSettings = want.parameters?.[HOST_SETTINGS_PARAM];
       if (typeof hostSettings !== 'string' || hostSettings.length > 16384) {
         throw new Error('启动设置未确认，请重新连接');
       }
-      const s = JSON.parse(hostSettings) as UserOverrides;
-      if (!Number.isInteger(s.mixedPort) || s.mixedPort < 1 || s.mixedPort > 65535 ||
+      let s: UserOverrides;
+      try {
+        s = JSON.parse(hostSettings) as UserOverrides;
+      } catch (_) {
+        throw new Error('启动设置无效，请重新连接');
+      }
+      if (typeof s.ipv6 !== 'boolean' || s.ipv6 !== ipv6 ||
+        !Number.isInteger(s.mixedPort) || s.mixedPort < 1 || s.mixedPort > 65535 ||
         !['silent', 'error', 'warning', 'info', 'debug'].includes(s.logLevel) ||
         typeof s.allowLan !== 'boolean' || typeof s.logToFile !== 'boolean' ||
         !['', 'rule', 'global', 'direct'].includes(s.mode)) {
         throw new Error('启动设置无效，请重新连接');
       }
-      const overrides: UserOverrides = {
-        ipv6: ipv6,
-        mixedPort: s.mixedPort,
-        logLevel: s.logLevel,
-        allowLan: s.allowLan,
-        mode: s.mode,
-        logToFile: s.logToFile
-      };
-      if (s.aiPolicy !== undefined && s.aiPolicy !== null) {
-        overrides.aiPolicy = s.aiPolicy;
-      }
-      if (Array.isArray(s.manualOnlyProxies)) {
-        overrides.manualOnlyProxies = s.manualOnlyProxies.filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0);
-      }
-      if (Array.isArray(s.directDns)) {
-        overrides.directDns = s.directDns.filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0);
-      }
-      const overridesJson = JSON.stringify(overrides);
       Logger.info(TAG,
-        `user overrides: mixedPort=${s.mixedPort} logLevel=${s.logLevel} allowLan=${s.allowLan} mode=${s.mode} logToFile=${s.logToFile}`);
+        `user overrides: mixedPort=${s.mixedPort} logLevel=${s.logLevel} allowLan=${s.allowLan} mode=${s.mode} logToFile=${s.logToFile} ipv6=${s.ipv6}`);
 
       this.startupPhase = 'config';
-      const selected = await this.buildCoreConfig();
-      activeFile = selected.file;
-      let usedLkg = selected.isLkg;
+      const currentSnapshotId = this.snapshotParam(want, SNAPSHOT_CURRENT_PARAM);
+      const lkgSnapshotId = this.snapshotParam(want, SNAPSHOT_LKG_PARAM);
+      let content: string | null = currentSnapshotId.length > 0
+        ? ProfileStore.getSnapshotContent(this.context, currentSnapshotId) : null;
+      let usedLkg = false;
+      if (this.isCancelled(session)) { return; }
+      if ((content === null || content.length === 0) &&
+        lkgSnapshotId.length > 0 && lkgSnapshotId !== currentSnapshotId) {
+        content = ProfileStore.getSnapshotContent(this.context, lkgSnapshotId);
+        usedLkg = content !== null && content.length > 0;
+        if (this.isCancelled(session)) { return; }
+      }
+      if (content === null || content.length === 0) {
+        throw new Error('无可用配置快照，请先导入订阅');
+      }
 
       this.startupPhase = 'core-start';
-      let startErr: string = await core.startTun(fd, selected.content, overridesJson);
-      if (startErr && !usedLkg && activeFile.length > 0) {
-        // 当前快照损坏时，自动回退同一配置的 LKG 快照重试一次。
-        const lkg = ProfileStore.getLkgContent(this.context, activeFile);
+      let startErr: string = await core.startTun(fd, content, hostSettings);
+      if (startErr === '') {
+        this.coreStarted = true;
+      }
+      if (this.isCancelled(session)) { return; }
+      const snapshotParseFailure = startErr.includes('parse configJson') ||
+        startErr.includes('no usable proxy nodes') || startErr.includes('configuration validation failed') ||
+        startErr.includes('configuration has invalid field types');
+      if (startErr && snapshotParseFailure && !usedLkg && lkgSnapshotId.length > 0 &&
+        lkgSnapshotId !== currentSnapshotId) {
+        // 当前快照失败时仅重试同一来源的 LKG，沿用本次设置与 AI 偏好。
+        const lkg = ProfileStore.getSnapshotContent(this.context, lkgSnapshotId);
+        if (this.isCancelled(session)) { return; }
         if (lkg !== null && lkg.length > 0) {
-          Logger.warn(TAG, `current snapshot failed (${activeFile}), falling back to LKG`);
+          Logger.warn(TAG, `current snapshot failed, falling back to LKG`);
           usedLkg = true;
-          startErr = await core.startTun(fd, lkg, overridesJson);
+          startErr = await core.startTun(fd, lkg, hostSettings);
+          if (startErr === '') {
+            this.coreStarted = true;
+          }
+          if (this.isCancelled(session)) { return; }
         }
       }
       if (startErr) {
         this.startupPhase = startErr.includes('parse configJson') ? 'config' : 'core-start';
         throw new Error(startErr);
       }
-      this.coreStarted = true;
-      if (!usedLkg && activeFile.length > 0) {
-        try {
-          ProfileStore.markVerified(this.context, activeFile);
-        } catch (e) {
-          Logger.warn(TAG, `markVerified failed: ${(e as Error).message ?? JSON.stringify(e)}`);
-        }
-      }
       Logger.info(TAG, 'mihomo core started, TUN handed over');
     } catch (e) {
+      if (this.isCancelled(session)) {
+        return;
+      }
       const msg = (e as Error).message ?? JSON.stringify(e);
       const encoded = ConnectionFailures.encode(session, ConnectionFailures.classify(this.startupPhase, msg));
       Logger.error(TAG, `startCore failed: ${this.startupPhase}`);
@@ -408,33 +401,42 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     }
   }
 
-  /** 按序释放当前实例：先销毁系统 TUN（原 fd 一次），再停止 Go 内核（复制 fd 一次）。 */
-  private releaseCurrentInstance(): Promise<void> {
-    if (this.cleanupPending !== null) {
-      return this.cleanupPending;
+  /** 释放 Go 内核（复制 fd 一次）；多次调用只执行一次。 */
+  private stopCoreOnce(): Promise<void> {
+    if (this.stopCorePending !== null) {
+      return this.stopCorePending;
     }
-    this.cleanupPending = (async (): Promise<void> => {
-      await this.destroyTunOnce();
-      if (this.coreInitialized) {
-        try {
-          await core.stopCore();
-          Logger.info(TAG, 'mihomo core stopped');
-        } catch (_) {
-          Logger.error(TAG, 'stopCore failed');
-        } finally {
-          this.coreStarted = false;
-          this.coreInitialized = false;
-        }
+    if (!this.coreInitialized) {
+      return Promise.resolve();
+    }
+    const pending = (async (): Promise<void> => {
+      try {
+        await core.stopCore();
+        Logger.info(TAG, 'mihomo core stopped');
+      } catch (_) {
+        Logger.error(TAG, 'stopCore failed');
+      } finally {
+        this.coreStarted = false;
+        this.coreInitialized = false;
       }
-      this.starting = null;
     })();
-    return this.cleanupPending;
+    this.stopCorePending = pending;
+    pending.then((): void => {
+      if (this.stopCorePending === pending) { this.stopCorePending = null; }
+    });
+    return pending;
+  }
+
+  /** 正常失败路径释放当前实例：先销毁系统 TUN（原 fd 一次），再停止 Go 内核。 */
+  private async releaseCurrentInstance(): Promise<void> {
+    await this.destroyTunOnce();
+    await this.stopCoreOnce();
   }
 
   onDestroy(): void {
     Logger.info(TAG, 'CexingVpnAbility.onDestroy');
     this.stopping = true;
-    if (this.startupSession.length > 0 && (this.coreStarted || this.tunFd > 0)) {
+    if (this.startupSession.length > 0 && (this.coreStarted || this.coreInitialized || this.tunFd > 0)) {
       this.writeCleanStop(`${Date.now()}`);
     }
     this.unregisterEnvironmentCallback();
@@ -442,14 +444,19 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       this.exitExtensionProcess('cleanup_timeout');
     }, DESTROY_WATCHDOG_MS);
     const pendingStartup = this.starting;
-    (async (): Promise<void> => {
-      await this.releaseCurrentInstance();
-      if (pendingStartup !== null) {
-        try { await pendingStartup; } catch (_) {}
-      }
-      // 防止在途 create 在首次 destroy 后才返回，确保迟到 fd 也被关闭一次。
-      await this.destroyTunOnce();
-    })().then((): void => {
+    if (this.cleanupPending === null) {
+      // 清理 Promise 覆盖整个过程：先销毁已取得的 TUN，等待启动结算，
+      // 回收迟到 TUN，并对（包括迟到成功的）初始化调用一次 stopCore。
+      this.cleanupPending = (async (): Promise<void> => {
+        await this.destroyTunOnce();
+        if (pendingStartup !== null) {
+          try { await pendingStartup; } catch (_) {}
+        }
+        await this.destroyTunOnce();
+        await this.stopCoreOnce();
+      })();
+    }
+    this.cleanupPending.then((): void => {
       clearTimeout(watchdog);
       Logger.info(TAG, 'onDestroy cleanup completed');
     }, (): void => {
@@ -470,61 +477,4 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     } catch (_) {}
   }
 
-  /**
-   * 优先读取当前激活快照；损坏时自动回退同一配置的 LKG 快照。
-   * 无用户配置时依次读取内置 override.yaml 和最小默认配置。
-   */
-  private async buildCoreConfig(): Promise<SelectedProfileConfig> {
-    try {
-      const file = ProfileStore.getActiveFile(this.context);
-      if (file.length > 0) {
-        const current = ProfileStore.getCurrentContent(this.context, file);
-        if (current !== null && current.length > 0) {
-          Logger.info(TAG, `config source: active profile, ${current.length} bytes`);
-          return { file: file, content: current, isLkg: false };
-        }
-        const lkg = ProfileStore.getLkgContent(this.context, file);
-        if (lkg !== null && lkg.length > 0) {
-          Logger.warn(TAG, `config source: LKG fallback for ${file}, ${lkg.length} bytes`);
-          return { file: file, content: lkg, isLkg: true };
-        }
-      }
-    } catch (e) {
-      Logger.warn(TAG, `config source: active profile read failed: ${JSON.stringify(e)}`);
-    }
-    try {
-      const buf: Uint8Array = await this.context.resourceManager.getRawFileContent('override.yaml');
-      if (buf && buf.length > 0) {
-        const text: string = util.TextDecoder.create('utf-8').decodeToString(buf);
-        Logger.info(TAG, `config source: rawfile override.yaml, ${buf.length} bytes`);
-        return { file: '', content: text, isLkg: false };
-      }
-    } catch (e) {
-      Logger.warn(TAG, `config source: rawfile override.yaml read failed: ${JSON.stringify(e)}`);
-    }
-    const cfg: CoreConfig = {
-      'mixed-port': 7890,
-      mode: 'rule',
-      'log-level': 'warning',
-      'external-controller': '127.0.0.1:9090',
-      ipv6: false,
-      'find-process-mode': 'off',
-      dns: {
-        enable: true,
-        listen: '0.0.0.0:1053',
-        'enhanced-mode': 'fake-ip',
-        'fake-ip-range': '198.18.0.1/16',
-        nameserver: ['223.5.5.5', '8.8.8.8'],
-        'default-nameserver': ['223.5.5.5', '8.8.8.8']
-      },
-      tun: {
-        stack: 'gvisor',
-        address: `${TUN_ADDR}/${TUN_PREFIX}`,
-        mtu: TUN_MTU,
-        'dns-hijack': ['0.0.0.0:53']
-      }
-    };
-    Logger.info(TAG, 'config source: hardcoded default');
-    return { file: '', content: JSON.stringify(cfg), isLkg: false };
-  }
 }

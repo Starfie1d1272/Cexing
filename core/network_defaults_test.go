@@ -3,13 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/metacubex/mihomo/component/resolver"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/hub/executor"
-	"github.com/metacubex/mihomo/tunnel"
 	"github.com/miekg/dns"
 )
 
@@ -18,11 +17,14 @@ func TestHostNetworkDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer coreStop()
-	for _, overrides := range []string{"", `{}`, `{broken`, `{"allowLan":"true"}`, `{"allowLan":false}`} {
-		cfg, err := prepareRawPlatformConfigForTest(`mixed-port: 0
+	subscription := `proxies:
+ - {name: local-a, type: http, server: 127.0.0.1, port: 18080}
+ - {name: local-b, type: http, server: 127.0.0.1, port: 18081}
 allow-lan: true
 dns: {enable: true, listen: '0.0.0.0:1053', nameserver: [1.1.1.1]}
-rules: ['MATCH,DIRECT']`, overrides)
+rules: ['MATCH,DIRECT']`
+	for _, overrides := range []string{"", `{}`, `{broken`, `{"allowLan":"true"}`, `{"allowLan":false}`} {
+		cfg, _, err := preparePlatformConfigWithStatus(subscription, overrides)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -33,11 +35,7 @@ rules: ['MATCH,DIRECT']`, overrides)
 			t.Fatalf("unsafe DNS listener: %s", cfg.DNS.Listen)
 		}
 	}
-	cfg, err := prepareRawPlatformConfigForTest(`mixed-port: 0
-allow-lan: false
-dns: {enable: true, listen: '[::]:1053', nameserver: [1.1.1.1]}
-hosts: {network-default.test: 192.0.2.1}
-rules: ['MATCH,DIRECT']`, `{"allowLan":true}`)
+	cfg, _, err := preparePlatformConfigWithStatus(subscription, `{"allowLan":true}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +43,7 @@ rules: ['MATCH,DIRECT']`, `{"allowLan":true}`)
 		t.Fatal("LAN consent changed independent DNS policy")
 	}
 	executor.ApplyConfig(cfg, true)
-	// Real production DNS server, synthetic hosts, no external resolver request.
+	// Real production fake-ip DNS server, synthetic domain, no external resolver request.
 	for _, network := range []string{"udp", "tcp"} {
 		query := new(dns.Msg)
 		query.SetQuestion("network-default.test.", dns.TypeA)
@@ -111,9 +109,8 @@ func TestSubscriptionInboundProjection(t *testing.T) {
 	}
 	defer coreStop()
 	for _, allowed := range []bool{false, true} {
-		for _, runtime := range []bool{false, true} {
-			for _, address := range []string{"listen: 0.0.0.0", "Listen: '::'", ""} {
-				text := fmt.Sprintf(`mixed-port: 0
+		for _, address := range []string{"listen: 0.0.0.0", "Listen: '::'", ""} {
+			text := fmt.Sprintf(`mixed-port: 0
 port: 28002
 socks-port: 28003
 redir-port: 28004
@@ -124,27 +121,32 @@ tuic-server: {enable: true, listen: '0.0.0.0:28006'}
 tunnels: [{network: [tcp, udp], address: '0.0.0.0:28007', target: '127.0.0.1:80', proxy: DIRECT}]
 listeners: [{name: synthetic, type: mixed, port: 28001, %s}]
 dns: {enable: false}
-rules: ['MATCH,DIRECT']`, address)
-				// Avoid a trailing comma for omitted listen, which YAML accepts as well.
-				cfg, err := parseRawPlatformConfigForTest(text, fmt.Sprintf(`{"mixedPort":0,"allowLan":%t}`, allowed), runtime)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if cfg.Listeners["synthetic"].RawAddress() != "127.0.0.1:28001" {
-					t.Fatal("generic inbound escaped loopback")
-				}
-				if cfg.General.Port != 0 || cfg.General.SocksPort != 0 || cfg.General.RedirPort != 0 || cfg.General.TProxyPort != 0 || cfg.General.ShadowSocksConfig != "" || cfg.General.VmessConfig != "" || cfg.General.TuicServer.Enable || len(cfg.Tunnels) != 0 || cfg.General.Tun.Enable {
-					t.Fatal("subscription created an alternate server or TUN")
-				}
-				if cfg.General.AllowLan != allowed {
-					t.Fatal("host mixed LAN policy changed")
-				}
+rules: ['MATCH,DIRECT']
+proxies: [{name: local-a, type: http, server: 127.0.0.1, port: 18080}]`, address)
+			cfg, _, err := preparePlatformConfigWithStatus(text, fmt.Sprintf(`{"mixedPort":0,"allowLan":%t}`, allowed))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Listeners) != 0 {
+				t.Fatal("subscription created a generic inbound")
+			}
+			if cfg.General.Port != 0 || cfg.General.SocksPort != 0 || cfg.General.RedirPort != 0 || cfg.General.TProxyPort != 0 || cfg.General.ShadowSocksConfig != "" || cfg.General.VmessConfig != "" || cfg.General.TuicServer.Enable || len(cfg.Tunnels) != 0 || cfg.General.Tun.Enable {
+				t.Fatal("subscription created an alternate server or TUN")
+			}
+			if cfg.General.AllowLan != allowed {
+				t.Fatal("host mixed LAN policy changed")
+			}
+			if cfg.DNS.Listen != defaultDNSListen {
+				t.Fatal("subscription escaped DNS loopback")
 			}
 		}
 	}
+	if _, _, err := preparePlatformConfigWithStatus("proxies: [{name: local-a, type: http, server: 127.0.0.1, port: 18080}]\nlisteners: [{name: extra, type: tun}]\n", `{"mixedPort":0}`); err == nil {
+		t.Fatal("platform accepted an additional TUN listener")
+	}
 }
 
-func TestGenericInboundLoopbackSocket(t *testing.T) {
+func TestSubscriptionGenericInboundNotOpened(t *testing.T) {
 	if err := coreInit(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -155,39 +157,20 @@ func TestGenericInboundLoopbackSocket(t *testing.T) {
 	}
 	port := reserved.Addr().(*net.TCPAddr).Port
 	reserved.Close()
-	cfg, err := prepareRawPlatformConfigForTest(fmt.Sprintf(`listeners: [{name: socket, type: mixed, listen: 0.0.0.0, port: %d}]
-dns: {enable: false}
-rules: ['MATCH,DIRECT']`, port), `{"mixedPort":0,"allowLan":false}`)
+	cfg, _, err := preparePlatformConfigWithStatus(fmt.Sprintf(`proxies: [{name: local-a, type: http, server: 127.0.0.1, port: 18080}]
+listeners: [{name: socket, type: mixed, listen: 0.0.0.0, port: %d}]`, port), `{"mixedPort":0,"allowLan":false}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inbound := cfg.Listeners["socket"]
-	if err := inbound.Listen(tunnel.Tunnel); err != nil {
-		t.Fatal(err)
+	if len(cfg.Listeners) != 0 {
+		t.Fatal("generic inbound survived Smart rendering")
 	}
-	defer inbound.Close()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), time.Second)
-	if err != nil {
-		t.Fatal(err)
+	executor.ApplyConfig(cfg, true)
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), 300*time.Millisecond)
+	if err == nil {
+		conn.Close()
+		t.Fatal("subscription generic inbound opened a socket")
 	}
-	conn.Close()
-	addresses, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, address := range addresses {
-		ip, ok := address.(*net.IPNet)
-		if !ok || ip.IP.IsLoopback() || ip.IP.To4() == nil {
-			continue
-		}
-		if conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip.IP.String(), fmt.Sprint(port)), time.Second); err == nil {
-			conn.Close()
-			t.Fatal("ordinary inbound reachable on nonloopback interface")
-		}
-		t.Log("real mixed inbound accepts loopback and rejects cloud nonloopback interface")
-		return
-	}
-	t.Skip("no nonloopback IPv4 interface for external socket check")
 }
 
 func TestHostMixedBinding(t *testing.T) {
@@ -216,34 +199,32 @@ func TestHostMixedBinding(t *testing.T) {
 	if external == "" {
 		t.Skip("no nonloopback IPv4 interface")
 	}
+	subscription := `bind-address: 127.0.0.1
+proxies: [{name: local-a, type: http, server: 127.0.0.1, port: 18080}]`
 	for _, allowed := range []bool{false, true, false} {
-		for _, runtime := range []bool{false, true} {
-			cfg, err := parseRawPlatformConfigForTest(`bind-address: 127.0.0.1
-dns: {enable: false}
-rules: ['MATCH,DIRECT']`, fmt.Sprintf(`{"mixedPort":%d,"allowLan":%t}`, port, allowed), runtime)
-			if err != nil {
-				t.Fatal(err)
-			}
-			expected := "127.0.0.1"
-			if allowed {
-				expected = "*"
-			}
-			if cfg.General.BindAddress != expected {
-				t.Fatalf("host bind=%s expected %s", cfg.General.BindAddress, expected)
-			}
-			executor.ApplyConfig(cfg, true)
-			conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
+		cfg, _, err := preparePlatformConfigWithStatus(subscription, fmt.Sprintf(`{"mixedPort":%d,"allowLan":%t}`, port, allowed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := "127.0.0.1"
+		if allowed {
+			expected = "*"
+		}
+		if cfg.General.BindAddress != expected {
+			t.Fatalf("host bind=%s expected %s", cfg.General.BindAddress, expected)
+		}
+		executor.ApplyConfig(cfg, true)
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+		conn, err = net.DialTimeout("tcp", net.JoinHostPort(external, fmt.Sprint(port)), time.Second)
+		if conn != nil {
 			conn.Close()
-			conn, err = net.DialTimeout("tcp", net.JoinHostPort(external, fmt.Sprint(port)), time.Second)
-			if conn != nil {
-				conn.Close()
-			}
-			if (err == nil) != allowed {
-				t.Fatalf("nonloopback mixed socket: allowed=%t err=%v", allowed, err)
-			}
+		}
+		if (err == nil) != allowed {
+			t.Fatalf("nonloopback mixed socket: allowed=%t err=%v", allowed, err)
 		}
 	}
 	t.Log("actual host mixed listener follows false/true/false consent despite subscription loopback bind")

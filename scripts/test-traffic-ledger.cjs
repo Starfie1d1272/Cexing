@@ -17,6 +17,7 @@ function compile(file) {
 const prefStore = new Map();
 let flushCount = 0;
 let mockTraffic = { up: 0, down: 0 };
+let trafficHook = null;
 
 const sandbox = {
   exports: {},
@@ -34,7 +35,7 @@ const sandbox = {
     }
     if (id === './CoreApi') {
       return {
-        CoreApi: { getTraffic: async () => mockTraffic },
+        CoreApi: { getTraffic: async () => trafficHook !== null ? trafficHook() : mockTraffic },
         validTraffic: s => s !== null && typeof s === 'object' &&
           typeof s.up === 'number' && Number.isFinite(s.up) && s.up >= 0 &&
           typeof s.down === 'number' && Number.isFinite(s.down) && s.down >= 0
@@ -115,7 +116,7 @@ assert.equal(snapNextMonth.monthKey, '2027-01');
 // 5. Preferences persistence + reset preserves lastObserved so next tick doesn't re-add old session bytes
 (async () => {
   const ctx = {};
-  mockTraffic = { up: 4000, down: 8000 };
+  mockTraffic = { up: 4000, down: 8000, session: 'live-1' };
   const s1 = await TrafficLedger.sample(ctx, 'live-1');
   assert.equal(s1.sessionUp, 4000);
   assert.equal(s1.todayDown, 8000);
@@ -126,7 +127,7 @@ assert.equal(snapNextMonth.monthKey, '2027-01');
   assert.equal(cleared.todayDown, 0);
 
   // Next tick on same active session adds only the delta (+100 up, +200 down)
-  mockTraffic = { up: 4100, down: 8200 };
+  mockTraffic = { up: 4100, down: 8200, session: 'live-1' };
   const s2 = await TrafficLedger.sample(ctx, 'live-1');
   assert.equal(s2.sessionUp, 100);
   assert.equal(s2.sessionDown, 200);
@@ -140,7 +141,33 @@ assert.equal(snapNextMonth.monthKey, '2027-01');
   assert.equal(s3.sessionDown, 200);
   assert.equal(flushCount, flushesBefore, 'zero-delta tick should skip Preferences flush');
 
-  console.log('PASS: TrafficLedger delta accumulation, reset baseline preservation, zero-delta skip, rollover & persistence');
+  // Late sample after session change is rejected by the guard.
+  let currentSession = 'live-1';
+  trafficHook = () => new Promise(resolve => {
+    setImmediate(() => resolve({ up: 9000, down: 9000, session: 'live-1' }));
+  });
+  const stale = TrafficLedger.sample(ctx, 'live-1', () => currentSession === 'live-1');
+  currentSession = 'live-2';
+  assert.equal(await stale, null, 'late sample for replaced session must be ignored');
+  assert.equal(TrafficLedger.load(ctx).todayUp, 100, 'stale bytes never enter ledger');
+
+  // A sample started before reset cannot re-add bytes afterward.
+  let release;
+  trafficHook = () => new Promise(resolve => { release = resolve; });
+  const beforeReset = TrafficLedger.sample(ctx, 'live-1');
+  await new Promise(resolve => setImmediate(resolve));
+  await TrafficLedger.reset(ctx);
+  release({ up: 5000, down: 6000, session: 'live-1' });
+  assert.equal(await beforeReset, null, 'pre-reset sample completes without commit/notify');
+  assert.equal(TrafficLedger.load(ctx).sessionUp, 0);
+  assert.equal(TrafficLedger.load(ctx).todayUp, 0);
+  trafficHook = null;
+  mockTraffic = { up: 9999, down: 9999, session: 'live-2' };
+  assert.equal(await TrafficLedger.sample(ctx, 'live-1'), null, 'session mismatch response is rejected');
+  assert.equal(TrafficLedger.load(ctx).todayUp, 0, 'mismatched session bytes never enter ledger');
+  assert.equal(await TrafficLedger.sample(ctx, ''), null, 'empty session token is never accounted');
+
+  console.log('PASS: TrafficLedger late/reset sample isolation, guard, baseline preservation, rollover & persistence');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

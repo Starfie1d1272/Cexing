@@ -122,7 +122,7 @@ func TestCityRoutesAuthenticationAndExplicitConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer coreStop()
-	cfg, err := prepareRawPlatformConfigForTest("mixed-port: 0\nmode: direct\nlog-level: silent\ndns:\n  enable: false\n", `{"mixedPort":0}`)
+	cfg, _, err := preparePlatformConfigWithStatus("proxies:\n  - {name: local-node, type: socks5, server: 127.0.0.1, port: 1080}\n", `{"mixedPort":0,"logLevel":"silent"}`)
 	if err != nil {
 		t.Fatal(err)
 	}

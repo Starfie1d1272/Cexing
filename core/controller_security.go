@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,13 +35,117 @@ const maxConfigBytes = 16 * 1024 * 1024
 const maxConfigRequestBytes = maxConfigBytes*6 + 64*1024
 
 var (
-	controllerSecret   string
-	secretMu           sync.RWMutex
-	controllerSession  string // readiness challenge, never a credential
-	activeOverrides    string // accessed under runLock
-	controllerUIError  string // copied into immutable route handlers on startup
-	lastMemoryFreeUnix atomic.Int64
+	controllerSecret    string
+	secretMu            sync.RWMutex
+	sessionMu           sync.RWMutex
+	controllerSession   string // readiness token, never a credential
+	sessionActive       bool
+	configDigest        string
+	configRevision      uint64
+	trafficBaselineUp   int64
+	trafficBaselineDown int64
+	activeOverrides     string // accessed under runLock
+	controllerUIError   string // copied into immutable route handlers on startup
+	lastMemoryFreeUnix  atomic.Int64
 )
+
+type controllerSessionInfo struct {
+	Active         bool   `json:"active"`
+	Session        string `json:"session,omitempty"`
+	ConfigDigest   string `json:"configDigest,omitempty"`
+	ConfigRevision uint64 `json:"configRevision"`
+}
+
+func setControllerSession(token string) {
+	sessionMu.Lock()
+	controllerSession = token
+	sessionActive = false
+	configDigest = ""
+	configRevision = 0
+	trafficBaselineUp = 0
+	trafficBaselineDown = 0
+	sessionMu.Unlock()
+}
+
+func activateControllerSession(digest string) {
+	up, down := statistic.DefaultManager.Total()
+	sessionMu.Lock()
+	if controllerSession != "" {
+		sessionActive = true
+		configDigest = digest
+		configRevision = 0
+		trafficBaselineUp = up
+		trafficBaselineDown = down
+	}
+	sessionMu.Unlock()
+}
+
+func commitControllerRevision(digest string) {
+	sessionMu.Lock()
+	if controllerSession != "" && sessionActive {
+		configDigest = digest
+		configRevision++
+	}
+	sessionMu.Unlock()
+}
+
+func invalidateControllerSession() {
+	sessionMu.Lock()
+	controllerSession = ""
+	sessionActive = false
+	configDigest = ""
+	configRevision = 0
+	trafficBaselineUp = 0
+	trafficBaselineDown = 0
+	sessionMu.Unlock()
+}
+
+func controllerSessionState() controllerSessionInfo {
+	sessionMu.RLock()
+	defer sessionMu.RUnlock()
+	if !sessionActive || controllerSession == "" {
+		return controllerSessionInfo{Active: false}
+	}
+	return controllerSessionInfo{
+		Active:         true,
+		Session:        controllerSession,
+		ConfigDigest:   configDigest,
+		ConfigRevision: configRevision,
+	}
+}
+
+type trafficTotalSnapshot struct {
+	Session       string `json:"session"`
+	UploadTotal   int64  `json:"uploadTotal"`
+	DownloadTotal int64  `json:"downloadTotal"`
+}
+
+func currentTrafficTotal() trafficTotalSnapshot {
+	sessionMu.RLock()
+	defer sessionMu.RUnlock()
+	if !sessionActive || controllerSession == "" {
+		return trafficTotalSnapshot{}
+	}
+	up, down := statistic.DefaultManager.Total()
+	up -= trafficBaselineUp
+	down -= trafficBaselineDown
+	if up < 0 {
+		up = 0
+	}
+	if down < 0 {
+		down = 0
+	}
+	return trafficTotalSnapshot{
+		Session:       controllerSession,
+		UploadTotal:   up,
+		DownloadTotal: down,
+	}
+}
+
+func configIdentity(text, overrides string) string {
+	sum := sha256.Sum256([]byte(text + "\n--cexing-overrides--\n" + overrides))
+	return hex.EncodeToString(sum[:])
+}
 
 func init() {
 	// Register runs inside Mihomo's authenticated group. Exact routes replace
@@ -48,7 +153,6 @@ func init() {
 	route.Register(func(r chi.Router) {
 		r.Get("/logs", getControllerLogs)
 		r.Post("/ohos/diagnostics/check", getDiagnosticCheck)
-		session := controllerSession
 		uiError := controllerUIError
 		r.Get("/ohos/ui-status", func(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -59,7 +163,7 @@ func init() {
 		})
 		r.Get("/ohos/session", func(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]string{"session": session})
+			_ = json.NewEncoder(w).Encode(controllerSessionState())
 		})
 		r.Get("/ohos/managed-status", getManagedStatusHandler)
 		r.Get("/ohos/traffic-total", getTrafficTotalHandler)
@@ -328,25 +432,16 @@ func validateProviderPath(path string) error {
 	return nil
 }
 
-func preparePlatformConfig(text, overrides string) (*config.Config, error) {
-	cfg, _, err := parsePlatformConfigWithStatus(text, overrides, true)
-	return cfg, err
-}
-
 func preparePlatformConfigWithStatus(text, overrides string) (*config.Config, ManagedStatus, error) {
-	return parsePlatformConfigWithStatus(text, overrides, true)
-}
-
-func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*config.Config, ManagedStatus, error) {
-	if runtime && controllerSecret == "" {
+	if controllerSecret == "" {
 		return nil, ManagedStatus{}, errors.New("controller: credential unavailable")
 	}
 	if len(text) > maxConfigBytes {
 		return nil, ManagedStatus{}, errors.New("configuration exceeds size limit")
 	}
 	overlay := map[string]any{}
-	if err := yaml.Unmarshal([]byte(sanitizeConfigJson(text)), &overlay); err != nil || overlay == nil {
-		return nil, ManagedStatus{}, errors.New("mihomoStartTun: parse configJson failed; reimport UTF-8 YAML")
+	if err := yaml.Unmarshal([]byte(text), &overlay); err != nil || overlay == nil {
+		return nil, ManagedStatus{}, errors.New("mihomoStartTun: parse configJson failed")
 	}
 	// Generic listeners can also create TUN devices; disabling only raw.tun
 	// is insufficient. Reject this alternate path instead of silently dropping it.
@@ -363,24 +458,28 @@ func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*confi
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
+	registerPrivateConfig(overlay)
+	if overrideMap := map[string]any{}; yaml.Unmarshal([]byte(overrides), &overrideMap) == nil {
+		registerPrivateConfig(overrideMap)
+	}
 	overlay, dnsPolicyEntries, managedStatus, err := renderSmartConfig(overlay, managedOpts, homeDir)
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
-	cfg, err := compilePlatformConfig(overlay, dnsPolicyEntries, overrides, runtime)
+	cfg, err := compilePlatformConfig(overlay, dnsPolicyEntries, overrides)
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
+	managedStatus = finalizeManagedStatus(cfg, managedOpts, managedStatus)
 	return cfg, managedStatus, nil // never return arbitrary YAML values / credentials in errors
 }
 
-func compilePlatformConfig(overlay map[string]any, dnsPolicyEntries []dnsPolicyEntry, overrides string, runtime bool) (*config.Config, error) {
+func compilePlatformConfig(overlay map[string]any, dnsPolicyEntries []dnsPolicyEntry, overrides string) (*config.Config, error) {
 	applyOverrides(overlay, overrides)
-	if runtime {
-		enforcePlatformSecurity(overlay)
-	} else {
-		projectPlatformConfig(overlay)
+	if level, exists := overlay["log-level"]; !exists || level == nil || level == "" {
+		overlay["log-level"] = "warning"
 	}
+	enforcePlatformSecurity(overlay)
 	buf, err := yaml.Marshal(overlay)
 	if err != nil {
 		return nil, errors.New("configuration cannot be encoded")
@@ -438,10 +537,13 @@ func startController() error {
 	if _, err := rand.Read(challenge); err != nil {
 		return errors.New("controller: secure random unavailable")
 	}
-	controllerSession = hex.EncodeToString(challenge)
 	route.SetUIPath(uiRoot)
 	// The host owns one synchronous listener and closes HTTP plus hijacked WS.
-	return serveController()
+	if err := serveController(); err != nil {
+		return err
+	}
+	setControllerSession(hex.EncodeToString(challenge))
+	return nil
 }
 
 func getManagedStatusHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
@@ -450,15 +552,8 @@ func getManagedStatusHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 }
 
 func getTrafficTotalHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
-	up, down := statistic.DefaultManager.Total()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(struct {
-		UploadTotal   int64 `json:"uploadTotal"`
-		DownloadTotal int64 `json:"downloadTotal"`
-	}{
-		UploadTotal:   up,
-		DownloadTotal: down,
-	})
+	_ = json.NewEncoder(w).Encode(currentTrafficTotal())
 }
 
 func triggerThrottledFreeMemory() {
@@ -483,60 +578,37 @@ func controllerError(w MHTTP.ResponseWriter, code int, message string) {
 func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	epoch := controllerEpoch.Load()
 	var body struct {
-		ExpectedSession string  `json:"expectedSession"`
-		Path            string  `json:"path"`
-		Payload         string  `json:"payload"`
-		Overrides       *string `json:"overrides"`
+		ExpectedSession  string  `json:"expectedSession"`
+		ExpectedRevision *uint64 `json:"expectedRevision"`
+		Payload          string  `json:"payload"`
+		Overrides        *string `json:"overrides"`
 	}
 	decoder := json.NewDecoder(io.LimitReader(req.Body, maxConfigRequestBytes+1))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || (body.Path == "") == (body.Payload == "") {
-		controllerError(w, 400, "provide one configuration path or payload")
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || body.Payload == "" || body.ExpectedSession == "" || body.ExpectedRevision == nil {
+		controllerError(w, 400, "provide configuration payload, expectedSession and expectedRevision")
+		return
+	}
+	if req.URL.RawQuery != "" {
+		controllerError(w, 400, "configuration query parameters are not supported")
 		return
 	}
 	text := body.Payload
-	if body.Path != "" {
-		// Confine reads to app configuration files and reject symlink paths.
-		path, err := filepath.EvalSymlinks(body.Path)
-		rel, relErr := filepath.Rel(homeDir, path)
-		ext := strings.ToLower(filepath.Ext(path))
-		if err != nil || relErr != nil || !filepath.IsAbs(body.Path) || path != filepath.Clean(body.Path) || rel == "." || strings.HasPrefix(rel, "..") || strings.HasPrefix(rel, "controller-security/") || strings.HasPrefix(rel, "diagnostics/") || strings.HasPrefix(rel, "ui/") || (ext != ".yaml" && ext != ".yml" && ext != ".json") {
-			controllerError(w, 400, "configuration path is outside allowed app files")
-			return
-		}
-		st, statErr := os.Lstat(path)
-		if statErr != nil || !st.Mode().IsRegular() {
-			controllerError(w, 400, "configuration must be a regular file")
-			return
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			controllerError(w, 400, "configuration file unavailable")
-			return
-		}
-		stat, statErr := file.Stat()
-		if statErr != nil || !stat.Mode().IsRegular() {
-			file.Close()
-			controllerError(w, 400, "configuration must be a regular file")
-			return
-		}
-		data, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
-		file.Close()
-		if err != nil {
-			controllerError(w, 400, "configuration file unavailable")
-			return
-		}
-		text = string(data)
-	}
 	runLock.Lock()
 	defer runLock.Unlock()
-	if !initialized || !controllerRunning.Load() || epoch != controllerEpoch.Load() ||
-		(body.ExpectedSession != "" && body.ExpectedSession != controllerSession) {
+	state := controllerSessionState()
+	if !initialized || !controllerRunning.Load() || epoch != controllerEpoch.Load() || !state.Active || body.ExpectedSession != state.Session {
 		controllerError(w, 409, "core session is not active")
 		return
 	}
+	if *body.ExpectedRevision != state.ConfigRevision {
+		controllerError(w, 409, "stale configuration revision")
+		return
+	}
 	overrides := activeOverrides
+	identityOverrides := activeOverrides
 	if body.Overrides != nil {
+		identityOverrides = *body.Overrides
 		// REST authentication permits config reload, not LAN risk consent.
 		// Only native startup may supply Settings' confirmed sharing policy.
 		current, requested := map[string]any{}, map[string]any{}
@@ -572,19 +644,21 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 		}
 		overrides = string(bytes)
 	}
-	diagnosticRecordConfig(text, overrides)
 	cfg, status, err := preparePlatformConfigWithStatus(text, overrides)
 	if err != nil {
-		kernelDiagnostic("config_reload_parse", "failed", err, nil)
 		controllerError(w, 400, err.Error())
 		return
 	}
 	// executor does not recreate Controller; system-fd TUN stays host-owned.
 	executor.ApplyConfig(cfg, true)
 	applyLogOverride(overrides)
+	setOrdinaryLogLevel(cfg.General.LogLevel)
 	activeOverrides = overrides
+	if opts, parseErr := parseManagedOptions(overrides); parseErr == nil {
+		status = finalizeManagedStatus(cfg, opts, status)
+	}
 	setManagedStatus(status)
-	kernelDiagnostic("config_reload", "completed", nil, nil)
+	commitControllerRevision(configIdentity(text, identityOverrides))
 	time.AfterFunc(2*time.Second, triggerThrottledFreeMemory)
 	w.WriteHeader(MHTTP.StatusNoContent)
 }
@@ -624,12 +698,9 @@ func patchPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 		tunnel.SetMode(tunnel.ModeMapping[value])
 	}
 	if value, ok := values["log-level"]; ok {
-		log.SetLevel(log.LogLevelMapping[value])
+		level := log.LogLevelMapping[value]
+		log.SetLevel(level)
+		setOrdinaryLogLevel(level)
 	}
-	details := map[string]any{"source": "authenticated_runtime_patch"}
-	for key, value := range values {
-		details[key] = value
-	}
-	kernelDiagnostic("settings_patch", "applied", nil, details)
 	w.WriteHeader(MHTTP.StatusNoContent)
 }

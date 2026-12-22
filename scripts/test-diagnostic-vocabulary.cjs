@@ -1,18 +1,42 @@
-// Keep every producer's finite literal/template fields compatible with the privacy vocabulary.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const root=path.join(__dirname,'..');
-const backend=fs.readFileSync(path.join(root,'core/diagnostics_fields.go'),'utf8');
-const set=name=>new Set(backend.match(new RegExp('const '+name+' = "([^"]+)"'))[1].split(/\s+/));
-const stages=set('diagnosticStages'), reasons=set('diagnosticReasons');
-const codes=new Set(backend.match(/const fixed = "([^"]+)"/)[1].split(/\s+/));
-const controller=fs.readFileSync(path.join(root,'cexing/entry/src/main/ets/lib/VpnController.ets'),'utf8');
-const native=fs.readFileSync(path.join(root,'cexing/entry/src/main/ets/vpnability/CexingVpnAbility.ets'),'utf8');
-for(const source of [controller,native]) {
- for(const call of source.matchAll(/\b(?:phase|diagnostic)\('([^']+)'([^;]*)\);/g)) {
-  assert.ok(stages.has(call[1]),`producer stage lost: ${call[1]}`);
-  for(const code of call[2].matchAll(/'([A-Z][A-Z0-9_]+)'/g))assert.ok(codes.has(code[1]),`producer code lost: ${code[1]}`);
- }
+// Diagnostic privacy/contract checks: only controller and DNS probes remain,
+// Go journals/old probe vocabularies are gone, and host-events fields are bounded.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+
+for (const removed of ['core/diagnostics_store.go', 'core/diagnostics_kernel.go', 'core/diagnostics_fields.go']) {
+  assert.equal(fs.existsSync(path.join(root, removed)), false, `${removed} must not return`);
 }
-for(const reason of ['extension_event_via_ipc','snapshot_missing_at_stop_return','retired_request_not_collected','native_snapshot_not_collected'])assert.ok(reasons.has(reason),reason);
-assert.ok(!stages.has('synthetic_private_identifier')&&!codes.has('SYNTHETIC_PRIVATE_TOKEN'),'vocabulary remains finite, not an identifier-format exemption');
-console.log('PASS: all finite lifecycle producer stages/codes/reasons survive the diagnostic privacy vocabulary');
+const backend = read('core/diagnostics_check.go');
+assert.ok(backend.includes('input.Kind != "dns"'));
+assert.ok(backend.includes('diagnosticProbeMu'));
+for (const removed of ['connection', 'delay', 'bandwidth', 'journal', 'diagnosticStages', 'diagnosticReasons']) {
+  assert.ok(!backend.includes(removed), `removed probe vocabulary returned: ${removed}`);
+}
+const service = read('cexing/entry/src/main/ets/lib/DiagnosticsService.ets');
+assert.ok(service.includes("export type DiagnosticCheckKind = 'controller' | 'dns';"));
+for (const removed of ['requires_explicit_bandwidth_test', 'proxy_not_selected', 'check_connection', 'check_delay', 'check_bandwidth']) {
+  assert.ok(!service.includes(removed), removed);
+}
+assert.ok(service.includes("'schema': 'cexing-support-bundle/1'"));
+assert.ok(service.includes('host-events.json'));
+assert.ok(service.includes('MAX_HOST_EVENTS = 128'));
+const hostFields = /^[0-9a-zA-Z_:\-]{1,64}$/;
+for (const field of ['operation', 'stage', 'outcome']) assert.match(field, hostFields);
+for (const locale of ['base', 'zh_CN']) {
+  const data = JSON.parse(read(`cexing/entry/src/main/resources/${locale}/element/string.json`));
+  const names = new Set(data.string.map(item => item.name));
+  for (const removed of ['diag_title_connection', 'diag_title_delay', 'diag_title_bandwidth',
+    'diag_proxy_first', 'diag_bandwidth_disabled']) {
+    assert.equal(names.has(removed), false, `${locale} still has ${removed}`);
+  }
+  assert.ok(names.has('diag_check_dns'));
+}
+// Background lifecycle evidence is recorded through host-events.
+const keeper = read('cexing/entry/src/main/ets/lib/LiveViewKeeper.ets');
+for (const stage of ["'task_start'", "'task_cancel'", "'task_suspend'", "'task_resume'", "'task_reapply'"]) {
+  assert.ok(keeper.includes(stage), `background diagnostic stage missing: ${stage}`);
+}
+console.log('PASS: diagnostics limited to controller/DNS with bounded host events and background lifecycle evidence');

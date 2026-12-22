@@ -8,8 +8,8 @@
  *
  * 启动路径：startVpnExtensionAbility(带 EXPLICIT_START/SESSION_ID/VPN_CONFIG/HOST_SETTINGS)
  *           -> 轻量 connectServiceExtensionAbility（仅进程优先级绑定与存活观察）
- *           -> 回环认证 Controller 就绪检查（/version + /ohos/session）。
- * 停止路径：撤销意愿 -> 解绑 -> stopVpnExtensionAbility。
+ *           -> 认证 /ohos/session active 作为唯一就绪依据（/version 仅查版本）。
+ * 停止路径：撤销意愿 -> 解绑 -> stopVpnExtensionAbility；失败时认证核实并提供重试。
  * 移除 CoreStatusRemote 三操作码 IPC、RECOVER_ONLY、last_stop_result.json、
  * session-applied-settings.json 与 unknown 持久锁定态。
  */
@@ -22,7 +22,7 @@ import { rpc } from '@kit.IPCKit';
 import { Settings } from './Settings';
 import { ConnectionFailure, ConnectionFailures } from './ConnectionFailure';
 import { VpnPhase, VpnPhaseOutcome } from './VpnPhases';
-import { ProfileStore, ProfileRoutingConfig } from './ProfileStore';
+import { ProfileStore, ProfileRoutingConfig, ProfileSnapshotRefs } from './ProfileStore';
 import { ManagedRouting } from './ManagedRouting';
 
 const TAG = 'vpnCtrl';
@@ -34,6 +34,8 @@ const EXPLICIT_START_PARAM = 'EXPLICIT_START';
 const SESSION_ID_PARAM = 'SESSION_ID';
 const VPN_CONFIG_PARAM = 'VPN_CONFIG';
 const HOST_SETTINGS_PARAM = 'HOST_SETTINGS';
+const SNAPSHOT_CURRENT_PARAM = 'SNAPSHOT_CURRENT';
+const SNAPSHOT_LKG_PARAM = 'SNAPSHOT_LKG';
 const TUN_MTU = 1400;
 const CORE_READY_TIMEOUT_MS = 120000;
 const CORE_POLL_INTERVAL_MS = 500;
@@ -80,11 +82,8 @@ export function buildVpnApplicationPolicy(mode: string, list: string[], self: st
   return { blockedApplications: [self, ...names] };
 }
 
-// Wave 1B: 默认移除 6 个 /16 与 2 个 /32 HTTPDNS 路由例外，所有流量统一进 TUN 由规则分流。
-export function vpnRouteExceptions(): string[] { return []; }
-
-// 默认全量走 TUN；可选 excludedCidrs 仅用于合成 A/B 对照测试。
-export function buildVpnRoutes(ipv6: boolean, excludedCidrs: string[] = vpnRouteExceptions()): connection.RouteInfo[] {
+// 默认全量走 TUN，所有流量统一进 TUN 由规则分流。
+export function buildVpnRoutes(ipv6: boolean): connection.RouteInfo[] {
   const routes: connection.RouteInfo[] = [];
   routes.push({
     interface: 'vpn-tun',
@@ -93,17 +92,6 @@ export function buildVpnRoutes(ipv6: boolean, excludedCidrs: string[] = vpnRoute
     hasGateway: false,
     isDefaultRoute: true
   });
-  for (const cidr of excludedCidrs) {
-    const parts: string[] = cidr.split('/');
-    routes.push({
-      interface: 'vpn-tun',
-      destination: { address: { address: parts[0], family: 1 }, prefixLength: Number(parts[1]) },
-      gateway: { address: '', family: 1 },
-      hasGateway: false,
-      isDefaultRoute: false,
-      isExcludedRoute: true
-    });
-  }
   if (ipv6) {
     routes.push({
       interface: 'vpn-tun',
@@ -173,17 +161,28 @@ export namespace VpnController {
   let stopPending: Promise<boolean> | null = null;
   let recoveryAttempt: number = 0;
 
-  let tunCreateObserved: boolean = false;
-  let kernelReadyReported: boolean = false;
   let serviceId: number = -1;
   let serviceContext: common.UIAbilityContext | null = null;
   let serviceRemote: rpc.IRemoteObject | null = null;
   let bindingPending: Promise<rpc.IRemoteObject | null> | null = null;
-  let controllerSession: string = '';
+  let coreSession: string = '';
+  let verifyUnreachableCount: number = 0;
+  let stopUnconfirmedState: boolean = false;
 
   // 仅保留进程内存中的会话已应用设置键，不再写 session-applied-settings.json
   let pendingSettings: string = '';
   let appliedSettings: string = '';
+
+  export function bindManagedRouting(): void {
+    ManagedRouting.bindVpnState((): number => status);
+    ManagedRouting.bindReconnect((context: common.Context): void => {
+      const ctx = context as common.UIAbilityContext;
+      void (async (): Promise<void> => {
+        await stop(ctx);
+        if (status === VpnStatus.Disconnected) { start(ctx); }
+      })();
+    });
+  }
 
   const listeners: StatusListener[] = [];
   const phaseListeners: ((phase: VpnPhase) => void)[] = [];
@@ -203,8 +202,9 @@ export namespace VpnController {
       Settings.restartKey(Settings.load(context), context.applicationInfo.name) !== appliedSettings;
   }
 
-  /** 当前实例标识 */
-  export function trafficSession(): string { return currentInstanceId; }
+  /** 当前已就绪内核的会话 token；流量账本以该生命周期为键。 */
+  export function trafficSession(): string { return coreSession; }
+  export function stopUnconfirmed(): boolean { return stopUnconfirmedState; }
 
   export function onPhase(listener: (phase: VpnPhase) => void): () => void {
     phaseListeners.push(listener);
@@ -253,24 +253,6 @@ export namespace VpnController {
     return lastStartFailure;
   }
 
-  export function getTunCreateObserved(): boolean {
-    return tunCreateObserved;
-  }
-
-  export function getKernelReadyReported(): boolean {
-    return kernelReadyReported;
-  }
-
-  /** Wave 1B 已移除持久 unknown 锁定态；保留签名以兼容现有调用方。 */
-  export function getLastStopCompleted(): boolean | null {
-    return null;
-  }
-
-  /** Wave 1B 已移除持久 unknown 锁定态；不再阻塞下一次启动。 */
-  export function needsStop(): boolean {
-    return false;
-  }
-
   function recordFailure(failure: ConnectionFailure): void {
     lastStartFailure = failure;
     lastStartError = ConnectionFailures.label(failure);
@@ -300,6 +282,11 @@ export namespace VpnController {
     serviceContext = null;
     serviceRemote = null;
     bindingPending = null;
+  }
+
+  function clearCoreSession(): void {
+    coreSession = '';
+    verifyUnreachableCount = 0;
   }
 
   function isCurrentInstance(instanceId: string): boolean {
@@ -387,9 +374,9 @@ export namespace VpnController {
       lastDisconnectReason = 'user';
       lastStartError = '';
       lastStartFailure = null;
-      kernelReadyReported = false;
-      tunCreateObserved = false;
+      clearCoreSession();
       appliedSettings = '';
+      stopUnconfirmedState = false;
       try {
         const s = Settings.load(context);
         s.vpnWasConnected = false;
@@ -405,22 +392,53 @@ export namespace VpnController {
       userWantsConnected = false;
     }
     lastDisconnectReason = reason;
-    kernelReadyReported = false;
-    tunCreateObserved = false;
+    clearCoreSession();
     appliedSettings = '';
+    stopUnconfirmedState = false;
     setStatus(VpnStatus.Disconnected);
   }
 
-  async function waitForControllerReady(context: common.UIAbilityContext, instanceId: string): Promise<boolean> {
+  interface StartupSnapshot {
+    file: string;
+    currentId: string;
+    lkgId: string;
+    hostSettings: string;
+  }
+
+  async function commitStartupVerification(context: common.UIAbilityContext, startup: StartupSnapshot | null,
+    sessionDigest: string): Promise<void> {
+    if (startup === null || startup.file.length === 0) { return; }
+    const candidates: string[] = [];
+    if (startup.currentId.length > 0) { candidates.push(startup.currentId); }
+    if (startup.lkgId.length > 0 && startup.lkgId !== startup.currentId) { candidates.push(startup.lkgId); }
+    for (const snapshotId of candidates) {
+      const content = ProfileStore.getSnapshotContent(context, snapshotId);
+      if (content === null || content.length === 0) { continue; }
+      const digest = await CoreApi.configurationIdentity(content, startup.hostSettings);
+      if (digest === sessionDigest) {
+        try {
+          ProfileStore.markVerifiedContent(context, startup.file, snapshotId);
+        } catch (e) {
+          Logger.warn(TAG, `startup verification commit failed: ${(e as Error).message ?? ''}`);
+        }
+        return;
+      }
+    }
+    Logger.warn(TAG, 'startup session digest did not match captured snapshots');
+  }
+
+  async function waitForControllerReady(context: common.UIAbilityContext, instanceId: string,
+    startup: StartupSnapshot | null = null): Promise<boolean> {
     const deadline = Date.now() + CORE_READY_TIMEOUT_MS;
     while (isCurrentInstance(instanceId) && status === VpnStatus.Connecting) {
-      const alive = await CoreApi.isAlive();
+      const state = await CoreApi.getSessionState();
       if (!isCurrentInstance(instanceId) || status !== VpnStatus.Connecting) { return false; }
-      if (alive) {
-        controllerSession = (await CoreApi.getControllerSession()) ?? '';
+      if (state.status === 'active') {
+        await commitStartupVerification(context, startup, state.configDigest);
         if (!isCurrentInstance(instanceId) || status !== VpnStatus.Connecting) { return false; }
-        tunCreateObserved = true;
-        kernelReadyReported = true;
+        coreSession = state.session;
+        verifyUnreachableCount = 0;
+        stopUnconfirmedState = false;
         lastStartError = '';
         lastStartFailure = null;
         lastDisconnectReason = 'none';
@@ -445,11 +463,14 @@ export namespace VpnController {
           userWantsConnected = false;
         }
         lastDisconnectReason = reason;
+        clearCoreSession();
         return false;
       }
       if (Date.now() >= deadline) {
         recordFailure(ConnectionFailures.classify('readiness', 'timeout'));
         lastDisconnectReason = 'abnormal';
+        clearCoreSession();
+        phase('kernel_readiness', 'failed', instanceId, 'READINESS_TIMEOUT');
         return false;
       }
       await new Promise<void>((resolve) => { setTimeout(resolve, CORE_POLL_INTERVAL_MS); });
@@ -475,15 +496,16 @@ export namespace VpnController {
       try { userWantsConnected = Settings.load(context).vpnWasConnected; } catch (_) {}
     }
     (async (): Promise<void> => {
-      const alive = await CoreApi.isAlive();
+      const state = await CoreApi.getSessionState();
       if (attempt !== recoveryAttempt || status !== VpnStatus.Disconnected) { return; }
-      phase('recovery_probe', alive ? 'success' : 'unknown', currentInstanceId,
-        alive ? '' : 'CONTROLLER_PROBE_UNCONFIRMED');
+      const alive = state.status === 'active';
+      phase('recovery_probe', alive ? 'success' : (state.status === 'inactive' ? 'failed' : 'unknown'), currentInstanceId,
+        alive ? '' : (state.status === 'inactive' ? 'CORE_INACTIVE' : 'CONTROLLER_PROBE_UNCONFIRMED'));
       let confirmed = false;
       if (alive) {
-        const probeSession = await CoreApi.getControllerSession();
-        if (attempt !== recoveryAttempt || status !== VpnStatus.Disconnected) { return; }
-        controllerSession = probeSession ?? '';
+        coreSession = state.session;
+        verifyUnreachableCount = 0;
+        stopUnconfirmedState = false;
         const instanceId = currentInstanceId.length > 0 ? currentInstanceId : `${Date.now()}-r${++instanceSequence}`;
         currentInstanceId = instanceId;
         if (context !== undefined) {
@@ -492,16 +514,16 @@ export namespace VpnController {
             return;
           }
         }
-        tunCreateObserved = true;
-        kernelReadyReported = true;
         lastStartFailure = null;
         lastStartError = '';
         lastDisconnectReason = 'none';
+        appliedSettings = '';
         confirmed = true;
         setStatus(VpnStatus.Connected);
       } else if (context !== undefined && consumeCleanStop(context)) {
         userWantsConnected = false;
         lastDisconnectReason = 'user';
+        clearCoreSession();
         try {
           const s = Settings.load(context);
           s.vpnWasConnected = false;
@@ -514,14 +536,37 @@ export namespace VpnController {
     });
   }
 
-  /** 在途会话核实：仅依赖回环认证 Controller，不依赖旧 IPC 轮询。 */
+  /** 在途会话核实：active 且 token 一致为健康；inactive/token 替换立即断开；unreachable 连续阈值才判定失联。 */
   export async function verify(context: common.UIAbilityContext): Promise<void> {
     if (status !== VpnStatus.Connected) { return; }
     const instanceId = currentInstanceId;
-    const alive = await CoreApi.isAlive();
+    const expectedSession = coreSession;
+    const state = await CoreApi.getSessionState();
     if (!isCurrentInstance(instanceId) || status !== VpnStatus.Connected) { return; }
-    if (!alive) {
-      phase('runtime_validation', 'unknown', instanceId, 'VPN_SESSION_UNCONFIRMED');
+    if (state.status === 'active') {
+      if (expectedSession.length > 0 && state.session !== expectedSession) {
+        verifyUnreachableCount = 0;
+        phase('runtime_validation', 'failed', instanceId, 'SESSION_REPLACED');
+        clearBindingRefs();
+        handleUnexpectedDisconnect(context, instanceId);
+        return;
+      }
+      coreSession = state.session;
+      verifyUnreachableCount = 0;
+      return;
+    }
+    if (state.status === 'inactive') {
+      verifyUnreachableCount = 0;
+      phase('runtime_validation', 'failed', instanceId, 'CORE_INACTIVE');
+      clearBindingRefs();
+      handleUnexpectedDisconnect(context, instanceId);
+      return;
+    }
+    verifyUnreachableCount++;
+    phase('runtime_validation', 'unknown', instanceId, 'CONTROLLER_UNREACHABLE');
+    if (verifyUnreachableCount >= 3) {
+      verifyUnreachableCount = 0;
+      phase('runtime_validation', 'failed', instanceId, 'VPN_SESSION_UNCONFIRMED');
       clearBindingRefs();
       handleUnexpectedDisconnect(context, instanceId);
     }
@@ -540,6 +585,11 @@ export namespace VpnController {
   export function start(context: common.UIAbilityContext): boolean {
     if (Settings.isLanPersistenceUncertain()) {
       lastStartError = '共享设置未确认，请重试保存';
+      notifyStatus();
+      return false;
+    }
+    if (stopUnconfirmedState) {
+      lastStartError = '断开未确认，请先在连接页重试断开';
       notifyStatus();
       return false;
     }
@@ -562,9 +612,8 @@ export namespace VpnController {
     lastStartFailure = null;
     pendingSettings = '';
     appliedSettings = '';
-    tunCreateObserved = false;
-    kernelReadyReported = false;
-    controllerSession = '';
+    clearCoreSession();
+    stopUnconfirmedState = false;
     CoreApi.bindContext(context);
 
     const instanceId = `${Date.now()}-${++instanceSequence}`;
@@ -606,19 +655,27 @@ export namespace VpnController {
       }
       pendingSettings = Settings.restartKey(s, context.applicationInfo.name);
       const activeFile = ProfileStore.getActiveFile(context);
-      const defaultRouting: ProfileRoutingConfig = {
-        aiPolicy: { mode: 'auto' },
-        manualOnlyProxies: []
-      };
+      const defaultRouting: ProfileRoutingConfig = { aiPolicy: { mode: 'auto' } };
       const routing: ProfileRoutingConfig = activeFile.length > 0
         ? ProfileStore.getProfileRouting(context, activeFile)
         : defaultRouting;
       const hostSettings = ManagedRouting.buildStartupHostSettings(s, routing);
+      const snapshotRefs: ProfileSnapshotRefs = activeFile.length > 0
+        ? ProfileStore.getSnapshotRefs(context, activeFile)
+        : { currentId: '', lkgId: '' };
+      const startup: StartupSnapshot = {
+        file: activeFile,
+        currentId: snapshotRefs.currentId,
+        lkgId: snapshotRefs.lkgId,
+        hostSettings: hostSettings
+      };
       const params: Record<string, Object> = {};
       params[EXPLICIT_START_PARAM] = true;
       params[SESSION_ID_PARAM] = instanceId;
       params[VPN_CONFIG_PARAM] = vpnConfig;
       params[HOST_SETTINGS_PARAM] = hostSettings;
+      params[SNAPSHOT_CURRENT_PARAM] = startup.currentId;
+      params[SNAPSHOT_LKG_PARAM] = startup.lkgId;
       const want: Want = {
         bundleName: context.applicationInfo.name,
         abilityName: VPN_ABILITY_NAME,
@@ -648,7 +705,7 @@ export namespace VpnController {
       phase('authorization', 'success', instanceId, '', Date.now() - authorizationAt);
       // 建立轻量观察绑定（不影响扩展启动）
       bindObservationService(context, instanceId).catch(() => {});
-      const ready = await waitForControllerReady(context, instanceId);
+      const ready = await waitForControllerReady(context, instanceId, startup);
       if (!ready && isCurrentInstance(instanceId) && status === VpnStatus.Connecting) {
         setStatus(VpnStatus.Disconnected);
       }
@@ -664,7 +721,8 @@ export namespace VpnController {
   }
 
   /**
-   * 显式停止 VPN：立即撤销意愿并取消恢复，经串行队列解绑并调用 stopVpnExtensionAbility。
+   * 显式停止 VPN：立即撤销意愿并让本地会话失效；停止命令失败时通过认证
+   * /ohos/session 核实，未确认状态由 stopUnconfirmed() 提供给所有入口重试。
    */
   export function stop(context: common.UIAbilityContext, preserveFailure: boolean = false): Promise<boolean> {
     if (stopPending !== null) {
@@ -679,23 +737,23 @@ export namespace VpnController {
     currentInstanceId = '';
     const stoppingAt = Date.now();
     phase('stop', 'started', instanceId);
-    const hadSession = status !== VpnStatus.Disconnected || serviceId >= 0 || serviceRemote !== null;
+    const hadSession = status !== VpnStatus.Disconnected || serviceId >= 0 || serviceRemote !== null ||
+      stopUnconfirmedState || coreSession.length > 0;
     if (!hadSession) {
       try {
         const s = Settings.load(context);
         s.vpnWasConnected = false;
         Settings.save(context, s, ['vpnWasConnected']).catch(() => {});
       } catch (_) {}
+      stopUnconfirmedState = false;
       return Promise.resolve(true);
     }
     const stoppingServiceId = serviceId;
     const stoppingContext = serviceContext ?? context;
     clearBindingRefs();
+    clearCoreSession();
     appliedSettings = '';
     pendingSettings = '';
-    tunCreateObserved = false;
-    kernelReadyReported = false;
-    controllerSession = '';
     setStatus(VpnStatus.Disconnecting);
 
     const pending = enqueue(async (): Promise<boolean> => {
@@ -714,17 +772,25 @@ export namespace VpnController {
       } catch (_) {
         Logger.error(TAG, 'VPN Extension stop failed');
       }
-      try {
-        const s = Settings.load(context);
-        s.vpnWasConnected = false;
-        await Settings.save(context, s, ['vpnWasConnected']);
-      } catch (_) {
-        Logger.error(TAG, 'disconnect preference save failed');
+      let verified = systemStopped;
+      if (!verified) {
+        const state = await CoreApi.getSessionState();
+        verified = state.status === 'inactive';
       }
-      phase('stop', systemStopped ? 'success' : 'failed', instanceId,
-        systemStopped ? '' : 'STOP_NOT_CONFIRMED', Date.now() - stoppingAt);
+      if (verified) {
+        try {
+          const s = Settings.load(context);
+          s.vpnWasConnected = false;
+          await Settings.save(context, s, ['vpnWasConnected']);
+        } catch (_) {
+          Logger.error(TAG, 'disconnect preference save failed');
+        }
+      }
+      stopUnconfirmedState = !verified;
+      phase('stop', verified ? 'success' : 'failed', instanceId,
+        verified ? '' : 'STOP_NOT_CONFIRMED', Date.now() - stoppingAt);
       setStatus(VpnStatus.Disconnected);
-      return systemStopped;
+      return verified;
     });
     stopPending = pending;
     pending.then(() => {

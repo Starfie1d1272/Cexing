@@ -12,9 +12,6 @@ interface BundlePreview {
 export class DiagnosticsBundleView {
   static title(kind: string): string {
     if (kind === 'dns') { return 'DNS'; }
-    if (kind === 'connection') { return UiText.get($r('app.string.diag_title_connection')); }
-    if (kind === 'delay') { return UiText.get($r('app.string.diag_title_delay')); }
-    if (kind === 'bandwidth') { return UiText.get($r('app.string.diag_title_bandwidth')); }
     return UiText.get($r('app.string.diag_local_service'));
   }
 
@@ -23,8 +20,6 @@ export class DiagnosticsBundleView {
     if (result.stage === 'controller_credentials') { return UiText.get($r('app.string.diag_credentials_failed')); }
     if (result.stage === 'controller_authorization') { return UiText.get($r('app.string.diag_auth_failed')); }
     if (result.reason === 'core_not_ready') { return UiText.get($r('app.string.diag_connect_first')); }
-    if (result.reason === 'proxy_not_selected') { return UiText.get($r('app.string.diag_proxy_first')); }
-    if (result.kind === 'bandwidth') { return UiText.get($r('app.string.diag_bandwidth_disabled')); }
     if (result.outcome === 'success') {
       return result.kind === 'controller' ? UiText.get($r('app.string.diag_reachable')) : UiText.get($r('app.string.diag_passed'), DiagnosticsBundleView.title(result.kind));
     }

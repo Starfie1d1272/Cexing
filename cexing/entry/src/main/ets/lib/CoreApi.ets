@@ -6,6 +6,7 @@
 import { http, webSocket } from '@kit.NetworkKit';
 import { Logger } from './Logger';
 import { util } from '@kit.ArkTS';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { application, common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 
@@ -27,17 +28,11 @@ export interface ControllerUiStatus {
   error: string;
 }
 
-export type ManagedStrategy = 'smart';
 export type ManagedAiStatus = 'auto' | 'fixed' | 'paused' | 'needs_selection' | 'not_applicable';
 
 export interface ManagedStatus {
-  strategy: ManagedStrategy;
-  totalProxies: number;
-  normalAutoCount: number;
-  aiAutoCount: number;
   aiStatus: ManagedAiStatus;
-  managedGroups: string[];
-  serviceTargets?: Record<string, string>;
+  proxies: string[];
 }
 
 export interface DelayHistory {
@@ -66,15 +61,32 @@ export interface ConfigsResp {
 }
 
 export type ConfigApplyResult = 'applied' | 'rejected' | 'unknown';
+export type CoreSessionStatus = 'unreachable' | 'inactive' | 'active';
 
-interface ConnectionsResp {
-  downloadTotal: number;
-  uploadTotal: number;
+export interface CoreSessionState {
+  status: CoreSessionStatus;
+  session: string;
+  configDigest: string;
+  configRevision: number;
+}
+
+interface HttpResult {
+  kind: 'ok' | 'rejected' | 'transport';
+  code: number;
+  text: string;
+}
+
+interface ConfigApplyBody {
+  payload: string;
+  expectedSession: string;
+  expectedRevision: number;
+  overrides?: string;
 }
 
 export interface TrafficMsg {
   up: number;
   down: number;
+  session?: string;
 }
 
 export namespace CoreApi {
@@ -101,10 +113,11 @@ export namespace CoreApi {
   }
 
 
-  async function request(method: http.RequestMethod, path: string, body?: string | ArrayBuffer, contentType: string = 'application/json'): Promise<string | null> {
+  async function send(method: http.RequestMethod, path: string, body?: string | ArrayBuffer,
+    contentType: string = 'application/json'): Promise<HttpResult> {
     const access = getControllerAccess();
     if (access === null) {
-      return null;
+      return { kind: 'transport', code: 0, text: '' };
     }
     const req = http.createHttp();
     try {
@@ -115,17 +128,24 @@ export namespace CoreApi {
         connectTimeout: TIMEOUT,
         readTimeout: TIMEOUT
       });
+      const text = typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result ?? '');
       if (resp.responseCode >= 200 && resp.responseCode < 300) {
-        return typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result);
+        return { kind: 'ok', code: resp.responseCode, text: text };
       }
       Logger.warn(TAG, `${method} request rejected (${resp.responseCode})`);
-      return null;
-    } catch (e) {
+      return { kind: 'rejected', code: resp.responseCode, text: text };
+    } catch (_) {
       Logger.warn(TAG, `${method} request failed`);
-      return null;
+      return { kind: 'transport', code: 0, text: '' };
     } finally {
       req.destroy();
     }
+  }
+
+  async function request(method: http.RequestMethod, path: string, body?: string | ArrayBuffer,
+    contentType: string = 'application/json'): Promise<string | null> {
+    const result = await send(method, path, body, contentType);
+    return result.kind === 'ok' ? result.text : null;
   }
 
   /** Startup UI degradation report; API readiness is independent of this status. */
@@ -141,18 +161,35 @@ export namespace CoreApi {
     }
   }
 
-  /** Non-secret Controller generation; distinguishes a new core from old page sessions. */
-  export async function getControllerSession(): Promise<string | null> {
-    const result = await request(http.RequestMethod.GET, '/ohos/session');
-    if (result === null) { return null; }
+  /** Authenticated session authority: active only after config applied and gVisor TUN created. */
+  export async function getSessionState(): Promise<CoreSessionState> {
+    const result = await send(http.RequestMethod.GET, '/ohos/session');
+    if (result.kind !== 'ok') {
+      return { status: 'unreachable', session: '', configDigest: '', configRevision: 0 };
+    }
     try {
-      const session = (JSON.parse(result) as Record<string, string>)['session'];
-      return typeof session === 'string' && /^[0-9a-f]{32}$/.test(session) ? session : null;
-    } catch (_) { return null; }
+      const parsed = JSON.parse(result.text) as Record<string, Object>;
+      if (parsed['active'] === false) {
+        return { status: 'inactive', session: '', configDigest: '', configRevision: 0 };
+      }
+      const session = parsed['session'];
+      const digest = parsed['configDigest'];
+      const revision = parsed['configRevision'];
+      if (parsed['active'] === true && typeof session === 'string' && /^[0-9a-f]{32}$/.test(session) &&
+        typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest) &&
+        typeof revision === 'number' && Number.isInteger(revision) && revision >= 0) {
+        return { status: 'active', session: session, configDigest: digest, configRevision: revision };
+      }
+    } catch (_) {}
+    return { status: 'unreachable', session: '', configDigest: '', configRevision: 0 };
   }
 
-  export async function isAlive(): Promise<boolean> {
-    return (await request(http.RequestMethod.GET, '/version')) !== null;
+  export async function configurationIdentity(content: string, overrides: string): Promise<string> {
+    const bytes = util.TextEncoder.create('utf-8').encodeInto(content + '\n--cexing-overrides--\n' + overrides);
+    const md = cryptoFramework.createMd('SHA256');
+    await md.update({ data: bytes });
+    const digest = await md.digest();
+    return Array.from(digest.data).map((b: number) => b.toString(16).padStart(2, '0')).join('');
   }
 
   /** 请求内核在低内存信号下立即归还空闲堆内存（内核侧 10s 节流）。 */
@@ -202,8 +239,16 @@ export namespace CoreApi {
       return null;
     }
     try {
-      const r = JSON.parse(s) as ConnectionsResp;
-      const t: TrafficMsg = { up: r.uploadTotal, down: r.downloadTotal };
+      const r = JSON.parse(s) as Record<string, Object>;
+      const upload = r['uploadTotal'];
+      const download = r['downloadTotal'];
+      const session = r['session'];
+      if (typeof upload !== 'number' || typeof download !== 'number') { return null; }
+      const t: TrafficMsg = {
+        up: upload,
+        down: download,
+        session: typeof session === 'string' ? session : ''
+      };
       return validTraffic(t) ? t : null;
     } catch (e) {
       return null;
@@ -211,32 +256,20 @@ export namespace CoreApi {
   }
 
   /** A transport failure cannot establish whether the core accepted the request. */
-  export async function applyConfigText(content: string, expectedSession?: string, overrides?: string): Promise<ConfigApplyResult> {
-    const access = getControllerAccess();
-    if (access === null) { return 'unknown'; }
-    const req = http.createHttp();
-    try {
-      const body: Record<string, string> = {};
-      body['payload'] = content;
-      if (expectedSession !== undefined && expectedSession.length > 0) {
-        body['expectedSession'] = expectedSession;
-      }
-      if (overrides !== undefined) {
-        body['overrides'] = overrides;
-      }
-      const resp = await req.request(BASE + '/configs?force=true', {
-        method: http.RequestMethod.PUT,
-        header: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${access.secret}` },
-        extraData: JSON.stringify(body),
-        connectTimeout: TIMEOUT,
-        readTimeout: TIMEOUT
-      });
-      return resp.responseCode >= 200 && resp.responseCode < 300 ? 'applied' : 'rejected';
-    } catch (_) {
-      return 'unknown';
-    } finally {
-      req.destroy();
-    }
+  export async function applyConfigText(content: string, expectedSession: string,
+    expectedRevision: number, overrides?: string): Promise<ConfigApplyResult> {
+    if (!/^[0-9a-f]{32}$/.test(expectedSession) ||
+      !Number.isInteger(expectedRevision) || expectedRevision < 0) { return 'rejected'; }
+    const body: ConfigApplyBody = {
+      payload: content,
+      expectedSession: expectedSession,
+      expectedRevision: expectedRevision
+    };
+    if (overrides !== undefined) { body.overrides = overrides; }
+    const result = await send(http.RequestMethod.PUT, '/configs', JSON.stringify(body));
+    if (result.kind === 'ok') { return 'applied'; }
+    if (result.kind === 'rejected') { return 'rejected'; }
+    return 'unknown';
   }
 
   /** Read-only managed routing snapshot from Go (GET /ohos/managed-status). */
@@ -245,65 +278,53 @@ export namespace CoreApi {
     if (result === null) { return null; }
     try {
       const parsed = JSON.parse(result) as Record<string, Object>;
-      const strategy = parsed['strategy'];
       const aiStatus = parsed['aiStatus'];
-      if (strategy !== 'smart' ||
-        (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
-          aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable')) {
+      if (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
+        aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable') {
         return null;
       }
-      const groupsRaw = parsed['managedGroups'];
-      const managedGroups: string[] = Array.isArray(groupsRaw)
-        ? (groupsRaw as Object[]).filter((item: Object): boolean => typeof item === 'string').map((item: Object): string => item as string)
+      const proxiesRaw = parsed['proxies'];
+      const proxies: string[] = Array.isArray(proxiesRaw)
+        ? (proxiesRaw as Object[]).filter((item: Object): boolean => typeof item === 'string').map((item: Object): string => item as string)
         : [];
-      const out: ManagedStatus = {
-        strategy: strategy as ManagedStrategy,
-        totalProxies: typeof parsed['totalProxies'] === 'number' ? (parsed['totalProxies'] as number) : 0,
-        normalAutoCount: typeof parsed['normalAutoCount'] === 'number' ? (parsed['normalAutoCount'] as number) : 0,
-        aiAutoCount: typeof parsed['aiAutoCount'] === 'number' ? (parsed['aiAutoCount'] as number) : 0,
+      return {
         aiStatus: aiStatus as ManagedAiStatus,
-        managedGroups: managedGroups
+        proxies: proxies
       };
-      const targetsRaw = parsed['serviceTargets'];
-      if (targetsRaw !== null && targetsRaw !== undefined && typeof targetsRaw === 'object' && !Array.isArray(targetsRaw)) {
-        const targets: Record<string, string> = {};
-        const src = targetsRaw as Record<string, Object>;
-        for (const key of Object.keys(src)) {
-          const val = src[key];
-          if (typeof val === 'string') {
-            targets[key] = val;
-          }
-        }
-        out.serviceTargets = targets;
-      }
-      return out;
     } catch (_) { return null; }
   }
 
-  /** 通用流订阅（/traffic /logs）：mihomo 流端点支持 WebSocket upgrade */
-  export class StreamWatcher<T> {
+  /**
+   * 原生页面只消费可见的 /traffic 流；面板在 ArkWeb 内自管连接。
+   * 服务端仅写文本帧、从不读取控制帧，SDK 默认 30s ping + 30s pong 超时会在
+   * 约 60s 关闭连接；本机回环关闭客户端心跳（pingInterval=0）。
+   */
+  export class TrafficWatcher {
     private ws: webSocket.WebSocket | null = null;
-    private cb: (msg: T) => void = () => {};
-    private path: string = '';
+    private cb: (msg: TrafficMsg) => void = () => {};
+    private isVisible: () => boolean = () => true;
     private stopped: boolean = true;
     private gotFirst: boolean = false;
     private reconnectTimer: number = -1;
     private trafficDeadline: number = -1;
     private generation: number = 0;
 
-    start(path: string, cb: (msg: T) => void): void {
-      // Do not accept caller-supplied tokens/URLs which could enter logs or history.
-      if (!/^\/(traffic|memory|connections|logs)(\?level=(debug|info|warning|error|silent))?$/.test(path)) {
+    start(onTraffic: (msg: TrafficMsg) => void, visible?: () => boolean): void {
+      if (!this.stopped) {
         return;
       }
-      if (!this.stopped && this.path === path) {
-        return;
-      }
-      this.stop();
       this.stopped = false;
-      this.path = path;
-      this.cb = cb;
+      this.cb = onTraffic;
+      this.isVisible = visible ?? ((): boolean => true);
       this.connect(this.generation);
+    }
+
+    private visibility(): string {
+      try {
+        return this.isVisible() ? 'visible' : 'hidden';
+      } catch (_) {
+        return 'hidden';
+      }
     }
 
     private retry(generation: number): void {
@@ -336,6 +357,16 @@ export namespace CoreApi {
       }
     }
 
+    private safeCloseReason(reason: string | undefined): string {
+      if (typeof reason !== 'string' || reason.length === 0) { return 'none'; }
+      return /^[A-Za-z0-9 _.-]{1,32}$/.test(reason) ? reason : 'other';
+    }
+
+    private safeErrorCategory(error: Object | undefined): string {
+      const code = error !== null && error !== undefined ? (error as Record<string, Object>)['code'] : undefined;
+      return typeof code === 'number' && Number.isInteger(code) && Math.abs(code) <= 2147483647 ? `code=${code}` : 'category=transport';
+    }
+
     private connect(generation: number): void {
       if (this.stopped || generation !== this.generation) {
         return;
@@ -343,14 +374,15 @@ export namespace CoreApi {
       this.releaseSocket();
       const access = getControllerAccess();
       if (access === null) {
+        Logger.warn(TAG, `ws credentials unavailable visibility=${this.visibility()}`);
         this.retry(generation);
         return;
       }
       const ws = webSocket.createWebSocket();
       this.ws = ws;
-      ws.on('open', () => {
+      ws.on('open', (_err: Object) => {
         if (this.ws === ws && generation === this.generation) {
-          Logger.info(TAG, 'ws open');
+          Logger.info(TAG, `ws open visibility=${this.visibility()}`);
         }
       });
       ws.on('message', (_err: Object, value: string | ArrayBuffer) => {
@@ -365,11 +397,9 @@ export namespace CoreApi {
             text = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(value));
           }
           if (text.length > 0) {
-            const sample = JSON.parse(text) as T;
-            if (this.path === '/traffic') {
-              if (!validTraffic(sample as TrafficMsg)) { return; }
-              this.armTrafficDeadline(ws, generation);
-            }
+            const sample = JSON.parse(text) as TrafficMsg;
+            if (!validTraffic(sample)) { return; }
+            this.armTrafficDeadline(ws, generation);
             if (!this.gotFirst) {
               this.gotFirst = true;
               Logger.info(TAG, 'ws first message');
@@ -387,25 +417,36 @@ export namespace CoreApi {
         this.releaseSocket();
         this.retry(generation);
       };
-      ws.on('close', reconnect);
-      ws.on('error', () => {
-        Logger.warn(TAG, 'ws connection failed');
+      ws.on('close', (_err: Object, result?: webSocket.CloseResult) => {
+        if (this.ws !== ws || generation !== this.generation || this.stopped) { return; }
+        const code = result !== undefined && typeof result.code === 'number' && Number.isInteger(result.code) ? result.code : 0;
+        Logger.info(TAG, `ws close code=${code} reason=${this.safeCloseReason(result?.reason)} visibility=${this.visibility()}`);
+        reconnect();
+      });
+      ws.on('error', (err?: Object) => {
+        if (this.ws !== ws || generation !== this.generation || this.stopped) { return; }
+        Logger.warn(TAG, `ws error ${this.safeErrorCategory(err)} visibility=${this.visibility()}`);
         reconnect();
       });
       this.armTrafficDeadline(ws, generation);
-      ws.connect(access.wsBase + this.path, {
-        header: { 'Authorization': `Bearer ${access.secret}` }
+      // pingInterval=0 disables SDK control-frame heartbeat on the local loopback stream.
+      ws.connect(access.wsBase + '/traffic', {
+        header: { 'Authorization': `Bearer ${access.secret}` },
+        pingInterval: 0
       }).catch(() => {
-        reconnect();
+        if (this.ws === ws && generation === this.generation && !this.stopped) {
+          Logger.warn(TAG, `ws connect failed category=transport visibility=${this.visibility()}`);
+          reconnect();
+        }
       });
     }
 
     private armTrafficDeadline(ws: webSocket.WebSocket, generation: number): void {
-      if (this.path !== '/traffic') { return; }
       if (this.trafficDeadline >= 0) { clearTimeout(this.trafficDeadline); }
       this.trafficDeadline = setTimeout(() => {
         if (this.stopped || this.ws !== ws || generation !== this.generation) { return; }
         this.trafficDeadline = -1;
+        Logger.warn(TAG, `ws idle timeout category=no-data visibility=${this.visibility()}`);
         this.releaseSocket();
         this.retry(generation);
       }, 5000);

@@ -18,7 +18,6 @@
   "third_party/geodata-candidate/build.py",
   "third_party/geodata-candidate/build.sh",
   "third_party/geodata-candidate/metadb-epoch.patch",
-  "third_party/geodata/sources/HTTPDNS.Block.list",
   "third_party/geodata-candidate/IP-DIFF.jsonl",
   "third_party/geodata-candidate/README.md",
   "third_party/geodata-candidate/inputs/loyalsoldier-private.go"

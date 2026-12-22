@@ -56,7 +56,6 @@ struct Index {
         .onShown(() => { this.zashboardVisible = true; })
         .onHidden(() => {
           this.zashboardVisible = false;
-          AppRuntime.refreshLiveView();
         })
     } else if (name === 'diagnostics') {
       NavDestination() { DiagnosticsPage() }.title(UiText.get($r('app.string.nav_diagnostics')))

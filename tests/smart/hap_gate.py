@@ -6,7 +6,7 @@ verifier = Path(__file__).resolve().parents[2] / 'scripts/ci/verify-hap.py'
 hap = root / 'cexing/entry/build/default/outputs/default/entry-default-unsigned.hap'
 with tempfile.TemporaryDirectory(prefix='smart-hap-negative-') as temporary:
     d = Path(temporary)
-    cases = ['fake112-empty', 'model', 'empty-override', 'missing-export']
+    cases = ['fake112-empty', 'model', 'extra-residue', 'missing-export']
     for case in cases:
         target = d / (case + '.hap')
         with zipfile.ZipFile(hap) as source, zipfile.ZipFile(target, 'w') as out:
@@ -23,17 +23,17 @@ with tempfile.TemporaryDirectory(prefix='smart-hap-negative-') as temporary:
                 elif case == 'fake112-empty' and name in [
                     'libs/arm64-v8a/libentry.so',
                     'libs/arm64-v8a/libc++_shared.so',
-                    'resources/rawfile/override.yaml',
                     'resources/rawfile/geodata/geoip.metadb',
                 ]:
                     data = b''
                 elif case == 'missing-export' and name == 'libs/arm64-v8a/libmihomo.so':
                     data = data.replace(b'mihomoFree\0', b'mihomoFreX\0')
-                elif case == 'empty-override' and name == 'resources/rawfile/override.yaml':
-                    data = b''
                 out.writestr(name, data)
             if case == 'model':
                 out.writestr('resources/rawfile/Model.bin', b'invalid forbidden test fixture')
+            elif case == 'extra-residue':
+                out.writestr('resources/rawfile/geodata-notices/COMPARISON.md', b'legacy GeoSite comparison residue')
+                out.writestr('resources/rawfile/geodata-notices/categories.json', b'{"legacy": []}')
         for optimize in ['0', '1']:
             report = d / 'report'
             report.mkdir(exist_ok=True)
@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix='smart-hap-negative-') as temporary:
             expected = {
                 'fake112-empty': 'four production C ABI exports',
                 'model': 'unexpected bundled Model.bin in HAP',
-                'empty-override': 'raw resource mismatch',
+                'extra-residue': 'raw resource mismatch',
                 'missing-export': 'four production C ABI exports',
             }[case]
             if expected not in run.stdout + run.stderr:

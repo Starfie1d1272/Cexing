@@ -1,7 +1,7 @@
 // engine.go - mihomo 内核生命周期管理（初始化 / 启动 TUN / 停止）
 //
 // 启动流程:
-//  1. coreInit: 设置 homeDir、诊断与日志落盘、Controller 凭据及日志级别
+//  1. coreInit: 设置 homeDir、日志落盘、Controller 凭据及日志级别
 //  2. coreStartTun: 将订阅快照交给 renderSmartConfig 生成托管配置，再经平台投影
 //     与 config.ParseRawConfig 解析 -> 启动受认证 Controller 与 executor
 //     （mixed-port / DNS / external-controller）-> 用系统下发的 tun fd 起 gVisor TUN 入站
@@ -15,11 +15,9 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/metacubex/mihomo/constant"
 	MDNS "github.com/metacubex/mihomo/dns"
@@ -46,38 +44,6 @@ var (
 	homeDir     string
 	logSub      <-chan log.Event
 )
-
-// sanitizeConfigJson - 清洗 ArkTS 侧传入的配置文本（防御性，双端修复）：
-//  1. 去 UTF-8 BOM
-//  2. 修复旧版前端导入路径造成的 UTF-8 双重编码：String.fromCharCode 把原始
-//     字节逐字节映射成 U+0000~U+00FF 字符再落盘，续字节 0x80~0x9F 变成 C1 控制符，
-//     yaml.v3 解析报 "control characters are not allowed"。检测到 C1 控制符且
-//     全部码点 ≤0xFF 时，把码点还原为字节（恢复原始 UTF-8 字节流）。
-func sanitizeConfigJson(s string) string {
-	s = strings.TrimPrefix(s, "\ufeff")
-	hasC1 := false
-	allLatin1 := true
-	for _, r := range s {
-		if r >= 0x80 && r <= 0x9F {
-			hasC1 = true
-		}
-		if r > 0xFF {
-			allLatin1 = false
-		}
-	}
-	if !hasC1 || !allLatin1 {
-		return s
-	}
-	bytes := make([]byte, 0, len(s))
-	for _, r := range s {
-		bytes = append(bytes, byte(r))
-	}
-	if utf8.Valid(bytes) {
-		log.Warnln("[OHOS] configJson repaired from byte-flattened UTF-8 (%d -> %d bytes)", len(s), len(bytes))
-		return string(bytes)
-	}
-	return s
-}
 
 // tunExt - 宿主固定的 TUN 参数（地址、MTU、DNS 劫持不由订阅或 configJson 决定）
 type tunExt struct {
@@ -112,7 +78,6 @@ func defaultTunOptions(fd int, ipv6 bool) LC.Tun {
 }
 
 func coreInit(home string) (result error) {
-	defer func() { diagnosticStartResult("core_init", result) }()
 	runLock.Lock()
 	defer runLock.Unlock()
 	if tunListener != nil {
@@ -133,14 +98,13 @@ func coreInit(home string) (result error) {
 	logSessionActive = true
 	logNeedsMaintenance = true
 	homeDir = home
-	diagnosticKernelHome.Store(home)
-	_, _ = getDiagnosticStore(home, "kernel")
 	logFileMu.Unlock()
 	// Soft-cap Go runtime memory with headroom for rules + gVisor while curbing VpnExtension SwapFull risk.
 	debug.SetMemoryLimit(128 << 20)
 	ensureCacheDbSafe(home)
 	constant.SetHomeDir(home)
 	log.SetLevel(log.WARNING)
+	setOrdinaryLogLevel(log.WARNING)
 
 	// 宿主只暴露受认证的安全重载和有限 PATCH，保留上游 embed 限制。
 	route.SetEmbedMode(true)
@@ -165,23 +129,21 @@ func coreInit(home string) (result error) {
 func startLogRelay() {
 	go func() {
 		for e := range logSub {
+			if !ordinaryLogEnabled(e.LogLevel) {
+				continue
+			}
 			line := fmt.Sprintf("[%s] %s", e.LogLevel.String(), redactOrdinaryLog(e.Payload))
 			hilogPrint(int(e.LogLevel), "mihomo", line)
-			kernelDiagnosticLog(e.Type(), e.Payload)
 			writeRedactedLogLine(line)
 		}
 	}()
 }
 
 func coreStartTun(fd int, configJson string, overridesJson string) (result error) {
-	stage := "precondition"
-	started := time.Now()
 	defer func() {
-		outcome := "success"
 		if result != nil {
-			outcome = "failed"
+			invalidateControllerSession()
 		}
-		kernelDiagnostic(stage, outcome, result, map[string]any{"startupElapsedMs": time.Since(started).Milliseconds()})
 	}()
 	runLock.Lock()
 	defer runLock.Unlock()
@@ -197,30 +159,25 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	}
 
 	// 启动与 REST 热重载使用同一个最终约束与解析入口。
-	stage = "config_parse"
-	diagnosticRecordConfig(configJson, overridesJson)
 	cfg, status, err := preparePlatformConfigWithStatus(configJson, overridesJson)
 	if err != nil {
 		return err
 	}
-	kernelDiagnostic("config_parse", "success", nil, nil)
 	ext := defaultTunExt()
-	stage = "controller_listen"
 	if err := startController(); err != nil {
 		return err
 	}
-	kernelDiagnostic("controller_listen", "success", nil, nil)
-	stage = "config_apply"
 	executor.ApplyConfig(cfg, true)
 	applyLogOverride(overridesJson)
+	setOrdinaryLogLevel(cfg.General.LogLevel)
 	activeOverrides = overridesJson
+	if opts, err := parseManagedOptions(overridesJson); err == nil {
+		status = finalizeManagedStatus(cfg, opts, status)
+	}
 	setManagedStatus(status)
-	kernelDiagnostic("config_apply", "completed", nil, nil)
 
 	// 用系统 tun fd 起 gVisor 入站
 	opts := defaultTunOptions(fd, cfg.General.IPv6)
-	stage = "tun_start"
-	kernelDiagnostic("tun_start", "started", nil, nil)
 	l, err := sing_tun.New(opts, tunnel.Tunnel)
 	if err != nil {
 		return fmt.Errorf("mihomoStartTun: start tun: %w", err)
@@ -228,7 +185,7 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	tunListener = l
 	enabled := cfg.General.IPv6
 	tunIPv6Snapshot.Store(&enabled)
-	stage = "core_ready"
+	activateControllerSession(configIdentity(configJson, overridesJson))
 	log.Infoln("[OHOS] TUN started fd=%d stack=%s address=%s mtu=%d hijack=%v", fd, opts.Stack.String(), ext.address, ext.mtu, ext.dnsHijack)
 	// Deterministically release temporary YAML/rule-set parsing spikes right after startup completes.
 	runtime.GC()
@@ -305,7 +262,6 @@ func applyLogOverride(overridesJson string) {
 }
 
 func coreStop() {
-	kernelDiagnostic("core_stop", "started", nil, nil)
 	runLock.Lock()
 	defer runLock.Unlock()
 
@@ -330,10 +286,9 @@ func coreStop() {
 	activeOverrides = ""
 	resetManagedStatus()
 	tunIPv6Snapshot.Store(nil)
-	kernelDiagnostic("core_stop", "completed", nil, nil)
 	log.Infoln("[OHOS] mihomo core stopped")
-	// Quiesce only the ordinary file sink; the relay/hilog and diagnostic store
-	// survive stop. Queued events must not recreate files in an ended session.
+	// Quiesce only the ordinary file sink; the relay/hilog survive stop. Queued
+	// events must not recreate files in an ended session.
 	logFileMu.Lock()
 	logSessionActive = false
 	logFileMu.Unlock()

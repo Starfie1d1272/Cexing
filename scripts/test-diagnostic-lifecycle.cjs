@@ -20,8 +20,8 @@ function runtimeFixture() {
     lastDisconnectReason: 'none',
     wantsConnected: () => false,
     cancelRecovery() {},
-    needsStop: () => false,
-    getLastStopCompleted: () => null,
+    bindManagedRouting() {},
+    stopUnconfirmed: () => false,
     verify: async () => {},
     trafficSession: () => '',
     onChanged: fn => statusListeners.push(fn),
@@ -42,6 +42,7 @@ function runtimeFixture() {
     './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, start: async () => true, stop: async () => {}, ensure() {} } },
     './AutoUpdater': { AutoUpdater: { rebindContext() {}, start() {}, stop() {}, checkAndRun: async () => {} } },
     './Settings': { Settings: { load: () => ({ autoRestore: false, vpnWasConnected: false }) } },
+    './ProfileStore': { ProfileStore: { getActiveFile: () => '' } },
     './Logger': { Logger: { warn() {}, info() {} } }
   };
   const host = {
@@ -99,15 +100,22 @@ function runtimeFixture() {
   broken.phaseListeners[0]({ operation: 'vpn', stage: 'authorization', outcome: 'failed', code: '201' });
   assert.equal(broken.controller.status, 0);
 
-  const vocabSource = fs.readFileSync(path.join(__dirname, '../core/diagnostics_fields.go'), 'utf8');
-  const vocabulary = name => new Set(vocabSource.match(new RegExp('const ' + name + ' = "([^"]+)"'))[1].split(/\s+/));
-  const codes = new Set(vocabSource.match(/const fixed = "([^"]+)"/)[1].split(/\s+/));
+  // Old Go journals/probes/vocabularies are removed; remaining diagnostics are bounded.
+  for (const removed of ['core/diagnostics_store.go', 'core/diagnostics_kernel.go', 'core/diagnostics_fields.go']) {
+    assert.equal(fs.existsSync(path.join(__dirname, '..', removed)), false, `${removed} must stay removed`);
+  }
+  const checkSource = fs.readFileSync(path.join(__dirname, '../core/diagnostics_check.go'), 'utf8');
+  assert.ok(checkSource.includes('input.Kind != "dns"'));
+  for (const removed of ['diagnosticStages', 'diagnosticReasons', 'bandwidth', 'connection', 'delay']) {
+    assert.ok(!checkSource.includes(removed), `diagnostics_check.go must not retain ${removed}`);
+  }
+  const bounded = /^[0-9a-zA-Z_:-]{1,64}$/;
   for (const e of phases) {
-    assert.ok(vocabulary('diagnosticOperations').has(e.operation), e.operation);
-    assert.ok(vocabulary('diagnosticStages').has(e.stage), e.stage);
-    assert.ok(vocabulary('diagnosticOutcomes').has(e.outcome), e.outcome);
-    if (e.reason) assert.ok(vocabulary('diagnosticReasons').has(e.reason), e.reason);
-    if (e.code) assert.ok(codes.has(e.code) || (/^-?\d+$/.test(e.code) && Number(e.code) >= -2147483648 && Number(e.code) <= 4294967295), e.code);
+    assert.match(e.operation, bounded);
+    assert.match(e.stage, bounded);
+    assert.match(e.outcome, /^[a-z]{1,16}$/);
+    if (e.reason) assert.match(e.reason, bounded);
+    if (e.code) assert.ok(bounded.test(e.code) || /^[-0-9]{1,20}$/.test(e.code), e.code);
   }
   await flush();
   console.log('PASS: Wave 1B lifecycle phases, runtime observer ownership, fixed-code redaction and collector failure isolation');

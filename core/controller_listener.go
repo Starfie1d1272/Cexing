@@ -16,11 +16,12 @@ import (
 	"github.com/metacubex/mihomo/log"
 )
 
-// The locked Smart fork daf3ad03021c router has no exported constructor. Bind only its exact
+// The locked Smart fork router has no exported constructor. Bind only its exact
 // factory signature so the host can own listener shutdown without copying API
 // handlers, patching module cache, changing dependencies or starting a second
-// server. check-controller-contract.py gates its pinned source and wrapper ABI;
-// TestControllerSecurity exercises real REST/WS authentication and session cleanup.
+// server. check-controller-contract.py gates its go.mod/go.sum identity,
+// signature, CORS/auth and embed guards; Go tests exercise real REST/WS
+// authentication, stop/rebind and session cleanup.
 //
 //go:linkname newMihomoControllerRouter github.com/metacubex/mihomo/hub/route.router
 func newMihomoControllerRouter(bool, string, string, route.Cors) *chi.Mux
@@ -96,6 +97,7 @@ func (l *controllerTrackedListener) closeConnections() {
 func stopControllerLocked() {
 	controllerRunning.Store(false)
 	controllerEpoch.Add(1)
+	invalidateControllerSession()
 	if controllerServer == nil {
 		return
 	}

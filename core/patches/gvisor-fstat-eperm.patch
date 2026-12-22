@@ -1,0 +1,12 @@
+--- a/pkg/tcpip/link/fdbased/endpoint.go
++++ b/pkg/tcpip/link/fdbased/endpoint.go
+@@ -474,6 +474,9 @@
+ func IsSocketFD(fd int) (bool, error) {
+ 	var stat unix.Stat_t
+ 	if err := unix.Fstat(fd, &stat); err != nil {
++		if err == unix.EPERM {
++			return false, nil // OHOS: VPN tun fd is not Fstat-able (musl/SELinux); treat as non-socket
++		}
+ 		return false, fmt.Errorf("unix.Fstat(%v,...) failed: %v", fd, err)
+ 	}
+ 	return (stat.Mode & unix.S_IFSOCK) == unix.S_IFSOCK, nil

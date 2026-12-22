@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/common/orderedmap"
+	"github.com/metacubex/mihomo/config"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,22 +35,15 @@ type ManagedAIPolicy struct {
 }
 
 // ManagedOptions holds optional fields carried in overridesJson.
-// Legacy "strategy" values are ignored; all subscriptions are Smart-managed.
 type ManagedOptions struct {
-	AIPolicy          ManagedAIPolicy `json:"aiPolicy,omitempty"`
-	ManualOnlyProxies []string        `json:"manualOnlyProxies,omitempty"`
-	DirectDNS         []string        `json:"directDns,omitempty"`
+	AIPolicy  ManagedAIPolicy `json:"aiPolicy,omitempty"`
+	DirectDNS []string        `json:"directDns,omitempty"`
 }
 
 // ManagedStatus is the read-only snapshot served by GET /ohos/managed-status.
 type ManagedStatus struct {
-	Strategy        string            `json:"strategy"`
-	TotalProxies    int               `json:"totalProxies"`
-	NormalAutoCount int               `json:"normalAutoCount"`
-	AIAutoCount     int               `json:"aiAutoCount"`
-	AIStatus        string            `json:"aiStatus"` // "auto" | "fixed" | "paused" | "needs_selection" | "not_applicable"
-	ManagedGroups   []string          `json:"managedGroups"`
-	ServiceTargets  map[string]string `json:"serviceTargets,omitempty"`
+	AIStatus string   `json:"aiStatus"` // "auto" | "fixed" | "paused" | "needs_selection" | "not_applicable"
+	Proxies  []string `json:"proxies"`  // loaded node names eligible for explicit selection
 }
 
 type dnsPolicyEntry struct {
@@ -66,9 +63,8 @@ type managedRuleBinding struct {
 var (
 	managedStatusMu     sync.RWMutex
 	activeManagedStatus = ManagedStatus{
-		Strategy:      "smart",
-		AIStatus:      "not_applicable",
-		ManagedGroups: []string{},
+		AIStatus: "not_applicable",
+		Proxies:  []string{},
 	}
 )
 
@@ -76,31 +72,21 @@ func getManagedStatus() ManagedStatus {
 	managedStatusMu.RLock()
 	defer managedStatusMu.RUnlock()
 	out := activeManagedStatus
-	out.ManagedGroups = append([]string(nil), activeManagedStatus.ManagedGroups...)
-	if activeManagedStatus.ServiceTargets != nil {
-		out.ServiceTargets = make(map[string]string, len(activeManagedStatus.ServiceTargets))
-		for k, v := range activeManagedStatus.ServiceTargets {
-			out.ServiceTargets[k] = v
-		}
-	}
+	out.Proxies = append([]string{}, activeManagedStatus.Proxies...)
 	return out
 }
 
 func setManagedStatus(status ManagedStatus) {
 	managedStatusMu.Lock()
 	defer managedStatusMu.Unlock()
-	activeManagedStatus = status
-	if activeManagedStatus.ManagedGroups == nil {
-		activeManagedStatus.ManagedGroups = []string{}
+	if status.Proxies == nil {
+		status.Proxies = []string{}
 	}
+	activeManagedStatus = status
 }
 
 func resetManagedStatus() {
-	setManagedStatus(ManagedStatus{
-		Strategy:      "smart",
-		AIStatus:      "not_applicable",
-		ManagedGroups: []string{},
-	})
+	setManagedStatus(ManagedStatus{AIStatus: "not_applicable", Proxies: []string{}})
 }
 
 func parseManagedOptions(overridesJson string) (ManagedOptions, error) {
@@ -111,15 +97,6 @@ func parseManagedOptions(overridesJson string) (ManagedOptions, error) {
 	raw := map[string]any{}
 	if err := yaml.Unmarshal([]byte(overridesJson), &raw); err != nil {
 		return opts, nil
-	}
-	if list, ok := raw["manualOnlyProxies"].([]any); ok {
-		for _, item := range list {
-			if s, ok := item.(string); ok {
-				if trimmed := strings.TrimSpace(s); trimmed != "" {
-					opts.ManualOnlyProxies = append(opts.ManualOnlyProxies, trimmed)
-				}
-			}
-		}
 	}
 	if list, ok := raw["directDns"].([]any); ok {
 		for _, item := range list {
@@ -288,12 +265,69 @@ func extractProxiesAndProviders(overlay map[string]any) (proxies []any, names []
 	return proxies, names, providers
 }
 
-func hasOfflineASN(home string) bool {
-	if home == "" {
-		return false
+func quoteAlternation(items []string) string {
+	quoted := make([]string, 0, len(items))
+	for _, item := range items {
+		if item != "" {
+			quoted = append(quoted, regexp.QuoteMeta(item))
+		}
 	}
-	info, err := os.Lstat(filepath.Join(home, "ASN.mmdb"))
-	return err == nil && info.Mode().IsRegular()
+	return strings.Join(quoted, "|")
+}
+
+func boundedTokenPattern(tokens []string) string {
+	if len(tokens) == 0 {
+		return ""
+	}
+	return "(?:^|[^a-z0-9])(?:" + quoteAlternation(tokens) + ")(?:[^a-z0-9]|$)"
+}
+
+func regionFilter(markerPattern string, tokens []string) string {
+	parts := make([]string, 0, 2)
+	if markerPattern != "" {
+		parts = append(parts, markerPattern)
+	}
+	if tokenPattern := boundedTokenPattern(tokens); tokenPattern != "" {
+		parts = append(parts, tokenPattern)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "(?i)(?:" + strings.Join(parts, "|") + ")"
+}
+
+func infoExcludeFilter() string {
+	markers := quoteAlternation(infoEntryKeywords)
+	if markers == "" {
+		return ""
+	}
+	return "(?i)" + markers
+}
+
+func knownNonHKFilter() string {
+	return regionFilter(quoteAlternation(knownNonHKMarkers), knownNonHKTokens)
+}
+
+func hkFilter() string {
+	return regionFilter(quoteAlternation(hkMarkers), hkTokens)
+}
+
+func aiExcludeFilter() string {
+	parts := make([]string, 0, 2)
+	if hk := hkFilter(); hk != "" {
+		parts = append(parts, "(?:"+hk+")")
+	}
+	if info := infoExcludeFilter(); info != "" {
+		parts = append(parts, "(?:"+info+")")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "|")
+}
+
+func exactNameFilter(name string) string {
+	return "^" + regexp.QuoteMeta(name) + "$"
 }
 
 func normalizeDirectDNS(overrides []string) (withDirect []string, plain []string) {
@@ -321,7 +355,7 @@ func normalizeDirectDNS(overrides []string) (withDirect []string, plain []string
 	return withDirect, plain
 }
 
-func buildSmartAutoGroup(name string, candidates []string, providerNames []string, useASN bool) map[string]any {
+func buildSmartAutoGroup(name string, candidates []string, providerNames []string, filter, excludeFilter string) map[string]any {
 	g := map[string]any{
 		"name":             name,
 		"type":             "smart",
@@ -333,15 +367,39 @@ func buildSmartAutoGroup(name string, candidates []string, providerNames []strin
 		"expected-status":  "204",
 		"uselightgbm":      false,
 		"collectdata":      false,
-		"prefer-asn":       useASN,
+		"prefer-asn":       false,
 		"empty-fallback":   "REJECT",
 		"hidden":           true,
 		"lazy":             true,
 	}
 	if len(candidates) > 0 {
 		g["proxies"] = candidates
-	} else if len(providerNames) > 0 {
+	}
+	if len(providerNames) > 0 {
 		g["use"] = providerNames
+	}
+	if filter != "" {
+		g["filter"] = filter
+	}
+	if excludeFilter != "" {
+		g["exclude-filter"] = excludeFilter
+	}
+	return g
+}
+
+func buildSmartFixedGroup(name string, target string, proxySet map[string]bool, providerNames []string) map[string]any {
+	g := map[string]any{
+		"name":           name,
+		"type":           "select",
+		"empty-fallback": "REJECT",
+	}
+	if target != "" && proxySet[target] {
+		g["proxies"] = []string{target}
+	} else if target != "" && len(providerNames) > 0 {
+		g["use"] = providerNames
+		g["filter"] = exactNameFilter(target)
+	} else {
+		g["proxies"] = []string{"REJECT"}
 	}
 	return g
 }
@@ -357,6 +415,7 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	for k := range proxyProviders {
 		providerNames = append(providerNames, k)
 	}
+	sort.Strings(providerNames)
 	if len(proxyNames) == 0 && len(providerNames) == 0 {
 		return nil, nil, ManagedStatus{}, errors.New("no usable proxy nodes found in subscription")
 	}
@@ -365,40 +424,26 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	for _, n := range proxyNames {
 		proxySet[n] = true
 	}
-	manualSet := make(map[string]bool, len(opts.ManualOnlyProxies))
-	for _, n := range opts.ManualOnlyProxies {
-		manualSet[n] = true
-	}
-
 	var normalAuto []string
 	var aiAuto []string
-	var manualUsable []string
 	for _, n := range proxyNames {
-		if manualSet[n] {
-			manualUsable = append(manualUsable, n)
-			continue
-		}
 		normalAuto = append(normalAuto, n)
 		if !isHKOrUnknownRegion(n) {
 			aiAuto = append(aiAuto, n)
 		}
 	}
 
-	useASN := hasOfflineASN(home)
 	groups := []any{}
-	managedGroupNames := []string{}
 
 	// 1. Normal egress group
 	normalChoices := []string{}
-	if len(normalAuto) > 1 {
-		groups = append(groups, buildSmartAutoGroup(managedNormalAutoGroup, normalAuto, nil, useASN))
-		managedGroupNames = append(managedGroupNames, managedNormalAutoGroup)
+	if len(normalAuto) > 1 || len(providerNames) > 0 {
+		groups = append(groups, buildSmartAutoGroup(managedNormalAutoGroup, normalAuto, providerNames, "", infoExcludeFilter()))
 		normalChoices = append(normalChoices, managedNormalAutoGroup)
 		normalChoices = append(normalChoices, normalAuto...)
 	} else if len(normalAuto) == 1 {
 		normalChoices = append(normalChoices, normalAuto[0])
 	}
-	normalChoices = append(normalChoices, manualUsable...)
 
 	normalGroup := map[string]any{
 		"name":           managedNormalGroup,
@@ -407,31 +452,25 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	}
 	if len(normalChoices) > 0 {
 		normalGroup["proxies"] = normalChoices
-	} else if len(providerNames) > 0 {
-		groups = append(groups, buildSmartAutoGroup(managedNormalAutoGroup, nil, providerNames, useASN))
-		managedGroupNames = append(managedGroupNames, managedNormalAutoGroup)
-		normalGroup["proxies"] = []string{managedNormalAutoGroup}
 	} else {
 		normalGroup["proxies"] = []string{"REJECT"}
 	}
 	groups = append(groups, normalGroup)
-	managedGroupNames = append(managedGroupNames, managedNormalGroup)
 
 	// 2. Independent AI general group
 	aiMode := opts.AIPolicy.Mode
 	if aiMode == "" {
 		aiMode = "auto"
 	}
-	aiStatus := aiMode
 	aiAutoGroupCreated := false
 	ensureAIAutoGroup := func() ([]string, bool) {
-		if len(aiAuto) > 1 {
+		if len(aiAuto) > 1 || len(providerNames) > 0 {
 			if !aiAutoGroupCreated {
-				groups = append(groups, buildSmartAutoGroup(managedAIAutoGroup, aiAuto, nil, useASN))
-				managedGroupNames = append(managedGroupNames, managedAIAutoGroup)
+				groups = append(groups, buildSmartAutoGroup(managedAIAutoGroup, aiAuto, providerNames, knownNonHKFilter(), aiExcludeFilter()))
 				aiAutoGroupCreated = true
 			}
-			return append([]string{managedAIAutoGroup}, aiAuto...), true
+			choices := append([]string{managedAIAutoGroup}, aiAuto...)
+			return choices, len(aiAuto) > 0 || len(providerNames) > 0
 		}
 		if len(aiAuto) == 1 {
 			return []string{aiAuto[0]}, true
@@ -439,36 +478,27 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 		return []string{"REJECT"}, false
 	}
 
-	aiGroup := map[string]any{
-		"name":           managedAIGroup,
-		"type":           "select",
-		"empty-fallback": "REJECT",
-	}
+	var aiGroup map[string]any
 	switch aiMode {
 	case "paused":
-		aiGroup["proxies"] = []string{"REJECT"}
-		aiStatus = "paused"
-	case "fixed":
-		fixed := opts.AIPolicy.FixedProxy
-		if fixed == "" || !proxySet[fixed] {
-			// Degrade only AI egress to REJECT instead of bricking VPN startup when an airport renames/removes a node.
-			aiGroup["proxies"] = []string{"REJECT"}
-			aiStatus = "needs_selection"
-		} else {
-			aiGroup["proxies"] = []string{fixed}
-			aiStatus = "fixed"
+		aiGroup = map[string]any{
+			"name":           managedAIGroup,
+			"type":           "select",
+			"proxies":        []string{"REJECT"},
+			"empty-fallback": "REJECT",
 		}
+	case "fixed":
+		aiGroup = buildSmartFixedGroup(managedAIGroup, opts.AIPolicy.FixedProxy, proxySet, providerNames)
 	default: // "auto"
-		choices, ok := ensureAIAutoGroup()
-		aiGroup["proxies"] = choices
-		if ok {
-			aiStatus = "auto"
-		} else {
-			aiStatus = "needs_selection"
+		choices, _ := ensureAIAutoGroup()
+		aiGroup = map[string]any{
+			"name":           managedAIGroup,
+			"type":           "select",
+			"proxies":        choices,
+			"empty-fallback": "REJECT",
 		}
 	}
 	groups = append(groups, aiGroup)
-	managedGroupNames = append(managedGroupNames, managedAIGroup)
 
 	// 3. Per-service AI override groups (only created for services actually overridden)
 	serviceTargets := map[string]string{
@@ -492,18 +522,14 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 				// Already identical to the default AI group.
 				continue
 			}
-			choices, ok := ensureAIAutoGroup()
+			choices, _ := ensureAIAutoGroup()
 			groups = append(groups, map[string]any{
 				"name":           gName,
 				"type":           "select",
 				"proxies":        choices,
 				"empty-fallback": "REJECT",
 			})
-			if !ok {
-				aiStatus = "needs_selection"
-			}
 			serviceTargets[svcKey] = gName
-			managedGroupNames = append(managedGroupNames, gName)
 			continue
 		}
 		if strings.EqualFold(target, "paused") || strings.EqualFold(target, "REJECT") {
@@ -514,30 +540,10 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 				"empty-fallback": "REJECT",
 			})
 			serviceTargets[svcKey] = gName
-			managedGroupNames = append(managedGroupNames, gName)
 			continue
 		}
-		if !proxySet[target] {
-			// Degrade only this AI service to REJECT so the rest of the VPN stays online for re-selection.
-			groups = append(groups, map[string]any{
-				"name":           gName,
-				"type":           "select",
-				"proxies":        []string{"REJECT"},
-				"empty-fallback": "REJECT",
-			})
-			aiStatus = "needs_selection"
-			serviceTargets[svcKey] = gName
-			managedGroupNames = append(managedGroupNames, gName)
-			continue
-		}
-		groups = append(groups, map[string]any{
-			"name":           gName,
-			"type":           "select",
-			"proxies":        []string{target},
-			"empty-fallback": "REJECT",
-		})
+		groups = append(groups, buildSmartFixedGroup(gName, target, proxySet, providerNames))
 		serviceTargets[svcKey] = gName
-		managedGroupNames = append(managedGroupNames, gName)
 	}
 
 	// 4. Rule providers (offline binary .mrs)
@@ -730,15 +736,7 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 		}
 	}
 
-	status := ManagedStatus{
-		Strategy:        "smart",
-		TotalProxies:    len(proxyNames),
-		NormalAutoCount: len(normalAuto),
-		AIAutoCount:     len(aiAuto),
-		AIStatus:        aiStatus,
-		ManagedGroups:   managedGroupNames,
-		ServiceTargets:  serviceTargets,
-	}
+	status := ManagedStatus{Proxies: []string{}}
 	return rendered, dnsEntries, status, nil
 }
 
@@ -746,12 +744,146 @@ func hasOfflineGeoIP(home string) bool {
 	if home == "" {
 		return false
 	}
-	for _, name := range []string{"geoip.metadb", "GeoIP.dat", "Country.mmdb"} {
-		if info, err := os.Lstat(filepath.Join(home, name)); err == nil && info.Mode().IsRegular() {
+	info, err := os.Lstat(filepath.Join(home, "geoip.metadb"))
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+func groupMemberNames(cfg *config.Config, name string) []string {
+	proxy, ok := cfg.Proxies[name]
+	if !ok {
+		return nil
+	}
+	if group, ok := proxy.Adapter().(outboundgroup.ProxyGroup); ok {
+		members := group.Proxies()
+		out := make([]string, 0, len(members))
+		for _, member := range members {
+			out = append(out, member.Name())
+		}
+		return out
+	}
+	return []string{proxy.Name()}
+}
+
+func containsName(names []string, target string) bool {
+	if target == "" {
+		return false
+	}
+	for _, name := range names {
+		if name == target {
 			return true
 		}
 	}
 	return false
+}
+
+func isBuiltinProxyName(name string) bool {
+	switch strings.ToUpper(name) {
+	case "DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE", "COMPATIBLE", "GLOBAL":
+		return true
+	}
+	return false
+}
+
+func aiAutoReady(cfg *config.Config, aiGroupName string) bool {
+	if members := groupMemberNames(cfg, managedAIAutoGroup); len(members) > 0 {
+		for _, member := range members {
+			if !isBuiltinProxyName(member) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, member := range groupMemberNames(cfg, aiGroupName) {
+		if member == managedAIAutoGroup {
+			continue
+		}
+		if !isBuiltinProxyName(member) {
+			return true
+		}
+	}
+	return false
+}
+
+// finalizeManagedStatus derives needs_selection from the applied group members
+// so provider-backed subscriptions report what Mihomo actually loaded.
+func finalizeManagedStatus(cfg *config.Config, opts ManagedOptions, status ManagedStatus) ManagedStatus {
+	aiMode := opts.AIPolicy.Mode
+	if aiMode == "" {
+		aiMode = "auto"
+	}
+	serviceGroupMap := map[string]string{
+		"openai": managedOpenAIGroup,
+		"claude": managedClaudeGroup,
+		"gemini": managedGeminiGroup,
+	}
+	needsSelection := false
+	autoReady := aiAutoReady(cfg, managedAIGroup)
+	for _, svcKey := range []string{"openai", "claude", "gemini"} {
+		target, exists := opts.AIPolicy.ServiceOverrides[svcKey]
+		if !exists || target == "" {
+			continue
+		}
+		if strings.EqualFold(target, "auto") {
+			if aiMode != "auto" && !autoReady {
+				needsSelection = true
+			}
+			continue
+		}
+		if strings.EqualFold(target, "paused") || strings.EqualFold(target, "REJECT") {
+			continue
+		}
+		if !containsName(groupMemberNames(cfg, serviceGroupMap[svcKey]), target) {
+			needsSelection = true
+		}
+	}
+	statusBase := aiMode
+	switch aiMode {
+	case "paused":
+		statusBase = "paused"
+	case "fixed":
+		if !containsName(groupMemberNames(cfg, managedAIGroup), opts.AIPolicy.FixedProxy) {
+			needsSelection = true
+		}
+		statusBase = "fixed"
+	default:
+		if !autoReady {
+			needsSelection = true
+		}
+		statusBase = "auto"
+	}
+	if needsSelection {
+		status.AIStatus = "needs_selection"
+	} else {
+		status.AIStatus = statusBase
+	}
+	names := make([]string, 0, len(cfg.Proxies))
+	seen := map[string]bool{}
+	addName := func(name string) {
+		if name == "" || isInfoEntry(name) || isBuiltinProxyName(name) || seen[name] {
+			return
+		}
+		if _, isGroupEntry := cfg.Proxies[name]; isGroupEntry {
+			if _, isGroup := cfg.Proxies[name].Adapter().(outboundgroup.ProxyGroup); isGroup {
+				return
+			}
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	for name, proxy := range cfg.Proxies {
+		if _, isGroup := proxy.Adapter().(outboundgroup.ProxyGroup); isGroup {
+			continue
+		}
+		addName(name)
+	}
+	for _, provider := range cfg.Providers {
+		for _, proxy := range provider.Proxies() {
+			addName(proxy.Name())
+		}
+	}
+	sort.Strings(names)
+	status.Proxies = names
+	return status
 }
 
 func buildOrderedNameServerPolicy(entries []dnsPolicyEntry) *orderedmap.OrderedMap[string, any] {

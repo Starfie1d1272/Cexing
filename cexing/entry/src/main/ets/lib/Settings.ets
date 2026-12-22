@@ -7,7 +7,7 @@ import { common } from '@kit.AbilityKit';
 import { Logger } from './Logger';
 
 const TAG = 'settings';
-const STORE = 'clashoh_settings';
+const STORE = 'cexing_settings_v1';
 
 export class AppSettings {
   keepAlive: boolean = true;

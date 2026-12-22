@@ -68,7 +68,9 @@ export struct BackgroundNotice {
     if (this.backgroundObservation.task === 'failed') { return UiText.get($r('app.string.background_failed')); }
     if (this.backgroundObservation.task === 'revoked') { return UiText.get($r('app.string.background_revoked')); }
     if (this.backgroundObservation.task === 'user-stopped') { return UiText.get($r('app.string.background_user_stopped')); }
-    return this.backgroundObservation.suspended ? UiText.get($r('app.string.background_suspended')) : UiText.get($r('app.string.background_unknown'));
+    if (this.backgroundObservation.task === 'permission-denied') { return UiText.get($r('app.string.background_permission_denied')); }
+    if (this.backgroundObservation.task === 'suspended') { return UiText.get($r('app.string.background_suspended')); }
+    return UiText.get($r('app.string.background_unknown'));
   }
 
   private notificationLabel(): string {

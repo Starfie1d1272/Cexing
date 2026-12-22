@@ -179,6 +179,9 @@ export namespace TrafficLedger {
   let store: preferences.Preferences | null = null;
   let cached: TrafficLedgerState | null = null;
   let tail: Promise<void> = Promise.resolve();
+  let resetEpoch: number = 0;
+  let sampleSequence: number = 0;
+  let lastAppliedSequence: number = 0;
   const listeners: ((snapshot: TrafficSnapshot) => void)[] = [];
 
   function getStore(context: common.Context): preferences.Preferences {
@@ -272,14 +275,24 @@ export namespace TrafficLedger {
     return toSnapshot(ensureLoaded(context, nowMs), nowMs);
   }
 
-  export async function sample(context: common.Context, sessionId: string): Promise<TrafficSnapshot | null> {
-    const traffic = await CoreApi.getTraffic();
-    if (traffic === null) {
+  export async function sample(context: common.Context, sessionId: string,
+    isCurrent?: () => boolean): Promise<TrafficSnapshot | null> {
+    if (sessionId.length === 0) {
       return null;
     }
+    const epoch = resetEpoch;
+    const sequence = ++sampleSequence;
+    const traffic = await CoreApi.getTraffic();
+    if (traffic === null || traffic.session !== sessionId || epoch !== resetEpoch ||
+      sequence < lastAppliedSequence) {
+      return null;
+    }
+    try {
+      if (isCurrent !== undefined && !isCurrent()) { return null; }
+    } catch (_) { return null; }
     const nowMs = Date.now();
     const prev = ensureLoaded(context, nowMs);
-    const sameSession = sessionId.length > 0 && sessionId === prev.lastSessionId;
+    const sameSession = sessionId === prev.lastSessionId;
     const up = Math.floor(traffic.up);
     const down = Math.floor(traffic.down);
     const curDay = localDayKey(nowMs);
@@ -287,17 +300,22 @@ export namespace TrafficLedger {
     if (sameSession && prev.updatedAt > 0 &&
       up === prev.lastObservedUp && down === prev.lastObservedDown &&
       localDayKey(prev.updatedAt) === curDay && localMonthKey(prev.updatedAt) === curMonth) {
+      lastAppliedSequence = sequence;
       return toSnapshot(prev, nowMs);
     }
+    lastAppliedSequence = sequence;
     const next = applyTrafficSample(prev, traffic, sessionId, nowMs);
     cached = next;
     await persist(context, next);
+    // A reset may have occurred while the write was in flight; never notify stale totals.
+    if (epoch !== resetEpoch) { return null; }
     const snap = toSnapshot(next, nowMs);
     notify(snap);
     return snap;
   }
 
   export async function reset(context: common.Context, nowMs: number = Date.now()): Promise<TrafficSnapshot> {
+    resetEpoch++;
     const prev = ensureLoaded(context, nowMs);
     // 保留 lastSessionId 与 lastObserved 计数，避免正在连接时下一次采样把历史连接字节重新加回来。
     const next: TrafficLedgerState = {

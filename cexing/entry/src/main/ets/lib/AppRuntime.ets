@@ -6,10 +6,10 @@ import { LiveViewKeeper, BackgroundState } from './LiveViewKeeper';
 import { AutoUpdater } from './AutoUpdater';
 import { Settings } from './Settings';
 import { Logger } from './Logger';
-import { ConnectionCards } from './ConnectionCards';
 import { DiagnosticsService, DiagnosticPhase } from './DiagnosticsService';
 import { TrafficLedger } from './TrafficLedger';
 import { VpnPhase } from './VpnPhases';
+import { ProfileStore } from './ProfileStore';
 
 // Wave 1B 异常断开退避序列：2s → 15s → 1m → 5m（30 分钟内最多 4 次）
 export const RECOVERY_BACKOFF_MS: number[] = [2000, 15000, 60000, 300000];
@@ -43,6 +43,7 @@ export namespace AppRuntime {
   let diagnosticsPhaseOff: (() => void) | null = null;
   let lastStatus: VpnStatus = VpnController.status;
   let waitingForNetwork: boolean = false;
+  let automaticStart: boolean = false;
   let networkObserver: connection.NetConnection | null = null;
   const recoveryTimestamps: number[] = [];
 
@@ -94,6 +95,7 @@ export namespace AppRuntime {
   function canAutoRecover(ctx: common.UIAbilityContext): boolean {
     const settings = Settings.load(ctx);
     if (!settings.autoRestore || !settings.vpnWasConnected) { return false; }
+    if (ProfileStore.getActiveFile(ctx).length === 0) { return false; }
     if (!VpnController.wantsConnected()) { return false; }
     const reason = VpnController.lastDisconnectReason;
     if (reason === 'user' || reason === 'revoked' || reason === 'other_vpn') { return false; }
@@ -125,12 +127,14 @@ export namespace AppRuntime {
       }
       recoveryTimestamps.push(Date.now());
       Logger.info('runtime', `auto-recovery attempt #${recoveryTimestamps.length}`);
+      automaticStart = true;
       VpnController.start(currentCtx);
     }, delay);
   }
 
   export function initialize(ctx: common.UIAbilityContext, onReady?: () => void): void {
     cancelRestore();
+    VpnController.bindManagedRouting();
     const generation = restoreGeneration;
     recoveryGeneration = generation;
     releaseDiagnostics();
@@ -188,17 +192,28 @@ export namespace AppRuntime {
       lastStatus = status;
       if (status === VpnStatus.Connected) {
         // 恢复成功后清零退避等待状态
+        automaticStart = false;
         clearNetworkWait();
         if (recoveryGeneration !== restoreGeneration) {
           cancelRestore();
         }
       } else if (status === VpnStatus.Disconnecting || status === VpnStatus.Connecting) {
         if (status === VpnStatus.Disconnecting) {
+          automaticStart = false;
           cancelRestore();
         }
       } else if (status === VpnStatus.Disconnected && prev === VpnStatus.Connected) {
+        automaticStart = false;
         const ctx = context;
         if (ctx !== null && canAutoRecover(ctx)) {
+          scheduleRecovery(ctx, restoreGeneration);
+        }
+      } else if (status === VpnStatus.Disconnected && prev === VpnStatus.Connecting) {
+        // 自动启动超时且连接意愿仍有效：从 Connecting -> Disconnected 继续下一退避档位。
+        const wasAutomatic = automaticStart;
+        automaticStart = false;
+        const ctx = context;
+        if (wasAutomatic && ctx !== null && canAutoRecover(ctx)) {
           scheduleRecovery(ctx, restoreGeneration);
         }
       }
@@ -210,7 +225,9 @@ export namespace AppRuntime {
     if (status === VpnStatus.Connected && !servicesStarted) {
       servicesStarted = true;
       startHealthTimer();
-      TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
+      const session = VpnController.trafficSession();
+      TrafficLedger.sample(ctx, session,
+        (): boolean => VpnController.status === VpnStatus.Connected && VpnController.trafficSession() === session).catch(() => {});
       LiveViewKeeper.start(ctx).catch(() => Logger.warn('runtime', 'background task start failed'));
       AutoUpdater.start(ctx);
       AutoUpdater.checkAndRun(ctx).catch(() => Logger.warn('runtime', 'subscription check failed'));
@@ -232,8 +249,10 @@ export namespace AppRuntime {
     try {
       await VpnController.verify(ctx);
       if (context === ctx && VpnController.status === VpnStatus.Connected) {
-        ConnectionCards.publish(ctx, '已连接', false);
-        TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
+        const session = VpnController.trafficSession();
+        TrafficLedger.sample(ctx, session,
+          (): boolean => VpnController.status === VpnStatus.Connected &&
+            VpnController.trafficSession() === session).catch(() => {});
       }
     } finally { checking = false; }
   }
@@ -251,13 +270,6 @@ export namespace AppRuntime {
       return Promise.resolve(false);
     }
     return LiveViewKeeper.retry(ctx);
-  }
-
-  export function refreshLiveView(): void {
-    if (VpnController.status !== VpnStatus.Connected) {
-      return;
-    }
-    LiveViewKeeper.refreshDisplayGroup().catch(() => Logger.warn('runtime', 'live view refresh failed'));
   }
 
   export function background(): void {
@@ -298,6 +310,7 @@ export namespace AppRuntime {
     restoreGeneration++;
     VpnController.cancelRecovery();
     clearNetworkWait();
+    automaticStart = false;
     if (restoreTimer >= 0) {
       clearTimeout(restoreTimer);
       restoreTimer = -1;

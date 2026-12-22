@@ -83,8 +83,6 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 	defer coreStop()
 
 	overrides := `{
-		"strategy": "smart",
-		"manualOnlyProxies": ["Manual-D"],
 		"aiPolicy": {
 			"mode": "auto",
 			"serviceOverrides": {
@@ -112,24 +110,15 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 		_, perr := config.ParseRawConfig(raw)
 		t.Fatalf("prepare smart walkthrough failed: %v (underlying: %v)", err, perr)
 	}
-	if status.Strategy != "smart" {
-		t.Fatalf("strategy = %q, want smart", status.Strategy)
-	}
 	// Info entries filtered out: HK-A, JP-B, My-VPS-C, Manual-D => 4 usable nodes.
-	if status.TotalProxies != 4 {
-		t.Fatalf("totalProxies = %d, want 4", status.TotalProxies)
-	}
-	if status.NormalAutoCount != 3 {
-		t.Fatalf("normalAutoCount = %d, want 3 (HK-A, JP-B, My-VPS-C)", status.NormalAutoCount)
-	}
-	if status.AIAutoCount != 1 {
-		t.Fatalf("aiAutoCount = %d, want 1 (JP-B)", status.AIAutoCount)
+	if len(status.Proxies) != 4 {
+		t.Fatalf("loaded proxies = %v, want 4 usable nodes", status.Proxies)
 	}
 	if status.AIStatus != "auto" {
 		t.Fatalf("aiStatus = %q, want auto", status.AIStatus)
 	}
 
-	// Verify real Mihomo Smart group for normal auto pool ({HK-A, JP-B, My-VPS-C}).
+	// Verify real Mihomo Smart group for normal auto pool ({HK-A, JP-B, My-VPS-C, Manual-D}).
 	normalAutoProxy, ok := cfg.Proxies[managedNormalAutoGroup]
 	if !ok {
 		t.Fatalf("missing hidden smart group %s", managedNormalAutoGroup)
@@ -138,7 +127,6 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 		t.Fatalf("%s is not a real Smart group", managedNormalAutoGroup)
 	}
 
-	// Manual-D must NOT appear inside the auto pool.
 	// Inspect rendered overlay directly to assert exact membership & flags.
 	rawOverlay := map[string]any{}
 	if err := yaml.Unmarshal([]byte(syntheticWalkthroughSub), &rawOverlay); err != nil {
@@ -170,8 +158,8 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 			}
 			proxies := g["proxies"].([]string)
 			joined := strings.Join(proxies, ",")
-			if joined != "HK-A,JP-B,My-VPS-C" {
-				t.Fatalf("normal auto pool = %q, want HK-A,JP-B,My-VPS-C", joined)
+			if joined != "HK-A,JP-B,My-VPS-C,Manual-D" {
+				t.Fatalf("normal auto pool = %q, want HK-A,JP-B,My-VPS-C,Manual-D", joined)
 			}
 		}
 		if g["name"] == managedAIGroup {
@@ -362,8 +350,8 @@ proxies:
 	if got := groupNow(cfg, managedAIGroup); got != "REJECT" {
 		t.Fatalf("default AI group = %q, want REJECT", got)
 	}
-	if status.ServiceTargets["gemini"] != managedGeminiGroup {
-		t.Fatalf("gemini target = %q, want %q", status.ServiceTargets["gemini"], managedGeminiGroup)
+	if _, ok := cfg.Proxies[managedGeminiGroup]; !ok {
+		t.Fatalf("gemini override group missing")
 	}
 	if got := groupNow(cfg, managedGeminiGroup); got != managedAIAutoGroup {
 		t.Fatalf("Gemini group = %q, want %q", got, managedAIAutoGroup)
@@ -399,12 +387,9 @@ func TestSmartUnknownRegionOnlyNeedsSelection(t *testing.T) {
 proxies:
   - {name: "My-VPS-C", type: socks5, server: 127.0.0.1, port: 1083, udp: true}
 `
-	cfg, status, err := preparePlatformConfigWithStatus(subOnlyC, `{"strategy": "smart"}`)
+	cfg, status, err := preparePlatformConfigWithStatus(subOnlyC, `{}`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-	if status.NormalAutoCount != 1 || status.AIAutoCount != 0 {
-		t.Fatalf("counts = normal:%d ai:%d, want 1/0", status.NormalAutoCount, status.AIAutoCount)
 	}
 	if status.AIStatus != "needs_selection" {
 		t.Fatalf("aiStatus = %q, want needs_selection", status.AIStatus)
@@ -424,7 +409,7 @@ proxies:
 	}
 
 	// Explicit pin to unknown-region C is allowed when user trusts it.
-	cfgPinned, statusPinned, err := preparePlatformConfigWithStatus(subOnlyC, `{"strategy":"smart","aiPolicy":{"mode":"fixed","fixedProxy":"My-VPS-C"}}`)
+	cfgPinned, statusPinned, err := preparePlatformConfigWithStatus(subOnlyC, `{"aiPolicy":{"mode":"fixed","fixedProxy":"My-VPS-C"}}`)
 	if err != nil {
 		t.Fatalf("expected explicit pin to My-VPS-C to succeed: %v", err)
 	}
@@ -447,7 +432,7 @@ func TestSmartTCPOnlyNormalUDPRejected(t *testing.T) {
 proxies:
   - {name: "JP-TCP", type: socks5, server: 127.0.0.1, port: 1082, udp: false}
 `
-	cfg, _, err := preparePlatformConfigWithStatus(subTCPOnly, `{"strategy": "smart"}`)
+	cfg, _, err := preparePlatformConfigWithStatus(subTCPOnly, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +445,7 @@ proxies:
 	}
 }
 
-func TestSmartStrategyAlwaysManagedAndInfoFilter(t *testing.T) {
+func TestSmartManagedAndInfoFilter(t *testing.T) {
 	home := t.TempDir()
 	if err := coreInit(home); err != nil {
 		t.Fatal(err)
@@ -480,11 +465,8 @@ proxies:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Strategy != "smart" {
-		t.Fatalf("strategy for nodes-only = %q, want smart", status.Strategy)
-	}
-	if status.TotalProxies != 2 {
-		t.Fatalf("totalProxies = %d, want 2 (免费/下载 kept, info entries dropped)", status.TotalProxies)
+	if len(status.Proxies) != 2 {
+		t.Fatalf("loaded proxies = %v, want 2 (免费/下载 kept, info entries dropped)", status.Proxies)
 	}
 
 	// Full upstream subscription with rules, proxy-groups, rule-providers and dns
@@ -508,14 +490,11 @@ dns:
   nameserver:
     - https://upstream-dns.example.test/dns-query
 `
-	// Even with legacy "strategy": "original" or "auto", Smart-only is enforced.
-	for _, ov := range []string{`{}`, `{"strategy": "original"}`, `{"strategy": "auto"}`} {
-		fullCfg, fullStatus, err := preparePlatformConfigWithStatus(fullConfig, ov)
+	// Full upstream groups, rule providers and DNS are replaced by Smart rendering.
+	for _, ov := range []string{`{}`} {
+		fullCfg, _, err := preparePlatformConfigWithStatus(fullConfig, ov)
 		if err != nil {
 			t.Fatalf("full config with overrides %s failed: %v", ov, err)
-		}
-		if fullStatus.Strategy != "smart" {
-			t.Fatalf("strategy for full config (%s) = %q, want smart", ov, fullStatus.Strategy)
 		}
 		if _, leaked := fullCfg.Proxies["AirportMain"]; leaked {
 			t.Fatalf("upstream proxy-group AirportMain leaked into Smart config")
@@ -531,12 +510,15 @@ dns:
 	}
 
 	// Per-service overrides (OpenAI -> JP-1, Gemini -> SG-1) create only requested subgroups.
-	svcCfg, svcStatus, err := preparePlatformConfigWithStatus(fullConfig, `{"aiPolicy":{"mode":"auto","serviceOverrides":{"openai":"JP-1","gemini":"SG-1"}}}`)
+	svcCfg, _, err := preparePlatformConfigWithStatus(fullConfig, `{"aiPolicy":{"mode":"auto","serviceOverrides":{"openai":"JP-1","gemini":"SG-1"}}}`)
 	if err != nil {
 		t.Fatalf("per-service override failed: %v", err)
 	}
-	if svcStatus.ServiceTargets["openai"] != managedOpenAIGroup || svcStatus.ServiceTargets["gemini"] != managedGeminiGroup {
-		t.Fatalf("unexpected serviceTargets: %+v", svcStatus.ServiceTargets)
+	if _, ok := svcCfg.Proxies[managedOpenAIGroup]; !ok {
+		t.Fatalf("missing openai override group")
+	}
+	if _, ok := svcCfg.Proxies[managedGeminiGroup]; !ok {
+		t.Fatalf("missing gemini override group")
 	}
 	if _, ok := svcCfg.Proxies[managedClaudeGroup]; ok {
 		t.Fatalf("unoverridden Claude group must not be created")
@@ -553,7 +535,7 @@ dns:
 		t.Fatal("expected error for config with no usable proxy nodes")
 	}
 
-	// Direct DNS override reflected in DNS settings without strategy field.
+	// Direct DNS override reflected in DNS settings.
 	cfgDNS, _, err := preparePlatformConfigWithStatus(nodesOnly, `{"directDns":["https://223.6.6.6/dns-query"]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -641,7 +623,7 @@ func TestManagedStatusEndpointAuth(t *testing.T) {
 	}
 	defer coreStop()
 
-	_, status, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{"strategy":"smart","manualOnlyProxies":["Manual-D"]}`)
+	_, status, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +659,165 @@ func TestManagedStatusEndpointAuth(t *testing.T) {
 	if err := json.Unmarshal(recAuth.Body.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON response: %v", err)
 	}
-	if got.Strategy != "smart" || got.TotalProxies != 4 || got.NormalAutoCount != 3 || got.AIAutoCount != 1 || got.AIStatus != "auto" {
+	if got.AIStatus != "auto" || len(got.Proxies) != 4 {
 		t.Fatalf("unexpected managed-status payload: %+v", got)
+	}
+}
+
+func writeAirportProvider(t *testing.T, home string) string {
+	t.Helper()
+	dir := filepath.Join(home, "providers")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	provider := `proxies:
+  - {name: "剩余流量：500GB", type: socks5, server: 127.0.0.1, port: 1091}
+  - {name: "HK-Provider", type: socks5, server: 127.0.0.1, port: 1092, udp: true}
+  - {name: "JP-Provider", type: socks5, server: 127.0.0.1, port: 1093, udp: true}
+  - {name: "SG-Provider", type: socks5, server: 127.0.0.1, port: 1094, udp: true}
+`
+	if err := os.WriteFile(filepath.Join(dir, "airport.yaml"), []byte(provider), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return `mixed-port: 0
+dns: {enable: false}
+proxy-providers:
+  airport:
+    type: file
+    path: providers/airport.yaml
+    behavior: domain
+`
+}
+
+func groupProxyNames(cfg *config.Config, name string) []string {
+	return groupMemberNames(cfg, name)
+}
+
+func loadTestProviders(t *testing.T, cfg *config.Config, status *ManagedStatus, overrides string) {
+	t.Helper()
+	for _, provider := range cfg.Providers {
+		if err := provider.Initial(); err != nil {
+			t.Fatalf("provider initial failed: %v", err)
+		}
+	}
+	opts, err := parseManagedOptions(overrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*status = finalizeManagedStatus(cfg, opts, *status)
+}
+
+func TestSmartProviderOnlySubscription(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+	text := writeAirportProvider(t, home)
+	cfg, status, err := preparePlatformConfigWithStatus(text, `{}`)
+	if err != nil {
+		t.Fatalf("provider-only subscription failed: %v", err)
+	}
+	loadTestProviders(t, cfg, &status, `{}`)
+	if status.AIStatus != "auto" {
+		t.Fatalf("aiStatus = %q, want auto", status.AIStatus)
+	}
+	normalMembers := groupProxyNames(cfg, managedNormalAutoGroup)
+	if !containsName(normalMembers, "JP-Provider") || !containsName(normalMembers, "HK-Provider") {
+		t.Fatalf("normal auto members = %v, want provider nodes", normalMembers)
+	}
+	if containsName(normalMembers, "剩余流量：500GB") {
+		t.Fatalf("normal auto group must exclude subscription info entries")
+	}
+	aiMembers := groupProxyNames(cfg, managedAIAutoGroup)
+	if !containsName(aiMembers, "JP-Provider") || !containsName(aiMembers, "SG-Provider") {
+		t.Fatalf("AI auto members = %v, want explicit non-HK provider nodes", aiMembers)
+	}
+	if containsName(aiMembers, "HK-Provider") || containsName(aiMembers, "剩余流量：500GB") {
+		t.Fatalf("AI auto members = %v, must exclude HK and info entries", aiMembers)
+	}
+	if containsName(status.Proxies, "剩余流量：500GB") || !containsName(status.Proxies, "JP-Provider") {
+		t.Fatalf("status proxies = %v, want loaded real nodes only", status.Proxies)
+	}
+	// Inline and provider sources share the same normal smart group.
+	candidates, _, providers := extractProxiesAndProviders(map[string]any{
+		"proxy-providers": map[string]any{"airport": map[string]any{"type": "file", "path": "providers/airport.yaml"}},
+	})
+	if len(candidates) != 0 || len(providers) != 1 {
+		t.Fatalf("unexpected source extraction: %v %v", candidates, providers)
+	}
+}
+
+func TestSmartMixedSubscriptionSources(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+	text := writeAirportProvider(t, home) + `proxies:
+  - {name: "剩余流量：1GB", type: socks5, server: 127.0.0.1, port: 1081}
+  - {name: "US-Inline", type: socks5, server: 127.0.0.1, port: 1082, udp: true}
+  - {name: "HK-Inline", type: socks5, server: 127.0.0.1, port: 1083, udp: true}
+`
+	cfg, status, err := preparePlatformConfigWithStatus(text, `{}`)
+	if err != nil {
+		t.Fatalf("mixed subscription failed: %v", err)
+	}
+	loadTestProviders(t, cfg, &status, `{}`)
+	if status.AIStatus != "auto" {
+		t.Fatalf("aiStatus = %q, want auto", status.AIStatus)
+	}
+	normalMembers := groupProxyNames(cfg, managedNormalAutoGroup)
+	for _, want := range []string{"US-Inline", "HK-Inline", "JP-Provider"} {
+		if !containsName(normalMembers, want) {
+			t.Fatalf("normal auto members = %v, missing %s", normalMembers, want)
+		}
+	}
+	if containsName(normalMembers, "剩余流量：1GB") || containsName(normalMembers, "剩余流量：500GB") {
+		t.Fatalf("normal auto members = %v, must exclude inline and provider info entries", normalMembers)
+	}
+	aiMembers := groupProxyNames(cfg, managedAIAutoGroup)
+	for _, want := range []string{"US-Inline", "JP-Provider", "SG-Provider"} {
+		if !containsName(aiMembers, want) {
+			t.Fatalf("AI auto members = %v, missing %s", aiMembers, want)
+		}
+	}
+	for _, bad := range []string{"HK-Inline", "HK-Provider", "剩余流量：1GB"} {
+		if containsName(aiMembers, bad) {
+			t.Fatalf("AI auto members = %v, must exclude %s", aiMembers, bad)
+		}
+	}
+}
+
+func TestSmartFixedProviderNodeMatchAndDisappearance(t *testing.T) {
+	home := t.TempDir()
+	if err := coreInit(home); err != nil {
+		t.Fatal(err)
+	}
+	defer coreStop()
+	text := writeAirportProvider(t, home)
+	fixedOverrides := `{"aiPolicy":{"mode":"fixed","fixedProxy":"JP-Provider"}}`
+	cfg, status, err := preparePlatformConfigWithStatus(text, fixedOverrides)
+	if err != nil {
+		t.Fatalf("fixed provider node failed: %v", err)
+	}
+	loadTestProviders(t, cfg, &status, fixedOverrides)
+	if status.AIStatus != "fixed" {
+		t.Fatalf("aiStatus = %q, want fixed", status.AIStatus)
+	}
+	if got := groupNow(cfg, managedAIGroup); got != "JP-Provider" {
+		t.Fatalf("fixed AI group = %q, want JP-Provider", got)
+	}
+	missingOverrides := `{"aiPolicy":{"mode":"fixed","fixedProxy":"Gone-Node"}}`
+	cfgMissing, statusMissing, err := preparePlatformConfigWithStatus(text, missingOverrides)
+	if err != nil {
+		t.Fatalf("missing fixed provider node must degrade safely: %v", err)
+	}
+	loadTestProviders(t, cfgMissing, &statusMissing, missingOverrides)
+	if statusMissing.AIStatus != "needs_selection" {
+		t.Fatalf("aiStatus = %q, want needs_selection", statusMissing.AIStatus)
+	}
+	if got := groupNow(cfgMissing, managedAIGroup); got != "REJECT" {
+		t.Fatalf("missing fixed provider group = %q, want REJECT", got)
 	}
 }

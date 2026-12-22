@@ -2,26 +2,16 @@ package main
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestAuthenticationLogPrivacy(t *testing.T) {
-	home := t.TempDir()
-	s, err := getDiagnosticStore(home, "kernel")
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := newLogRedactor()
 	user, password := "SyntheticBasicUser", "SyntheticBasicPassword"
 	encoded := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
 	s.registerPrivateConfig(map[string]any{"username": user, "password": password})
-	oldHome := diagnosticKernelDirectory()
-	diagnosticKernelHome.Store(home)
-	defer diagnosticKernelHome.Store(oldHome)
 	cases := map[string]string{
 		"authorization-basic":  "Authorization: Basic " + encoded,
 		"proxy-basic":          "pRoXy-AuThOrIzAtIoN = Basic\t" + encoded,
@@ -55,13 +45,4 @@ func TestAuthenticationLogPrivacy(t *testing.T) {
 	if !strings.Contains(s.text("Authorization: Basic "+encoded+"\r\nNEXT_PUBLIC_EVENT"), "NEXT_PUBLIC_EVENT") {
 		t.Fatal("authentication redaction consumed the next independent line")
 	}
-	kernelDiagnosticLog("warning", "[TCP] dial failed: Authorization: Basic "+encoded)
-	data, err := os.ReadFile(filepath.Join(home, "diagnostics", "kernel-current.json"))
-	if err != nil || !json.Valid(data) || !strings.Contains(string(data), "runtime_error") {
-		t.Fatal("diagnostic journal did not retain the authentication failure event")
-	}
-	if strings.Contains(string(data), encoded) || strings.Contains(string(data), user) || strings.Contains(string(data), password) {
-		t.Fatal("authentication material survived diagnostic journal persistence")
-	}
-
 }

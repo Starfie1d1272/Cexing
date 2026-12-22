@@ -2,7 +2,6 @@ package main
 
 import (
 	"github.com/metacubex/mihomo/constant"
-	"gopkg.in/yaml.v3"
 	"net/netip"
 	"testing"
 )
@@ -31,7 +30,7 @@ func TestSystemTunNetworkContract(t *testing.T) {
 		if enabled {
 			overrides = `{"mixedPort":0,"ipv6":true}`
 		}
-		cfg, err := prepareRawPlatformConfigForTest("ipv6: true\ndns: {enable: true, ipv6: false, nameserver: [1.1.1.1]}\nrules: ['MATCH,DIRECT']", overrides)
+		cfg, _, err := preparePlatformConfigWithStatus("ipv6: true\ndns: {enable: true, ipv6: false, nameserver: [1.1.1.1]}\nproxies: [{name: local-node, type: socks5, server: 127.0.0.1, port: 1080}]\n", overrides)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,12 +43,15 @@ func TestSystemTunNetworkContract(t *testing.T) {
 	enabled := true
 	tunIPv6Snapshot.Store(&enabled)
 	defer tunIPv6Snapshot.Store(nil)
-	overlay := map[string]any{}
-	if err := yaml.Unmarshal([]byte("ipv6: false\ndns: {ipv6: false}"), &overlay); err != nil {
+	if err := coreInit(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	applyOverrides(overlay, `{"ipv6":false}`)
-	if overlay["ipv6"] != true || overlay["dns"].(map[string]any)["ipv6"] != true {
+	defer coreStop()
+	cfg, _, err := preparePlatformConfigWithStatus("ipv6: false\ndns: {enable: false}\nproxies: [{name: local-node, type: socks5, server: 127.0.0.1, port: 1080}]\n", `{"ipv6":false,"mixedPort":0}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.General.IPv6 != true || cfg.DNS.IPv6 != true {
 		t.Fatal("reload changed system network snapshot")
 	}
 }

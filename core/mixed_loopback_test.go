@@ -32,17 +32,17 @@ func TestMixedLoopbackHTTPAndTLS(t *testing.T) {
 	var hitsA, hitsB atomic.Int64
 	proxy := func(hits *atomic.Int64) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			host := r.URL.Hostname()
+			host, targetPort := r.URL.Hostname(), r.URL.Port()
 			if r.Method == http.MethodConnect {
-				host, _, _ = net.SplitHostPort(r.Host)
+				host, targetPort, _ = net.SplitHostPort(r.Host)
 			}
-			if host != "127.0.0.1" {
+			if host != "8.8.8.8" || targetPort == "" {
 				http.Error(w, "loopback only", http.StatusForbidden)
 				return
 			}
 			hits.Add(1)
 			if r.Method == http.MethodConnect {
-				upstream, err := net.DialTimeout("tcp", r.Host, time.Second)
+				upstream, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", targetPort), time.Second)
 				if err != nil {
 					http.Error(w, "unavailable", 502)
 					return
@@ -60,6 +60,7 @@ func TestMixedLoopbackHTTPAndTLS(t *testing.T) {
 			}
 			request := r.Clone(r.Context())
 			request.RequestURI = ""
+			request.URL.Host = net.JoinHostPort("127.0.0.1", targetPort)
 			transport := &http.Transport{Proxy: nil}
 			response, err := transport.RoundTrip(request)
 			if err != nil {
@@ -80,6 +81,12 @@ func TestMixedLoopbackHTTPAndTLS(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 	port := func(address string) string { parsed, _ := url.Parse(address); return parsed.Port() }
+	aPort, bPort := port(a.URL), port(b.URL)
+	targetURL := func(address string) string {
+		parsed, _ := url.Parse(address)
+		parsed.Host = net.JoinHostPort("8.8.8.8", parsed.Port())
+		return parsed.String()
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -90,18 +97,11 @@ func TestMixedLoopbackHTTPAndTLS(t *testing.T) {
 	transport := &http.Transport{Proxy: http.ProxyURL(clientProxy), TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 4 * time.Second}
-	apply := func(name string) {
-		text := fmt.Sprintf(`mixed-port: %d
-bind-address: 127.0.0.1
-allow-lan: false
-mode: rule
-dns: {enable: false}
-proxies:
- - {name: local-a, type: http, server: 127.0.0.1, port: %s}
- - {name: local-b, type: http, server: 127.0.0.1, port: %s}
-rules: ['MATCH,%s']
-`, mixed, port(a.URL), port(b.URL), name)
-		cfg, err := prepareRawPlatformConfigForTest(text, `{"mixedPort":`+fmt.Sprint(mixed)+`}`)
+	apply := func(name, upstreamPort string) {
+		text := fmt.Sprintf(`proxies:
+ - {name: %s, type: http, server: 127.0.0.1, port: %s}
+`, name, upstreamPort)
+		cfg, _, err := preparePlatformConfigWithStatus(text, `{"mixedPort":`+fmt.Sprint(mixed)+`}`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,22 +118,22 @@ rules: ['MATCH,%s']
 			t.Fatalf("mixed response status=%d bytes=%d err=%v", response.StatusCode, len(data), err)
 		}
 	}
-	apply("local-a")
-	fetch(plain.URL)
-	fetch(secure.URL)
+	apply("local-a", aPort)
+	fetch(targetURL(plain.URL))
+	fetch(targetURL(secure.URL))
 	if hitsA.Load() != 2 || hitsB.Load() != 0 {
 		t.Fatalf("first proxy chain a=%d b=%d", hitsA.Load(), hitsB.Load())
 	}
 	a.Close()
-	if response, err := client.Get(plain.URL); err == nil {
+	if response, err := client.Get(targetURL(plain.URL)); err == nil {
 		response.Body.Close()
 		if response.StatusCode == 200 {
 			t.Fatal("failed proxy unexpectedly forwarded")
 		}
 	}
-	apply("local-b")
-	fetch(plain.URL)
-	fetch(secure.URL)
+	apply("local-b", bPort)
+	fetch(targetURL(plain.URL))
+	fetch(targetURL(secure.URL))
 	if hitsB.Load() != 2 {
 		t.Fatalf("recovered proxy chain b=%d", hitsB.Load())
 	}

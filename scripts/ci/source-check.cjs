@@ -60,8 +60,6 @@ for (const scope of ['AppScope', 'entry/src/main']) {
     assert.equal(strings.find(item => item.name === label).value, value);
   }
 }
-const defaults = YAML.parse(fs.readFileSync('cexing/entry/src/main/resources/rawfile/override.yaml', 'utf8'));
-assert.ok(defaults.dns.enable && defaults.rules.includes('MATCH,DIRECT'));
 for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) assert.ok(fs.statSync(file).size > 0);
 for (const file of files.filter(f => /oh-package.json5$/.test(f))) {
   const pkg = JSON5.parse(fs.readFileSync(file, 'utf8'));

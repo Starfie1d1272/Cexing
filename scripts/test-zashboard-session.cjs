@@ -9,7 +9,12 @@ let identity = 'c'.repeat(32), status = 2, ui = true, deployment = version;
 let pending;
 const timers = new Map(); let id = 0;
 const events = [];
-const CoreApi = { bindContext() {}, getControllerSession: async () => pending || identity,
+const CoreApi = { bindContext() {},
+  getSessionState: async () => {
+    const value = pending ? await pending : identity;
+    return value === null ? { status: 'inactive', session: '', configDigest: '' } :
+      { status: 'active', session: value, configDigest: 'd'.repeat(64) };
+  },
   getControllerUiStatus: async () => ({ available: ui }),
   getControllerAccess: () => ({ httpBase: 'http://127.0.0.1:9090', secret }) };
 const modules = { './CoreApi': { CoreApi }, './VpnController': {
