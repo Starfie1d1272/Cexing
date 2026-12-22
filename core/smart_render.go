@@ -31,11 +31,9 @@ type ManagedAIPolicy struct {
 }
 
 // ManagedOptions holds optional fields carried in overridesJson.
-// Legacy "strategy" values are ignored; all subscriptions are Smart-managed.
 type ManagedOptions struct {
-	AIPolicy          ManagedAIPolicy `json:"aiPolicy,omitempty"`
-	ManualOnlyProxies []string        `json:"manualOnlyProxies,omitempty"`
-	DirectDNS         []string        `json:"directDns,omitempty"`
+	AIPolicy  ManagedAIPolicy `json:"aiPolicy,omitempty"`
+	DirectDNS []string        `json:"directDns,omitempty"`
 }
 
 // ManagedStatus is the read-only snapshot served by GET /ohos/managed-status.
@@ -111,15 +109,6 @@ func parseManagedOptions(overridesJson string) (ManagedOptions, error) {
 	raw := map[string]any{}
 	if err := yaml.Unmarshal([]byte(overridesJson), &raw); err != nil {
 		return opts, nil
-	}
-	if list, ok := raw["manualOnlyProxies"].([]any); ok {
-		for _, item := range list {
-			if s, ok := item.(string); ok {
-				if trimmed := strings.TrimSpace(s); trimmed != "" {
-					opts.ManualOnlyProxies = append(opts.ManualOnlyProxies, trimmed)
-				}
-			}
-		}
 	}
 	if list, ok := raw["directDns"].([]any); ok {
 		for _, item := range list {
@@ -365,19 +354,9 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	for _, n := range proxyNames {
 		proxySet[n] = true
 	}
-	manualSet := make(map[string]bool, len(opts.ManualOnlyProxies))
-	for _, n := range opts.ManualOnlyProxies {
-		manualSet[n] = true
-	}
-
 	var normalAuto []string
 	var aiAuto []string
-	var manualUsable []string
 	for _, n := range proxyNames {
-		if manualSet[n] {
-			manualUsable = append(manualUsable, n)
-			continue
-		}
 		normalAuto = append(normalAuto, n)
 		if !isHKOrUnknownRegion(n) {
 			aiAuto = append(aiAuto, n)
@@ -398,7 +377,6 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	} else if len(normalAuto) == 1 {
 		normalChoices = append(normalChoices, normalAuto[0])
 	}
-	normalChoices = append(normalChoices, manualUsable...)
 
 	normalGroup := map[string]any{
 		"name":           managedNormalGroup,

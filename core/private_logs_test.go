@@ -13,13 +13,10 @@ import (
 
 func TestPrivateLogPrivacyAndBounds(t *testing.T) {
 	home := t.TempDir()
-	s, err := getDiagnosticStore(home, "kernel")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.registerPrivateConfig(map[string]any{"proxies": []any{map[string]any{"name": "SyntheticPrivateNode", "password": "SyntheticPrivatePassword"}}})
-	diagnosticKernelHome.Store(home)
-	defer diagnosticKernelHome.Store("")
+	oldRedactor := ordinaryRedactor
+	ordinaryRedactor = newLogRedactor()
+	defer func() { ordinaryRedactor = oldRedactor }()
+	ordinaryRedactor.registerPrivateConfig(map[string]any{"proxies": []any{map[string]any{"name": "SyntheticPrivateNode", "password": "SyntheticPrivatePassword"}}})
 	logFileMu.Lock()
 	oldHome := homeDir
 	homeDir = home

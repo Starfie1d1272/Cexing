@@ -82,7 +82,16 @@ rules: ['MATCH,DIRECT']
 	}
 	executor.ApplyConfig(cfg, true)
 	activeOverrides = `{"mixedPort":0}`
-	bytes, _ := json.Marshal(map[string]string{"secret": controllerSecret, "version": manifest.Version})
+	activateControllerSession(configIdentity(`mixed-port: 0
+mode: rule
+log-level: silent
+dns:
+  enable: false
+proxies:
+  - {name: Local test, type: socks5, server: 127.0.0.1, port: 1080}
+rules: ['MATCH,DIRECT']
+`, activeOverrides))
+	bytes, _ := json.Marshal(map[string]string{"secret": controllerSecret, "version": manifest.Version, "session": controllerSessionState().Session})
 	if err := os.WriteFile(ready, bytes, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +114,15 @@ rules: ['MATCH,DIRECT']
 			}
 			executor.ApplyConfig(cfg, true)
 			activeOverrides = `{"mixedPort":0}`
+			activateControllerSession(configIdentity(`mixed-port: 0
+mode: rule
+log-level: silent
+dns:
+  enable: false
+proxies:
+  - {name: Local test, type: socks5, server: 127.0.0.1, port: 1080}
+rules: ['MATCH,DIRECT']
+`, activeOverrides))
 			if err := os.WriteFile(ready+".restarted", []byte("ready"), 0600); err != nil {
 				t.Fatal(err)
 			}

@@ -83,8 +83,6 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 	defer coreStop()
 
 	overrides := `{
-		"strategy": "smart",
-		"manualOnlyProxies": ["Manual-D"],
 		"aiPolicy": {
 			"mode": "auto",
 			"serviceOverrides": {
@@ -119,8 +117,8 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 	if status.TotalProxies != 4 {
 		t.Fatalf("totalProxies = %d, want 4", status.TotalProxies)
 	}
-	if status.NormalAutoCount != 3 {
-		t.Fatalf("normalAutoCount = %d, want 3 (HK-A, JP-B, My-VPS-C)", status.NormalAutoCount)
+	if status.NormalAutoCount != 4 {
+		t.Fatalf("normalAutoCount = %d, want 4 (HK-A, JP-B, My-VPS-C, Manual-D)", status.NormalAutoCount)
 	}
 	if status.AIAutoCount != 1 {
 		t.Fatalf("aiAutoCount = %d, want 1 (JP-B)", status.AIAutoCount)
@@ -129,7 +127,7 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 		t.Fatalf("aiStatus = %q, want auto", status.AIStatus)
 	}
 
-	// Verify real Mihomo Smart group for normal auto pool ({HK-A, JP-B, My-VPS-C}).
+	// Verify real Mihomo Smart group for normal auto pool ({HK-A, JP-B, My-VPS-C, Manual-D}).
 	normalAutoProxy, ok := cfg.Proxies[managedNormalAutoGroup]
 	if !ok {
 		t.Fatalf("missing hidden smart group %s", managedNormalAutoGroup)
@@ -138,7 +136,6 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 		t.Fatalf("%s is not a real Smart group", managedNormalAutoGroup)
 	}
 
-	// Manual-D must NOT appear inside the auto pool.
 	// Inspect rendered overlay directly to assert exact membership & flags.
 	rawOverlay := map[string]any{}
 	if err := yaml.Unmarshal([]byte(syntheticWalkthroughSub), &rawOverlay); err != nil {
@@ -170,8 +167,8 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 			}
 			proxies := g["proxies"].([]string)
 			joined := strings.Join(proxies, ",")
-			if joined != "HK-A,JP-B,My-VPS-C" {
-				t.Fatalf("normal auto pool = %q, want HK-A,JP-B,My-VPS-C", joined)
+			if joined != "HK-A,JP-B,My-VPS-C,Manual-D" {
+				t.Fatalf("normal auto pool = %q, want HK-A,JP-B,My-VPS-C,Manual-D", joined)
 			}
 		}
 		if g["name"] == managedAIGroup {
@@ -399,7 +396,7 @@ func TestSmartUnknownRegionOnlyNeedsSelection(t *testing.T) {
 proxies:
   - {name: "My-VPS-C", type: socks5, server: 127.0.0.1, port: 1083, udp: true}
 `
-	cfg, status, err := preparePlatformConfigWithStatus(subOnlyC, `{"strategy": "smart"}`)
+	cfg, status, err := preparePlatformConfigWithStatus(subOnlyC, `{}`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -424,7 +421,7 @@ proxies:
 	}
 
 	// Explicit pin to unknown-region C is allowed when user trusts it.
-	cfgPinned, statusPinned, err := preparePlatformConfigWithStatus(subOnlyC, `{"strategy":"smart","aiPolicy":{"mode":"fixed","fixedProxy":"My-VPS-C"}}`)
+	cfgPinned, statusPinned, err := preparePlatformConfigWithStatus(subOnlyC, `{"aiPolicy":{"mode":"fixed","fixedProxy":"My-VPS-C"}}`)
 	if err != nil {
 		t.Fatalf("expected explicit pin to My-VPS-C to succeed: %v", err)
 	}
@@ -447,7 +444,7 @@ func TestSmartTCPOnlyNormalUDPRejected(t *testing.T) {
 proxies:
   - {name: "JP-TCP", type: socks5, server: 127.0.0.1, port: 1082, udp: false}
 `
-	cfg, _, err := preparePlatformConfigWithStatus(subTCPOnly, `{"strategy": "smart"}`)
+	cfg, _, err := preparePlatformConfigWithStatus(subTCPOnly, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +457,7 @@ proxies:
 	}
 }
 
-func TestSmartStrategyAlwaysManagedAndInfoFilter(t *testing.T) {
+func TestSmartManagedAndInfoFilter(t *testing.T) {
 	home := t.TempDir()
 	if err := coreInit(home); err != nil {
 		t.Fatal(err)
@@ -508,8 +505,8 @@ dns:
   nameserver:
     - https://upstream-dns.example.test/dns-query
 `
-	// Even with legacy "strategy": "original" or "auto", Smart-only is enforced.
-	for _, ov := range []string{`{}`, `{"strategy": "original"}`, `{"strategy": "auto"}`} {
+	// Full upstream groups, rule providers and DNS are replaced by Smart rendering.
+	for _, ov := range []string{`{}`} {
 		fullCfg, fullStatus, err := preparePlatformConfigWithStatus(fullConfig, ov)
 		if err != nil {
 			t.Fatalf("full config with overrides %s failed: %v", ov, err)
@@ -553,7 +550,7 @@ dns:
 		t.Fatal("expected error for config with no usable proxy nodes")
 	}
 
-	// Direct DNS override reflected in DNS settings without strategy field.
+	// Direct DNS override reflected in DNS settings.
 	cfgDNS, _, err := preparePlatformConfigWithStatus(nodesOnly, `{"directDns":["https://223.6.6.6/dns-query"]}`)
 	if err != nil {
 		t.Fatal(err)
@@ -641,7 +638,7 @@ func TestManagedStatusEndpointAuth(t *testing.T) {
 	}
 	defer coreStop()
 
-	_, status, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{"strategy":"smart","manualOnlyProxies":["Manual-D"]}`)
+	_, status, err := preparePlatformConfigWithStatus(syntheticWalkthroughSub, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +674,7 @@ func TestManagedStatusEndpointAuth(t *testing.T) {
 	if err := json.Unmarshal(recAuth.Body.Bytes(), &got); err != nil {
 		t.Fatalf("invalid JSON response: %v", err)
 	}
-	if got.Strategy != "smart" || got.TotalProxies != 4 || got.NormalAutoCount != 3 || got.AIAutoCount != 1 || got.AIStatus != "auto" {
+	if got.Strategy != "smart" || got.TotalProxies != 4 || got.NormalAutoCount != 4 || got.AIAutoCount != 1 || got.AIStatus != "auto" {
 		t.Fatalf("unexpected managed-status payload: %+v", got)
 	}
 }

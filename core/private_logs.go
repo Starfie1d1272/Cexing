@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/mihomo/log"
 	"golang.org/x/sys/unix"
 )
 
@@ -21,15 +23,22 @@ var logToFileEnabled = false
 var logSessionActive bool
 var logNeedsMaintenance bool
 var logRetryAfter time.Time
+var ordinaryLogLevelValue atomic.Int32
 
-// Use the process-lifetime diagnostic store, including previously registered
-// configs. If it cannot be obtained, fail closed on free text.
-func redactOrdinaryLog(input string) string {
-	s, err := getDiagnosticStore(diagnosticKernelDirectory(), "kernel")
-	if err != nil {
-		return "DETAIL_OMITTED_REDACTION_UNAVAILABLE"
-	}
-	return s.text(input)
+func init() {
+	ordinaryLogLevelValue.Store(int32(log.WARNING))
+}
+
+func setOrdinaryLogLevel(level log.LogLevel) {
+	ordinaryLogLevelValue.Store(int32(level))
+}
+
+func ordinaryLogLevel() log.LogLevel {
+	return log.LogLevel(ordinaryLogLevelValue.Load())
+}
+
+func ordinaryLogEnabled(level log.LogLevel) bool {
+	return level >= ordinaryLogLevel()
 }
 
 func openPrivateLog(path string) (*os.File, error) {
