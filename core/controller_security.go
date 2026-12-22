@@ -35,18 +35,18 @@ const maxConfigBytes = 16 * 1024 * 1024
 const maxConfigRequestBytes = maxConfigBytes*6 + 64*1024
 
 var (
-	controllerSecret   string
-	secretMu           sync.RWMutex
-	sessionMu          sync.RWMutex
-	controllerSession  string // readiness token, never a credential
-	sessionActive      bool
-	configDigest       string
-	configRevision     uint64
-	trafficBaselineUp  int64
+	controllerSecret    string
+	secretMu            sync.RWMutex
+	sessionMu           sync.RWMutex
+	controllerSession   string // readiness token, never a credential
+	sessionActive       bool
+	configDigest        string
+	configRevision      uint64
+	trafficBaselineUp   int64
 	trafficBaselineDown int64
-	activeOverrides    string // accessed under runLock
-	controllerUIError  string // copied into immutable route handlers on startup
-	lastMemoryFreeUnix atomic.Int64
+	activeOverrides     string // accessed under runLock
+	controllerUIError   string // copied into immutable route handlers on startup
+	lastMemoryFreeUnix  atomic.Int64
 )
 
 type controllerSessionInfo struct {
