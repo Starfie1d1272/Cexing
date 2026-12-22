@@ -285,6 +285,10 @@
       "value": "系统已撤销后台任务"
     },
     {
+      "name": "background_permission_denied",
+      "value": "后台运行未获授权"
+    },
+    {
       "name": "background_user_stopped",
       "value": "后台任务已由用户关闭"
     },
@@ -685,18 +689,6 @@
       "value": "已连接 · 无活动流量"
     },
     {
-      "name": "live_rule_mode",
-      "value": "规则模式"
-    },
-    {
-      "name": "live_global_mode",
-      "value": "全局模式"
-    },
-    {
-      "name": "live_direct_mode",
-      "value": "直连模式"
-    },
-    {
       "name": "live_connecting_title",
       "value": "Cexing · 连接中…"
     },
@@ -719,10 +711,6 @@
     {
       "name": "live_tunnel_stop",
       "value": "正在释放隧道…"
-    },
-    {
-      "name": "live_strategy",
-      "value": "显示策略 %s"
     },
     {
       "name": "live_traffic",

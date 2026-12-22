@@ -17,8 +17,7 @@ const timers = new Map();
 let nextTimer = 1;
 let destroys = 0;
 let totals = null;
-let sessionResponse = { responseCode: 200, result: JSON.stringify({ active: true, session: '1'.repeat(32), configDigest: '2'.repeat(64) }) };
-let versionResponse = { responseCode: 200, result: '{"version":"1.2.3"}' };
+let sessionResponse = { responseCode: 200, result: JSON.stringify({ active: true, session: '1'.repeat(32), configDigest: '2'.repeat(64), configRevision: 3 }) };
 let configResponse = { responseCode: 204, result: '' };
 let configTransportFailure = false;
 
@@ -42,7 +41,6 @@ const modules = {
     http: { RequestMethod: { GET: 'GET', PUT: 'PUT' }, createHttp: () => ({
       request: async (url, options) => {
         requests.push({ url, options });
-        if (url.endsWith('/version')) return versionResponse;
         if (url.endsWith('/ohos/session')) return sessionResponse;
         if (url.endsWith('/ohos/traffic-total')) return { responseCode: 200, result: JSON.stringify(totals) };
         if (url.endsWith('/configs') && options.method === 'PUT') {
@@ -73,14 +71,12 @@ const { CoreApi } = context.exports;
 function fireTimer() { const [id, entry] = timers.entries().next().value; timers.delete(id); if (typeof entry === 'function') entry(); else entry.fn(); }
 (async () => {
   // Cold process resolves entry module context without modifying AppRuntime.
-  assert.equal(await CoreApi.getVersion(), '1.2.3', '/version is display metadata only');
-  assert.equal(requests[0].options.header.Authorization, `Bearer ${secret}`);
   assert.equal(await CoreApi.getConfigs(), null);
-  assert.equal(destroys, 2);
+  assert.equal(requests[0].options.header.Authorization, `Bearer ${secret}`);
+  assert.equal(destroys, 1);
   stored = null;
-  assert.equal(await CoreApi.getVersion(), null);
   assert.equal((await CoreApi.getSessionState()).status, 'unreachable');
-  assert.equal(requests.length, 2, 'Missing credentials must prevent anonymous requests');
+  assert.equal(requests.length, 1, 'Missing credentials must prevent anonymous requests');
   stored = 'bad';
   assert.equal(CoreApi.getControllerAccess(), null);
   stored = secret;
@@ -90,39 +86,43 @@ function fireTimer() { const [id, entry] = timers.entries().next().value; timers
   assert.equal(state.status, 'active');
   assert.equal(state.session, '1'.repeat(32));
   assert.equal(state.configDigest, '2'.repeat(64));
+  assert.equal(state.configRevision, 3);
   assert.equal(requests.at(-1).url, 'http://127.0.0.1:9090/ohos/session');
   sessionResponse = { responseCode: 200, result: JSON.stringify({ active: false }) };
   assert.equal((await CoreApi.getSessionState()).status, 'inactive');
   sessionResponse = { responseCode: 200, result: JSON.stringify({ active: true, session: 'bad' }) };
   assert.equal((await CoreApi.getSessionState()).status, 'unreachable');
-  sessionResponse = { responseCode: 401, result: '' };
+  sessionResponse = { responseCode: 200, result: JSON.stringify({ active: true, session: '1'.repeat(32), configDigest: '2'.repeat(64), configRevision: -1 }) };
   assert.equal((await CoreApi.getSessionState()).status, 'unreachable');
   sessionResponse = { responseCode: 200, result: JSON.stringify({ active: true, session: '1'.repeat(32), configDigest: '2'.repeat(64) }) };
-  versionResponse = { responseCode: 200, result: '{"version":""}' };
-  assert.equal(await CoreApi.getVersion(), null);
+  assert.equal((await CoreApi.getSessionState()).status, 'unreachable');
+  sessionResponse = { responseCode: 401, result: '' };
+  assert.equal((await CoreApi.getSessionState()).status, 'unreachable');
+  sessionResponse = { responseCode: 200, result: JSON.stringify({ active: true, session: '1'.repeat(32), configDigest: '2'.repeat(64), configRevision: 3 }) };
 
-  // Config apply requires expectedSession and never sends force/path/query compatibility.
+  // Config apply requires expectedSession + expectedRevision and never sends force/path/query compatibility.
   assert.equal(await CoreApi.applyConfigText('synthetic', ''), 'rejected');
+  assert.equal(await CoreApi.applyConfigText('synthetic', '1'.repeat(32), -1), 'rejected');
   configResponse = { responseCode: 204, result: '' };
-  assert.equal(await CoreApi.applyConfigText('proxies: []', '1'.repeat(32), '{"mode":"rule"}'), 'applied');
+  assert.equal(await CoreApi.applyConfigText('proxies: []', '1'.repeat(32), 3, '{"mode":"rule"}'), 'applied');
   const configReq = requests.at(-1);
   assert.equal(configReq.url, 'http://127.0.0.1:9090/configs');
   assert.equal(configReq.options.method, 'PUT');
   const sentBody = JSON.parse(configReq.options.extraData);
-  assert.deepEqual(sentBody, { payload: 'proxies: []', expectedSession: '1'.repeat(32), overrides: '{"mode":"rule"}' });
+  assert.deepEqual(sentBody, { payload: 'proxies: []', expectedSession: '1'.repeat(32), expectedRevision: 3, overrides: '{"mode":"rule"}' });
   configResponse = { responseCode: 409, result: '' };
-  assert.equal(await CoreApi.applyConfigText('proxies: []', '1'.repeat(32)), 'rejected');
+  assert.equal(await CoreApi.applyConfigText('proxies: []', '1'.repeat(32), 3), 'rejected');
   configTransportFailure = true;
-  assert.equal(await CoreApi.applyConfigText('synthetic', 'b'.repeat(32)), 'unknown');
+  assert.equal(await CoreApi.applyConfigText('synthetic', 'b'.repeat(32), 0), 'unknown');
   configTransportFailure = false;
   const expectedDigest = crypto.createHash('sha256').update('body\n--cexing-overrides--\n{"x":1}').digest('hex');
   assert.equal(await CoreApi.configurationIdentity('body', '{"x":1}'), expectedDigest);
 
   // Native stream subscription is limited to visible /traffic and disables 60s SDK heartbeat disconnect.
-  const watcher = new CoreApi.StreamWatcher();
+  const watcher = new CoreApi.TrafficWatcher();
   let received = 0;
   let visible = true;
-  watcher.start('/traffic', () => { received++; }, () => visible);
+  watcher.start(() => { received++; }, () => visible);
   assert.equal(sockets.length, 1);
   assert.equal(sockets[0].url, 'ws://127.0.0.1:9090/traffic');
   assert.equal(sockets[0].options.header.Authorization, `Bearer ${secret}`);
@@ -148,27 +148,43 @@ function fireTimer() { const [id, entry] = timers.entries().next().value; timers
   assert.ok(JSON.stringify(logs).includes('ws close code=1000 reason=normal close visibility=visible'));
   watcher.stop();
   assert.equal(timers.size, 0, 'Stop must clear pending reconnect');
-  watcher.start('/logs?level=info', () => {});
-  watcher.start('/traffic?token=secret', () => {});
-  assert.equal(sockets.length, 2, 'Only native /traffic may be opened; caller tokens are rejected');
-  watcher.stop();
   staleTimer();
+
+  // Managed status exposes aiStatus and loaded node names only.
+  assert.equal(await CoreApi.getManagedStatus(), null);
+  const managedResponse = await (async () => {
+    const saved = modules['@kit.NetworkKit'].http.createHttp;
+    modules['@kit.NetworkKit'].http.createHttp = () => ({
+      request: async (url) => {
+        assert.ok(url.endsWith('/ohos/managed-status'));
+        return { responseCode: 200, result: JSON.stringify({ aiStatus: 'fixed', proxies: ['JP-1', 7], strategy: 'ignore', serviceTargets: [] }) };
+      },
+      destroy: () => {}
+    });
+    try { return await CoreApi.getManagedStatus(); } finally { modules['@kit.NetworkKit'].http.createHttp = saved; }
+  })();
+  assert.deepEqual(JSON.parse(JSON.stringify(managedResponse)), { aiStatus: 'fixed', proxies: ['JP-1'] });
 
   // Traffic validation and stream cleanup.
   totals = { uploadTotal: 0 }; assert.equal(await CoreApi.getTraffic(), null);
-  totals = { uploadTotal: -1, downloadTotal: 0 }; assert.equal(await CoreApi.getTraffic(), null);
-  totals = { uploadTotal: 0, downloadTotal: 0 };
+  totals = { uploadTotal: -1, downloadTotal: 0, session: 'a'.repeat(32) }; assert.equal(await CoreApi.getTraffic(), null);
+  totals = { uploadTotal: 5, downloadTotal: 7, session: 'a'.repeat(32) };
+  const trafficSample = await CoreApi.getTraffic();
+  assert.equal(trafficSample.up, 5);
+  assert.equal(trafficSample.down, 7);
+  assert.equal(trafficSample.session, 'a'.repeat(32));
+  totals = { uploadTotal: 0, downloadTotal: 0, session: 'a'.repeat(32) };
   assert.equal((await CoreApi.getTraffic()).up, 0);
-  const validated = new CoreApi.StreamWatcher();
+  const validated = new CoreApi.TrafficWatcher();
   let validSamples = 0;
-  validated.start('/traffic', () => validSamples++);
+  validated.start(() => validSamples++);
   const validSocket = sockets.at(-1);
   validSocket.events.message({}, '{"up":0}'); assert.equal(validSamples, 0);
   validSocket.events.message({}, '{"up":-1,"down":0}'); assert.equal(validSamples, 0);
   validSocket.events.message({}, '{"up":0,"down":0}'); assert.equal(validSamples, 1, 'real zero is valid');
   const lateMessage = validSocket.events.message; validated.stop();
   lateMessage({}, '{"up":9,"down":9}'); assert.equal(validSamples, 1);
-  const stalled = new CoreApi.StreamWatcher(); stalled.start('/traffic', () => {});
+  const stalled = new CoreApi.TrafficWatcher(); stalled.start(() => {});
   const silentSocket = sockets.at(-1); fireTimer();
   assert.equal(silentSocket.closed, true, 'handshake/no-data timeout releases silent socket');
   assert.equal(timers.size, 1, 'bounded silent stream schedules retry'); stalled.stop();

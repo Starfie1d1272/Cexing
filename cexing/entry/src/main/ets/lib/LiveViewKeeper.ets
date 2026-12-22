@@ -4,6 +4,8 @@ import { UiText } from './UiText';
  * 主包保持零受限 ACL：使用 MODE_DATA_TRANSFER + SUBMODE_LIVE_VIEW_NOTIFICATION，
  * 通过当前 SDK 支持的 notificationManager.publish 更新同一通知的数据传输进度，
  * 不调用 updateBackgroundRunning 续期。真实流量累计值每 5 分钟更新一次（熄屏同样执行）。
+ * 单个 task 状态表达 active/suspended/user-stopped/permission-denied 等阶段；
+ * 启停、挂起、取消与通知发布共用一条生命周期队列串行执行。
  */
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { wantAgent, WantAgent, common } from '@kit.AbilityKit';
@@ -12,7 +14,6 @@ import { CoreApi, formatRate } from './CoreApi';
 import { Settings } from './Settings';
 import { VpnController, VpnStatus } from './VpnController';
 import { Logger } from './Logger';
-import { LiveViewStrategy } from './LiveViewStrategy';
 import { DiagnosticsService, DiagnosticOutcome, DiagnosticPhase } from './DiagnosticsService';
 
 const TAG = 'liveview';
@@ -23,8 +24,6 @@ const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * 1000;
 /** 每小时最多自愈重申请次数，超出等前台 ensure */
 const MAX_REAPPLY_PER_HOUR = 3;
-/** 节点/模式名显示截断长度 */
-const MAX_NAME_LEN = 18;
 /** 胶囊品牌蓝（ARGB） */
 const CAPSULE_BG = '#FF0A59F7';
 /** 后台常驻通知类型：上传下载 */
@@ -37,25 +36,23 @@ interface TemplateDataExt extends Record<string, Object> {
   progressValue: number;
 }
 
-// Backend guarantees are observations of the owned system task, never VPN health.
-export type BackgroundTaskState = 'unknown' | 'disabled' | 'requesting' | 'active' | 'failed' | 'revoked' | 'user-stopped';
+export type BackgroundTaskState = 'unknown' | 'disabled' | 'requesting' | 'active' | 'suspended' |
+  'failed' | 'revoked' | 'user-stopped' | 'permission-denied';
 export type BackgroundNotificationState = 'unknown' | 'ready' | 'failed';
 export interface BackgroundState {
   task: BackgroundTaskState;
   notification: BackgroundNotificationState;
-  suspended: boolean;
   suspendReason: number;
 }
 
 export namespace LiveViewKeeper {
   let taskState: BackgroundTaskState = 'unknown';
   let notificationState: BackgroundNotificationState = 'unknown';
-  let suspended: boolean = false;
   let suspendReason: number = 0;
   const observers: ((state: BackgroundState) => void)[] = [];
 
   export function state(): BackgroundState {
-    return { task: taskState, notification: notificationState, suspended: suspended, suspendReason: suspendReason };
+    return { task: taskState, notification: notificationState, suspendReason: suspendReason };
   }
 
   export function onChanged(listener: (state: BackgroundState) => void): () => void {
@@ -66,19 +63,18 @@ export namespace LiveViewKeeper {
     };
   }
 
-  function report(task: BackgroundTaskState, notification: BackgroundNotificationState = 'unknown',
-    isSuspended: boolean = false, reason: number = 0): void {
-    if (taskState === task && notificationState === notification && suspended === isSuspended &&
-      suspendReason === reason) { return; }
-    taskState = task; notificationState = notification; suspended = isSuspended; suspendReason = reason;
+  function report(task: BackgroundTaskState, notification: BackgroundNotificationState = notificationState,
+    reason: number = 0): void {
+    if (taskState === task && notificationState === notification && suspendReason === reason) { return; }
+    taskState = task; notificationState = notification; suspendReason = reason;
     for (const listener of observers.slice()) {
       try { listener(state()); } catch (_) { Logger.warn(TAG, 'background observer failed'); }
     }
   }
 
   export function needsAttention(value: BackgroundState): boolean {
-    return value.task === 'failed' || value.task === 'revoked' || value.suspended ||
-      (value.task === 'active' && value.notification === 'failed');
+    return value.task === 'failed' || value.task === 'revoked' || value.task === 'suspended' ||
+      value.task === 'permission-denied' || (value.task === 'active' && value.notification === 'failed');
   }
 
   function recordDiagnostic(context: common.Context | null, stage: string, outcome: DiagnosticOutcome,
@@ -97,28 +93,29 @@ export namespace LiveViewKeeper {
     } catch (_) {}
   }
 
-  let running: boolean = false;
-  /** 用户主动移除/取消后台常驻通知：尊重用户意愿，不再自动重建，等待显式重试。 */
-  let userStopped: boolean = false;
-  /** 系统明确未授权/禁止后停止自动申请，直到用户显式重试。 */
-  let autoApplyAllowed: boolean = true;
   let notificationId: number = -1;
   let continuousTaskId: number = -1;
-  /** VPN 连接时刻（后台常驻通知正计时起点；自愈重申请不清零） */
+  /** VPN 连接时刻（后台常驻通知正计时起点） */
   let connectedAt: number = 0;
   let timerId: number = -1;
   let lastContext: common.UIAbilityContext | null = null;
   let eventsRegistered: boolean = false;
-  // 所有任务启动、停止和取消清理串行化，旧会话停止不能撤销新会话。
+  // 所有任务启动、停止、挂起、取消与通知发布串行化，旧会话不能撤销新会话。
   let lifecycleQueue: Promise<void> = Promise.resolve();
   let lifecycleGeneration: number = 0;
   // 异步流量回调只允许写入发起它们的任务。
   let workGeneration: number = 0;
   let reapplyTimer: number = -1;
-  let notificationQueue: Promise<void> = Promise.resolve();
+  let lastUpBps: number = 0;
+  let lastDownBps: number = 0;
+  let lastTotalUp: number = -1;
+  let lastTotalDown: number = -1;
+  let lastSampleAt: number = 0;
+  /** 自愈重申请时间戳（1 小时窗口内最多 3 次） */
+  const reapplyLog: number[] = [];
 
-  function isCurrent(generation: number): boolean {
-    return running && generation === workGeneration;
+  function isActive(generation: number): boolean {
+    return taskState === 'active' && generation === workGeneration;
   }
 
   function cancelReapply(): void {
@@ -132,22 +129,11 @@ export namespace LiveViewKeeper {
     lastContext = context;
   }
 
-  function enqueue(action: () => Promise<void>): Promise<void> {
+  function enqueue<T>(action: () => Promise<T>): Promise<T> {
     const result = lifecycleQueue.then(action);
-    lifecycleQueue = result.catch(() => {});
+    lifecycleQueue = result.then((): void => {}, (): void => {});
     return result;
   }
-  let lastUpBps: number = 0;
-  let lastDownBps: number = 0;
-  let lastTotalUp: number = -1;
-  let lastTotalDown: number = -1;
-  let lastSampleAt: number = 0;
-  /** 显示策略/模式名缓存 */
-  let displayGroup: string = '';
-  let metadataGeneration: number = 0;
-  let modeName: string = '';
-  /** 自愈重申请时间戳（1 小时窗口内最多 3 次） */
-  const reapplyLog: number[] = [];
 
   function errorCode(e: Object): number {
     const code = (e as Record<string, Object>)?.['code'];
@@ -167,48 +153,63 @@ export namespace LiveViewKeeper {
     return await backgroundTaskManager.startBackgroundRunning(ctx, request);
   }
 
+  function startUpdateTimer(generation: number): void {
+    if (timerId >= 0) {
+      clearInterval(timerId);
+      timerId = -1;
+    }
+    timerId = setInterval(() => {
+      updateTick(generation).catch((e: Object) => {
+        Logger.warn(TAG, 'update tick error: ' + errMsg(e));
+      });
+    }, UPDATE_INTERVAL_MS);
+  }
+
   /** 申请 dataTransfer 长时任务 + 发布后台常驻通知 + 启动 5min 定时器 + 注册事件监听。幂等。 */
   export function start(context: common.UIAbilityContext): Promise<boolean> {
     rebindContext(context);
     lifecycleGeneration++;
     cancelReapply();
     const intent = lifecycleGeneration;
-    const result = lifecycleQueue.then(() => {
+    return enqueue(async (): Promise<boolean> => {
       const ctx = lastContext;
-      return ctx === null || intent !== lifecycleGeneration ? Promise.resolve(false) : startTask(ctx, intent);
+      if (ctx === null || intent !== lifecycleGeneration) { return false; }
+      return startTask(ctx, intent);
     });
-    lifecycleQueue = result.then(() => {}, () => {});
-    return result;
   }
 
-  /** Explicit retry clears a user dismissal or prior authorization denial and retries the task. */
+  /** Explicit retry clears a user dismissal or authorization denial and retries the task. */
   export async function retry(context: common.UIAbilityContext): Promise<boolean> {
     rebindContext(context);
     if (VpnController.status !== VpnStatus.Connected || !Settings.load(context).keepAlive) { return false; }
-    if (running && !suspended) {
-      await publishLiveView(workGeneration);
+    if (taskState === 'active') {
+      await enqueue(async (): Promise<void> => {
+        if (taskState === 'active') { await publishNow(workGeneration); }
+      });
       return notificationState === 'ready';
     }
-    userStopped = false;
-    autoApplyAllowed = true;
-    if (running) { await stop(context); }
-    rebindContext(context);
+    await enqueue(async (): Promise<void> => {
+      await reset(true);
+      report('unknown', 'unknown', 0);
+    });
     if (VpnController.status !== VpnStatus.Connected || !Settings.load(context).keepAlive) { return false; }
+    rebindContext(context);
     const acquired = await start(context);
-    return acquired && taskState === 'active' && notificationState === 'ready' && !suspended;
+    return acquired && state().task === 'active' && notificationState === 'ready';
   }
 
   async function startTask(context: common.UIAbilityContext, intent: number): Promise<boolean> {
     if (!Settings.load(context).keepAlive) {
-      report('disabled');
+      report('disabled', 'unknown', 0);
       return false;
     }
-    if (running) {
+    if (taskState === 'user-stopped' || taskState === 'permission-denied') {
+      return false;
+    }
+    if (taskState === 'active' || taskState === 'suspended') {
       return true;
     }
-    userStopped = false;
-    autoApplyAllowed = true;
-    report('requesting', notificationState, false, 0);
+    report('requesting', 'unknown', 0);
     const generation = ++workGeneration;
     try {
       const agent = await wantAgent.getWantAgent({
@@ -217,69 +218,73 @@ export namespace LiveViewKeeper {
         requestCode: 0,
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       });
-      if (generation !== workGeneration) {
+      if (generation !== workGeneration || intent !== lifecycleGeneration) {
         return false;
       }
       const ctx = lastContext !== null ? lastContext : context;
       const res = await requestBackgroundTask(ctx, agent);
       notificationId = res.notificationId;
       continuousTaskId = res.continuousTaskId !== undefined ? res.continuousTaskId : -1;
-      if (generation !== workGeneration) {
+      if (generation !== workGeneration || intent !== lifecycleGeneration) {
         return false; // 已取得任务身份，排队的 stop 负责释放。
       }
+      const session = await CoreApi.getSessionState();
+      if (generation !== workGeneration || intent !== lifecycleGeneration) {
+        return false;
+      }
       if (!Settings.load(ctx).keepAlive || VpnController.status !== VpnStatus.Connected ||
-        (await CoreApi.getSessionState()).status !== 'active') {
+        session.status !== 'active') {
         await reset(true);
-        if (intent === lifecycleGeneration) { report(!Settings.load(ctx).keepAlive ? 'disabled' : 'unknown'); }
+        if (intent === lifecycleGeneration) {
+          report(!Settings.load(ctx).keepAlive ? 'disabled' : 'unknown', 'unknown', 0);
+        }
         return false;
       }
       if (connectedAt === 0) {
         connectedAt = Date.now();
       }
-      running = true;
       registerEvents();
-      report('active', 'unknown', false, 0);
+      report('active', 'unknown', 0);
       Logger.info(TAG, 'task started notificationId=' + notificationId + ' continuousTaskId=' + continuousTaskId);
       recordDiagnostic(ctx, 'task_start', 'success');
-      await refreshMeta(generation);
-      await publishLiveView(generation);
-      if (!isCurrent(generation)) {
+      await publishNow(generation);
+      if (!isActive(generation)) {
         return false;
       }
-      timerId = setInterval(() => {
-        updateTick(generation).catch((e: Object) => {
-          Logger.warn(TAG, 'update tick error: ' + errMsg(e));
-        });
-      }, UPDATE_INTERVAL_MS);
+      startUpdateTimer(generation);
       return true;
     } catch (e) {
       const code = errorCode(e);
-      if (isPermissionDenied(code)) { autoApplyAllowed = false; }
+      const denied = isPermissionDenied(code);
       Logger.error(TAG, 'start failed code=' + code);
       await reset(true);
-      if (intent === lifecycleGeneration) { report('failed'); }
-      recordDiagnostic(context, 'task_start', 'failed', autoApplyAllowed ? 'retryable' : 'unauthorized',
+      if (intent === lifecycleGeneration) {
+        report(denied ? 'permission-denied' : 'failed', 'unknown', 0);
+      }
+      recordDiagnostic(context, 'task_start', 'failed', denied ? 'unauthorized' : 'retryable',
         code === 0 ? 'START_FAILED' : `${code}`);
       return false;
     }
   }
 
-  /** 前台兜底：VPN Connected && keepAlive && 允许自动申请；挂起任务不再被 running 短路。 */
+  /** 前台兜底：VPN Connected && keepAlive；尊重用户移除与授权拒绝，挂起任务走显式重建。 */
   export function ensure(context: common.UIAbilityContext): void {
     if (VpnController.status !== VpnStatus.Connected) {
-      return;
-    }
-    if (userStopped || !autoApplyAllowed) {
       return;
     }
     if (!Settings.load(context).keepAlive) {
       return;
     }
-    if (running && !suspended) {
+    if (taskState === 'user-stopped' || taskState === 'permission-denied') {
       return;
     }
-    const action = running && suspended ? retry(context) : start(context);
-    action.then((ok: boolean) => {
+    if (taskState === 'active') {
+      return;
+    }
+    if (taskState === 'suspended') {
+      return;
+    }
+    start(context).then((ok: boolean) => {
       if (!ok) {
         Logger.warn(TAG, 'ensure: task unavailable');
       }
@@ -295,15 +300,16 @@ export namespace LiveViewKeeper {
     workGeneration++;
     cancelReapply();
     const intent = lifecycleGeneration;
-    return enqueue(async () => {
+    return enqueue(async (): Promise<void> => {
       await reset(true);
-      if (intent === lifecycleGeneration) { report(Settings.load(context).keepAlive ? 'unknown' : 'disabled'); }
+      if (intent === lifecycleGeneration) {
+        report(Settings.load(context).keepAlive ? 'unknown' : 'disabled', 'unknown', 0);
+      }
     });
   }
 
-  /** 复位全部状态与资源。stopTask=true 时额外执行 stopBackgroundRunning。 */
+  /** 复位全部资源。stopTask=true 时额外执行 stopBackgroundRunning。 */
   async function reset(stopTask: boolean): Promise<void> {
-    running = false;
     workGeneration++;
     cancelReapply();
     if (timerId >= 0) {
@@ -312,10 +318,7 @@ export namespace LiveViewKeeper {
     }
     if (notificationId >= 0) {
       try {
-        const id = notificationId;
-        const cancel = notificationQueue.then(() => notificationManager.cancel(id));
-        notificationQueue = cancel.catch(() => {});
-        await cancel;
+        await notificationManager.cancel(notificationId);
       } catch (e) {
         Logger.warn(TAG, 'cancel notification failed: ' + errMsg(e));
       }
@@ -353,48 +356,70 @@ export namespace LiveViewKeeper {
         }
       }
     }
-    running = false;
-    if (stopTask) {
-      userStopped = false;
-    }
     notificationId = -1;
     continuousTaskId = -1;
     connectedAt = 0;
-    suspended = false;
-    suspendReason = 0;
     lastUpBps = 0;
     lastDownBps = 0;
     lastTotalUp = -1;
     lastTotalDown = -1;
     lastSampleAt = 0;
-    displayGroup = '';
-    metadataGeneration++;
-    modeName = '';
+  }
+
+  function isOwnedTask(): boolean {
+    return taskState === 'active' || taskState === 'suspended';
   }
 
   function onCancel(info: backgroundTaskManager.ContinuousTaskCancelInfo): void {
-    enqueue(() => handleCancel(info)).catch((e: Object) => {
+    enqueue(async (): Promise<void> => {
+      await handleCancel(info);
+    }).catch((e: Object) => {
       Logger.warn(TAG, 'cancel handler error: ' + errMsg(e));
     });
   }
 
   function onSuspend(info: backgroundTaskManager.ContinuousTaskSuspendInfo): void {
-    if (!running || continuousTaskId < 0 || info.continuousTaskId !== continuousTaskId) { return; }
+    enqueue(async (): Promise<void> => {
+      await handleSuspend(info);
+    }).catch((e: Object) => {
+      Logger.warn(TAG, 'suspend handler error: ' + errMsg(e));
+    });
+  }
+
+  function onActive(info: backgroundTaskManager.ContinuousTaskActiveInfo): void {
+    enqueue(async (): Promise<void> => {
+      await handleActive(info);
+    }).catch((e: Object) => {
+      Logger.warn(TAG, 'active handler error: ' + errMsg(e));
+    });
+  }
+
+  async function handleSuspend(info: backgroundTaskManager.ContinuousTaskSuspendInfo): Promise<void> {
+    if (!isOwnedTask() || continuousTaskId < 0 || info.continuousTaskId !== continuousTaskId) { return; }
     if (info.suspendState === false) {
-      report('active', notificationState, false, 0);
+      if (taskState !== 'active') {
+        report('active', notificationState, 0);
+        if (timerId < 0) { startUpdateTimer(workGeneration); }
+      }
       return;
     }
     const reason = typeof info.suspendReason === 'number' ? info.suspendReason : 0;
-    report('unknown', notificationState, true, reason);
+    if (timerId >= 0) {
+      clearInterval(timerId);
+      timerId = -1;
+    }
+    report('suspended', notificationState, reason);
     Logger.info(TAG, 'task suspended id=' + info.continuousTaskId + ' reason=' + reason);
     recordDiagnostic(lastContext, 'task_suspend', 'success', 'system_suspended', `${reason}`);
   }
 
-  function onActive(info: backgroundTaskManager.ContinuousTaskActiveInfo): void {
-    if (!running || continuousTaskId < 0 || info.id !== continuousTaskId) { return; }
-    report('active', notificationState, false, 0);
+  async function handleActive(info: backgroundTaskManager.ContinuousTaskActiveInfo): Promise<void> {
+    if (!isOwnedTask() || continuousTaskId < 0 || info.id !== continuousTaskId) { return; }
+    if (taskState === 'active') { return; }
+    report('active', notificationState, 0);
     Logger.info(TAG, 'task active id=' + info.id);
     recordDiagnostic(lastContext, 'task_resume', 'success', 'system_resumed');
+    startUpdateTimer(workGeneration);
     updateTick(workGeneration).catch(() => {});
   }
 
@@ -413,11 +438,11 @@ export namespace LiveViewKeeper {
    * 优先使用 detailedReason 分类，缺失时回退 reason：
    * - detailed USER_CANCEL_REMOVE_NOTIFICATION(3) 或缺失 detailed 时 USER_CANCEL / REMOVE：用户移除；
    * - reason=USER_CANCEL(1) 且 detailed=DATA_TRANSFER_NOT_UPDATE(12) 视为系统撤销并恢复；
-   * - SYSTEM_CANCEL_USER_UNAUTHORIZED(14) 或权限拒绝：停止自动申请；
+   * - SYSTEM_CANCEL_USER_UNAUTHORIZED(14) 或权限拒绝：进入 permission-denied 停止自动申请；
    * - 其他系统原因：30s 后重申请，每小时最多 3 次。
    */
   async function handleCancel(info: backgroundTaskManager.ContinuousTaskCancelInfo): Promise<void> {
-    if (!running || continuousTaskId < 0 || info.id !== continuousTaskId) {
+    if (!isOwnedTask() || continuousTaskId < 0 || info.id !== continuousTaskId) {
       return;
     }
     const generation = lifecycleGeneration;
@@ -435,25 +460,23 @@ export namespace LiveViewKeeper {
     }
     if (userCancel) {
       Logger.info(TAG, 'task canceled by user reason=' + reason + ' detailed=' + detailed);
-      userStopped = true;
-      report('user-stopped');
       await reset(false);
+      report('user-stopped', 'unknown', 0);
       recordDiagnostic(ctx, 'task_cancel', 'cancelled', 'user_removed', `${detailed ?? reason}`);
       return;
     }
     if (unauthorized) {
-      autoApplyAllowed = false;
       Logger.warn(TAG, 'task canceled unauthorized reason=' + reason + ' detailed=' + detailed);
-      report('revoked');
       await reset(false);
+      report('permission-denied', 'unknown', 0);
       recordDiagnostic(ctx, 'task_cancel', 'failed', 'unauthorized', `${detailed}`);
       return;
     }
     Logger.warn(TAG, 'task canceled reason=' + reason + ' detailed=' + detailed);
-    report('revoked');
     await reset(false);
+    report('revoked', 'unknown', 0);
     recordDiagnostic(ctx, 'task_cancel', 'failed', 'system_revoked', `${detailed ?? reason}`);
-    if (ctx === null || generation !== lifecycleGeneration || userStopped || !autoApplyAllowed) {
+    if (ctx === null || generation !== lifecycleGeneration) {
       return;
     }
     if (VpnController.status !== VpnStatus.Connected) { return; }
@@ -461,7 +484,7 @@ export namespace LiveViewKeeper {
       Logger.warn(TAG, 'cancel: core session inactive, wait foreground ensure');
       return;
     }
-    if (generation !== lifecycleGeneration || userStopped || !autoApplyAllowed) { return; }
+    if (generation !== lifecycleGeneration || taskState !== 'revoked') { return; }
     if (!Settings.load(ctx).keepAlive) { return; }
     const now = Date.now();
     while (reapplyLog.length > 0 && now - reapplyLog[0] > 60 * 60 * 1000) {
@@ -476,7 +499,7 @@ export namespace LiveViewKeeper {
     reapplyTimer = setTimeout(() => {
       reapplyTimer = -1;
       const currentCtx = lastContext;
-      if (generation !== lifecycleGeneration || userStopped || !autoApplyAllowed || currentCtx === null) {
+      if (generation !== lifecycleGeneration || taskState !== 'revoked' || currentCtx === null) {
         return;
       }
       if (VpnController.status !== VpnStatus.Connected || !Settings.load(currentCtx).keepAlive) {
@@ -496,11 +519,11 @@ export namespace LiveViewKeeper {
 
   /** 5min 周期：熄屏同样读取真实累计流量计数差值，更新后台常驻通知。 */
   async function updateTick(generation: number): Promise<void> {
-    if (!isCurrent(generation)) {
+    if (!isActive(generation)) {
       return;
     }
     const sample = await CoreApi.getTraffic();
-    if (!isCurrent(generation)) {
+    if (!isActive(generation)) {
       return;
     }
     const now = Date.now();
@@ -521,60 +544,34 @@ export namespace LiveViewKeeper {
       lastUpBps = 0;
       lastDownBps = 0;
     }
-    await publishLiveView(generation);
+    await enqueue(async (): Promise<void> => {
+      if (isActive(generation)) { await publishNow(generation); }
+    });
     Logger.info(TAG, 'live view updated rate=' + Math.round(lastDownBps + lastUpBps));
   }
 
-  /** Explicit display changes refresh metadata without active delay probing. */
-  export async function refreshDisplayGroup(): Promise<void> {
-    if (!running) { return; }
-    const generation = workGeneration;
-    await refreshMeta(generation);
-    await publishLiveView(generation);
-  }
-
-  /** Read-only Controller snapshots. */
-  async function refreshMeta(generation: number): Promise<void> {
-    const metadata = ++metadataGeneration;
-    const proxiesRequest = CoreApi.getProxies();
-    const configsRequest = CoreApi.getConfigs();
-    const proxies = await proxiesRequest;
-    const cfg = await configsRequest;
-    if (!isCurrent(generation) || metadata !== metadataGeneration) { return; }
-    const next = proxies !== null ? LiveViewStrategy.choose(proxies) : '';
-    displayGroup = next;
-    modeName = cfg !== null ? LiveViewStrategy.mode(cfg.mode) : '';
-  }
-
-  /** 按当前状态通过 notificationManager.publish 更新同一后台常驻通知。 */
-  async function publishLiveView(generation: number): Promise<void> {
-    if (!isCurrent(generation) || notificationId < 0) {
+  /** 按当前状态通过 notificationManager.publish 更新同一后台常驻通知；只显示连接时长与真实流量。 */
+  async function publishNow(generation: number): Promise<void> {
+    if (!isActive(generation) || notificationId < 0) {
       return;
     }
     const status = VpnController.status;
     let capsuleTitle: string = UiText.get($r('app.string.live_connected_title'));
     let mainTitle: string = UiText.get($r('app.string.live_main_title'));
     let text: string = UiText.get($r('app.string.live_idle'));
-    let fileName: string = UiText.get($r('app.string.live_rule_mode'));
-    const modePart = modeName;
+    const fileName: string = formatUptime();
     if (status === VpnStatus.Connecting) {
       capsuleTitle = UiText.get($r('app.string.live_connecting_title'));
       mainTitle = UiText.get($r('app.string.live_connecting'));
       text = UiText.get($r('app.string.live_tunnel_start'));
-      fileName = modePart;
     } else if (status === VpnStatus.Disconnecting) {
       capsuleTitle = UiText.get($r('app.string.live_disconnecting_title'));
       mainTitle = UiText.get($r('app.string.live_disconnecting'));
       text = UiText.get($r('app.string.live_tunnel_stop'));
-      fileName = modePart;
+    } else if (lastDownBps > 0 || lastUpBps > 0) {
+      text = UiText.get($r('app.string.live_traffic'), formatRate(lastDownBps), formatRate(lastUpBps), formatUptime());
     } else {
-      const strategy = displayGroup.length > 0 ? UiText.get($r('app.string.live_strategy'), truncateName(displayGroup)) : '';
-      fileName = modePart + (modePart.length > 0 && strategy.length > 0 ? ' · ' : '') + strategy;
-      if (lastDownBps > 0 || lastUpBps > 0) {
-        text = UiText.get($r('app.string.live_traffic'), formatRate(lastDownBps), formatRate(lastUpBps), formatUptime());
-      } else {
-        text = UiText.get($r('app.string.live_idle'));
-      }
+      text = UiText.get($r('app.string.live_idle'));
     }
     const capsule: notificationManager.NotificationCapsule = {
       title: capsuleTitle,
@@ -598,7 +595,7 @@ export namespace LiveViewKeeper {
     const templateData: TemplateDataExt = {
       title: mainTitle,
       fileName: fileName,
-      progressValue: progressValue()
+      progressValue: 0
     };
     const template: notificationManager.NotificationTemplate = {
       name: 'downloadTemplate',
@@ -613,23 +610,12 @@ export namespace LiveViewKeeper {
       isAlertOnce: true
     };
     try {
-      const publish = notificationQueue.then(async () => {
-        if (isCurrent(generation)) {
-          await notificationManager.publish(request);
-        }
-      });
-      notificationQueue = publish.catch(() => {});
-      await publish;
-      if (isCurrent(generation)) { report(taskState, 'ready', suspended, suspendReason); }
+      await notificationManager.publish(request);
+      if (isActive(generation)) { report(taskState, 'ready', suspendReason); }
     } catch (e) {
-      if (isCurrent(generation)) { report(taskState, 'failed', suspended, suspendReason); }
+      if (isActive(generation)) { report(taskState, 'failed', suspendReason); }
       Logger.warn(TAG, 'publish failed: ' + errMsg(e));
     }
-  }
-
-  /** 后台常驻通知模板要求 progressValue 字段；主包不制造虚构进度，固定为 0。 */
-  function progressValue(): number {
-    return 0;
   }
 
   /** 运行时长 HH:MM:SS（正计时） */
@@ -642,14 +628,6 @@ export namespace LiveViewKeeper {
     const mm = m.toString().padStart(2, '0');
     const ss = s.toString().padStart(2, '0');
     return hh + ':' + mm + ':' + ss;
-  }
-
-  /** 节点/模式名超 18 字符截断加省略号 */
-  function truncateName(name: string): string {
-    if (name.length <= MAX_NAME_LEN) {
-      return name;
-    }
-    return name.substring(0, MAX_NAME_LEN - 1) + '…';
   }
 
   function errMsg(e: Object): string {

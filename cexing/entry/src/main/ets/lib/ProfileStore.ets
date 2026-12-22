@@ -1,8 +1,9 @@
 /*
- * ProfileStore.ets - 最小配置存储（Wave 1A 独立路径）
- * 使用独立目录 filesDir/profiles-v2/ 与全新结构，不读取、不迁移、也不删除旧版
- * filesDir/profiles/ 或 filesDir/profile-versions/ 沙箱数据。
- * 每个配置只维护当前快照与上一份可用快照（LKG），同目录临时文件原子替换。
+ * ProfileStore.ets - 最小配置存储（profiles-v2 独立快照索引）
+ * 使用独立目录 filesDir/profiles-v2/ 与全新 index-v3.json 结构，不读取、不迁移、
+ * 也不删除旧版 filesDir/profiles/、filesDir/profile-versions/ 或旧 index.json 沙箱数据。
+ * 每个配置维护不可变快照引用（当前快照与 LKG），YAML 写入 snapshots/<UUID>.yaml；
+ * 索引原子替换是唯一发布点，成功后清理已退出引用的快照，失败时回收候选。
  * UI 层零 libentry.so 依赖；完整解析校验统一在扩展内 Go 启动或热加载时完成。
  */
 import { fileIo } from '@kit.CoreFileKit';
@@ -17,8 +18,8 @@ import { BoundedFileReader, IMPORT_CONFIG_BYTES, CORE_CONFIG_BYTES } from './Bou
 
 const TAG = 'profileStore';
 const STORE_DIR = 'profiles-v2';
-const ITEMS_DIR = 'items';
-const INDEX_FILE = 'index.json';
+const SNAPSHOTS_DIR = 'snapshots';
+const INDEX_FILE = 'index-v3.json';
 
 export type AiPolicyMode = 'auto' | 'fixed' | 'paused';
 
@@ -84,11 +85,22 @@ export interface DownloadedProfile {
   meta: ProfileMetaExt;
 }
 
+export interface ProfileSnapshotRefs {
+  currentId: string;
+  lkgId: string;
+}
+
+interface SnapshotWriteResult {
+  id: string;
+  bytes: number;
+}
+
 interface StoredProfileRecord {
   name: string;
   meta: ProfileMetaExt;
-  verified: boolean;
-  hasLkg: boolean;
+  currentSnapshot: string;
+  lkgSnapshot: string;
+  verifiedSnapshot: string;
   size: number;
   mtime: number;
   updateState: ProfileUpdateState;
@@ -102,18 +114,16 @@ interface StoreIndex {
 }
 
 export namespace ProfileStore {
-  let pendingImports: string[] = [];
-
   function rootDir(context: common.Context): string {
     return `${context.filesDir}/${STORE_DIR}`;
   }
 
-  function itemsDir(context: common.Context): string {
-    return `${rootDir(context)}/${ITEMS_DIR}`;
+  function snapshotsDir(context: common.Context): string {
+    return `${rootDir(context)}/${SNAPSHOTS_DIR}`;
   }
 
   function ensureDirs(context: common.Context): string {
-    const d = itemsDir(context);
+    const d = snapshotsDir(context);
     if (!fileIo.accessSync(d)) {
       fileIo.mkdirSync(d, true);
     }
@@ -124,24 +134,19 @@ export namespace ProfileStore {
     return `${rootDir(context)}/${INDEX_FILE}`;
   }
 
-  function itemPath(context: common.Context, file: string): string {
-    assertValidFile(file);
-    return `${ensureDirs(context)}/${file}`;
-  }
-
-  function lkgPath(context: common.Context, file: string): string {
-    assertValidFile(file);
-    return `${ensureDirs(context)}/${file}.lkg`;
-  }
-
-  function assertValidFile(file: string): void {
-    if (!/^[^/\\\u0000-\u001f]{1,128}\.ya?ml$/i.test(file)) {
-      throw new Error('无效的配置文件名');
+  function assertValidId(id: string): void {
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(id)) {
+      throw new Error('无效的配置标识');
     }
   }
 
+  function snapshotPath(context: common.Context, snapshotId: string): string {
+    assertValidId(snapshotId);
+    return `${ensureDirs(context)}/${snapshotId}.yaml`;
+  }
+
   function emptyIndex(): StoreIndex {
-    return { schema: 2, active: '', profiles: {} };
+    return { schema: 3, active: '', profiles: {} };
   }
 
   function readIndex(context: common.Context): StoreIndex {
@@ -152,9 +157,9 @@ export namespace ProfileStore {
       const raw = fileIo.readTextSync(p);
       if (raw.trim().length === 0) { return emptyIndex(); }
       const parsed = JSON.parse(raw) as StoreIndex;
-      if (parsed.schema !== 2 || typeof parsed.active !== 'string' ||
+      if (parsed.schema !== 3 || typeof parsed.active !== 'string' ||
         parsed.profiles === null || typeof parsed.profiles !== 'object') {
-        Logger.warn(TAG, 'invalid v2 index schema, treating as empty');
+        Logger.warn(TAG, 'invalid v3 index schema, treating as empty');
         return emptyIndex();
       }
       return parsed;
@@ -206,6 +211,52 @@ export namespace ProfileStore {
     }
   }
 
+  /** 写入新的不可变快照；失败时回收临时文件。 */
+  function writeSnapshot(context: common.Context, content: string): string {
+    const snapshotId = util.generateRandomUUID(true);
+    const target = snapshotPath(context, snapshotId);
+    const temp = `${target}.pending`;
+    try {
+      const data = util.TextEncoder.create('utf-8').encodeInto(content);
+      const f = fileIo.openSync(temp, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      try {
+        writeBytesSync(f.fd, data);
+        fileIo.fsyncSync(f.fd);
+      } finally {
+        closeFileSync(f);
+      }
+      fileIo.moveFileSync(temp, target);
+      return snapshotId;
+    } catch (e) {
+      try { if (fileIo.accessSync(temp)) { fileIo.unlinkSync(temp); } } catch (_) {}
+      try { if (fileIo.accessSync(target)) { fileIo.unlinkSync(target); } } catch (_) {}
+      throw (e as Error);
+    }
+  }
+
+  function collectReferenced(idx: StoreIndex): Record<string, boolean> {
+    const refs: Record<string, boolean> = {};
+    for (const id of Object.keys(idx.profiles)) {
+      const rec = idx.profiles[id];
+      if (rec.currentSnapshot.length > 0) { refs[rec.currentSnapshot] = true; }
+      if (rec.lkgSnapshot.length > 0) { refs[rec.lkgSnapshot] = true; }
+      if (rec.verifiedSnapshot.length > 0) { refs[rec.verifiedSnapshot] = true; }
+    }
+    return refs;
+  }
+
+  /** 索引发布成功后清理已退出引用的旧快照。 */
+  function cleanupUnreferenced(context: common.Context, idx: StoreIndex, candidates: string[]): void {
+    const refs = collectReferenced(idx);
+    for (const snapshotId of candidates) {
+      if (snapshotId.length === 0 || refs[snapshotId] === true) { continue; }
+      try {
+        const p = snapshotPath(context, snapshotId);
+        if (fileIo.accessSync(p)) { fileIo.unlinkSync(p); }
+      } catch (_) {}
+    }
+  }
+
   function cloneAiPolicy(policy: AiPolicy | undefined): AiPolicy {
     if (policy === undefined || policy === null) {
       return { mode: 'auto' };
@@ -248,7 +299,7 @@ export namespace ProfileStore {
         size: rec.size,
         mtime: rec.mtime,
         active: file === idx.active,
-        verified: rec.verified
+        verified: rec.verifiedSnapshot === rec.currentSnapshot
       });
     }
     out.sort((a, b) => b.mtime - a.mtime);
@@ -257,7 +308,7 @@ export namespace ProfileStore {
 
   /** Read per-profile Smart AI routing config. Legacy strategy/manual fields are ignored. */
   export function getProfileRouting(context: common.Context, file: string): ProfileRoutingConfig {
-    assertValidFile(file);
+    assertValidId(file);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec === undefined) {
@@ -269,7 +320,7 @@ export namespace ProfileStore {
   /** Atomically persist per-profile routing config without affecting any other profile. */
   export function updateProfileRouting(context: common.Context, file: string,
     patch: Partial<ProfileRoutingConfig>): ProfileRoutingConfig {
-    assertValidFile(file);
+    assertValidId(file);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec === undefined) {
@@ -310,7 +361,7 @@ export namespace ProfileStore {
   }
 
   export function updateState(context: common.Context, file: string): ProfileUpdateState {
-    assertValidFile(file);
+    assertValidId(file);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec !== undefined) { return rec.updateState; }
@@ -318,7 +369,7 @@ export namespace ProfileStore {
   }
 
   export function saveUpdateState(context: common.Context, file: string, state: ProfileUpdateState): void {
-    assertValidFile(file);
+    assertValidId(file);
     const idx = readIndex(context);
     if (idx.profiles[file] === undefined) { return; }
     idx.profiles[file].updateState = state;
@@ -353,30 +404,38 @@ export namespace ProfileStore {
     return clean;
   }
 
-  /** 读取指定配置当前快照（不回退）。 */
-  export function getCurrentContent(context: common.Context, file: string): string | null {
+  /** 捕获配置当前与 LKG 快照引用；供宿主启动时随 WANT 传递。 */
+  export function getSnapshotRefs(context: common.Context, file: string): ProfileSnapshotRefs {
+    assertValidId(file);
+    const rec = readIndex(context).profiles[file];
+    if (rec === undefined) { return { currentId: '', lkgId: '' }; }
+    return { currentId: rec.currentSnapshot ?? '', lkgId: rec.lkgSnapshot ?? '' };
+  }
+
+  /** 按快照 ID 读取内容（扩展只读引用，不接触索引）。 */
+  export function getSnapshotContent(context: common.Context, snapshotId: string): string | null {
     try {
-      const p = itemPath(context, file);
+      if (snapshotId.length === 0) { return null; }
+      const p = snapshotPath(context, snapshotId);
       if (fileIo.accessSync(p)) {
         return sanitizeConfigContent(fileIo.readTextSync(p));
       }
     } catch (e) {
-      Logger.warn(TAG, `read current ${file} failed: ${(e as Error).message ?? JSON.stringify(e)}`);
+      Logger.warn(TAG, `read snapshot ${snapshotId} failed: ${(e as Error).message ?? JSON.stringify(e)}`);
     }
     return null;
   }
 
-  /** 读取同一配置的 LKG（上一份可用快照）。 */
+  /** 读取指定配置当前快照（不回退）。 */
+  export function getCurrentContent(context: common.Context, file: string): string | null {
+    const refs = getSnapshotRefs(context, file);
+    return getSnapshotContent(context, refs.currentId);
+  }
+
+  /** 读取同一配置的 LKG（上一份已验证快照）。 */
   export function getLkgContent(context: common.Context, file: string): string | null {
-    try {
-      const backup = lkgPath(context, file);
-      if (fileIo.accessSync(backup)) {
-        return sanitizeConfigContent(fileIo.readTextSync(backup));
-      }
-    } catch (e) {
-      Logger.error(TAG, `read LKG ${file} failed: ${(e as Error).message ?? JSON.stringify(e)}`);
-    }
-    return null;
+    const refs = getSnapshotRefs(context, file);
+    return getSnapshotContent(context, refs.lkgId);
   }
 
   export function getProfileContent(context: common.Context, file: string): string | null {
@@ -387,101 +446,91 @@ export namespace ProfileStore {
 
   export async function getProfileContentAsync(context: common.Context, file: string,
     current?: () => boolean): Promise<string | null> {
-    const path = itemPath(context, file);
+    const refs = getSnapshotRefs(context, file);
+    if (refs.currentId.length === 0) { return null; }
+    const path = snapshotPath(context, refs.currentId);
     if (!fileIo.accessSync(path)) { return null; }
     const bytes = await BoundedFileReader.bytes(path, CORE_CONFIG_BYTES, current);
     const content = await BoundedFileReader.decodeUtf8(bytes, current);
     return sanitizeConfigContent(content);
   }
 
-  /** 保存实际通过 Go 内核验证的快照；若当前文件已被更新，不误标记新内容。 */
-  export function markVerifiedContent(context: common.Context, file: string, verifiedContent: string): boolean {
-    assertValidFile(file);
-    if (verifiedContent.length === 0) { return false; }
+  /** 按已验证的快照 ID 提交启动/热加载验证结果。 */
+  export function markVerifiedContent(context: common.Context, file: string, snapshotId: string): boolean {
+    assertValidId(file);
+    assertValidId(snapshotId);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec === undefined) { return false; }
-    const current = itemPath(context, file);
-    let currentContent: string | null = null;
-    try {
-      if (fileIo.accessSync(current)) { currentContent = fileIo.readTextSync(current); }
-    } catch (_) {}
-    atomicText(lkgPath(context, file), verifiedContent);
-    rec.verified = currentContent !== null && currentContent === verifiedContent;
-    rec.hasLkg = true;
+    if (snapshotId !== rec.currentSnapshot && snapshotId !== rec.lkgSnapshot) { return false; }
+    if (!fileIo.accessSync(snapshotPath(context, snapshotId))) { return false; }
+    rec.verifiedSnapshot = snapshotId;
+    if (rec.lkgSnapshot.length === 0) { rec.lkgSnapshot = snapshotId; }
     writeIndex(context, idx);
     return true;
   }
 
-  /** 标记当前快照已由 Go 内核验证生效，并将其保存为 LKG（上一份可用快照）。 */
-  export function markVerified(context: common.Context, file: string): void {
-    try {
-      const current = itemPath(context, file);
-      if (fileIo.accessSync(current)) {
-        markVerifiedContent(context, file, fileIo.readTextSync(current));
-      }
-    } catch (_) {}
-  }
-
-  /** 仅在当前文件仍为 expectedCurrent 时提交已验证候选，避免迟到结果覆盖新内容。 */
+  /** 仅当当前快照仍为 expectedCurrent 时提交已验证候选。 */
   export function commitVerifiedCandidate(context: common.Context, file: string, candidate: DownloadedProfile,
     expectedCurrent: string): boolean {
+    assertValidId(file);
     const clean = prepareContent(candidate.content);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec === undefined) { return false; }
-    const p = itemPath(context, file);
-    let actual: string | null = null;
-    try {
-      if (fileIo.accessSync(p)) { actual = fileIo.readTextSync(p); }
-    } catch (_) {}
-    if (actual === null || actual !== expectedCurrent) { return false; }
-    atomicText(lkgPath(context, file), clean);
-    atomicText(p, clean);
+    if (expectedCurrent.length === 0 || rec.currentSnapshot !== expectedCurrent) { return false; }
+    const nextSnapshotId = writeSnapshot(context, clean);
+    const oldRefs = [rec.currentSnapshot, rec.lkgSnapshot, rec.verifiedSnapshot];
+    const previousVerified = rec.verifiedSnapshot !== '' &&
+      (rec.verifiedSnapshot === rec.currentSnapshot || rec.verifiedSnapshot === rec.lkgSnapshot)
+      ? rec.verifiedSnapshot : '';
+    rec.currentSnapshot = nextSnapshotId;
+    rec.lkgSnapshot = previousVerified !== '' ? previousVerified : nextSnapshotId;
+    rec.verifiedSnapshot = nextSnapshotId;
     rec.meta = candidate.meta;
-    rec.verified = true;
-    rec.hasLkg = true;
     rec.size = util.TextEncoder.create('utf-8').encodeInto(clean).byteLength;
     rec.mtime = Math.floor(Date.now() / 1000);
-    writeIndex(context, idx);
+    try {
+      writeIndex(context, idx);
+    } catch (e) {
+      try { if (fileIo.accessSync(snapshotPath(context, nextSnapshotId))) { fileIo.unlinkSync(snapshotPath(context, nextSnapshotId)); } } catch (_) {}
+      throw (e as Error);
+    }
+    cleanupUnreferenced(context, idx, oldRefs);
     Logger.info(TAG, `profile ${file} verified candidate committed (${rec.size} bytes)`);
     return true;
   }
 
-  function replaceProfileContent(context: common.Context, file: string, content: string,
-    meta: ProfileMetaExt, verified: boolean): void {
-    const clean = prepareContent(content);
+  /** 离线或非激活更新：当前快照未验证，保留原 LKG。 */
+  export function commitDownloaded(context: common.Context, file: string, candidate: DownloadedProfile): void {
+    assertValidId(file);
+    const clean = prepareContent(candidate.content);
     const idx = readIndex(context);
     const rec = idx.profiles[file];
     if (rec === undefined) { throw new Error('配置文件不存在'); }
-    const p = itemPath(context, file);
-    // 仅当原当前快照已验证且 LKG 存在策略允许时才保留 LKG；不覆盖已验证 LKG。
-    if (rec.verified && fileIo.accessSync(p)) {
-      atomicText(lkgPath(context, file), fileIo.readTextSync(p));
-      rec.hasLkg = true;
-    }
-    atomicText(p, clean);
-    rec.meta = meta;
-    rec.verified = verified;
+    const nextSnapshotId = writeSnapshot(context, clean);
+    const oldRefs = [rec.currentSnapshot, rec.lkgSnapshot, rec.verifiedSnapshot];
+    rec.currentSnapshot = nextSnapshotId;
+    rec.verifiedSnapshot = '';
+    rec.meta = candidate.meta;
     rec.size = util.TextEncoder.create('utf-8').encodeInto(clean).byteLength;
     rec.mtime = Math.floor(Date.now() / 1000);
-    writeIndex(context, idx);
-    Logger.info(TAG, `profile ${file} replaced (${rec.size} bytes, verified=${verified})`);
-  }
-
-  export function commitDownloaded(context: common.Context, file: string, candidate: DownloadedProfile): void {
-    replaceProfileContent(context, file, candidate.content, candidate.meta, false);
+    try {
+      writeIndex(context, idx);
+    } catch (e) {
+      try { if (fileIo.accessSync(snapshotPath(context, nextSnapshotId))) { fileIo.unlinkSync(snapshotPath(context, nextSnapshotId)); } } catch (_) {}
+      throw (e as Error);
+    }
+    cleanupUnreferenced(context, idx, oldRefs);
+    Logger.info(TAG, `profile ${file} offline snapshot replaced (${rec.size} bytes)`);
   }
 
   export async function deleteProfile(context: common.Context, file: string): Promise<void> {
-    assertValidFile(file);
-    const p = itemPath(context, file);
-    if (fileIo.accessSync(p)) { await fileIo.unlink(p); }
-    const lkg = lkgPath(context, file);
-    if (fileIo.accessSync(lkg)) {
-      try { await fileIo.unlink(lkg); } catch (_) {}
-    }
+    assertValidId(file);
     const idx = readIndex(context);
+    const rec = idx.profiles[file];
+    if (rec === undefined) { return; }
+    const oldRefs = [rec.currentSnapshot, rec.lkgSnapshot, rec.verifiedSnapshot];
     const next: Record<string, StoredProfileRecord> = {};
     for (const k of Object.keys(idx.profiles)) {
       if (k !== file) { next[k] = idx.profiles[k]; }
@@ -489,43 +538,20 @@ export namespace ProfileStore {
     idx.profiles = next;
     if (idx.active === file) { idx.active = ''; }
     writeIndex(context, idx);
+    cleanupUnreferenced(context, idx, oldRefs);
   }
 
+  /** 重命名只更新显示名，文件 ID 保持稳定。 */
   export function renameProfile(context: common.Context, oldFile: string, newName: string): string {
-    assertValidFile(oldFile);
-    let target = newName.trim().replace(/[\/\\]/g, '_');
+    assertValidId(oldFile);
+    const target = newName.trim().replace(/\.(yaml|yml)$/i, '');
     if (target.length === 0) { throw new Error('名称不能为空'); }
-    if (!/\.(yaml|yml)$/i.test(target)) { target = `${target}.yaml`; }
-    assertValidFile(target);
-    if (target === oldFile) { return oldFile; }
-
     const idx = readIndex(context);
     const rec = idx.profiles[oldFile];
     if (rec === undefined) { throw new Error('配置文件不存在'); }
-    if (idx.profiles[target] !== undefined || pendingImports.includes(target)) {
-      throw new Error('目标名称已有资料，请使用其他名称');
-    }
-    const oldPath = itemPath(context, oldFile);
-    const newPath = itemPath(context, target);
-    const oldLkg = lkgPath(context, oldFile);
-    const newLkg = lkgPath(context, target);
-    fileIo.moveFileSync(oldPath, newPath);
-    if (fileIo.accessSync(oldLkg)) {
-      try { fileIo.moveFileSync(oldLkg, newLkg); } catch (_) {
-        try { fileIo.moveFileSync(newPath, oldPath); } catch (_) {}
-        throw new Error('重命名备份快照失败');
-      }
-    }
-    rec.name = target.replace(/\.(yaml|yml)$/i, '');
-    const next: Record<string, StoredProfileRecord> = {};
-    for (const k of Object.keys(idx.profiles)) {
-      if (k !== oldFile) { next[k] = idx.profiles[k]; }
-    }
-    next[target] = rec;
-    idx.profiles = next;
-    if (idx.active === oldFile) { idx.active = target; }
+    rec.name = target;
     writeIndex(context, idx);
-    return target;
+    return oldFile;
   }
 
   function subscriptionUserAgent(): string {
@@ -554,34 +580,21 @@ export namespace ProfileStore {
     if (current !== undefined && !current()) { throw new ImportFailure('cancelled', 'prepare'); }
   }
 
-  function allocateFileName(context: common.Context, name: string): string {
-    let file = /\.(yaml|yml)$/i.test(name) ? name : `${name}.yaml`;
-    file = file.replace(/[\/\\]/g, '_');
-    if (!/^[^\u0000-\u001f]{1,128}\.ya?ml$/i.test(file)) { throw new ImportFailure('format', 'prepare'); }
-    const idx = readIndex(context);
-    const stem = file.replace(/\.(yaml|yml)$/i, '');
-    const ext = file.substring(stem.length);
-    let suffix = 2;
-    while (idx.profiles[file] !== undefined || pendingImports.includes(file) ||
-      fileIo.accessSync(`${ensureDirs(context)}/${file}`)) {
-      file = `${stem} (${suffix++})${ext}`;
-    }
-    if (file.length > 128) { throw new ImportFailure('format', 'prepare'); }
-    return file;
+  function displayName(name: string): string {
+    const clean = name.trim().replace(/\.(yaml|yml)$/i, '');
+    return clean.length > 0 ? clean : '新订阅';
   }
 
-  async function saveAsync(context: common.Context, name: string, content: string, meta: ProfileMetaExt,
-    current?: () => boolean): Promise<string> {
-    checkImport(current);
-    const file = allocateFileName(context, name);
-    pendingImports.push(file);
-    const target = itemPath(context, file);
-    const temp = `${target}.pending-${util.generateRandomUUID(true)}`;
+  async function writeCandidateSnapshot(context: common.Context, content: string,
+    current?: () => boolean): Promise<SnapshotWriteResult> {
+    const snapshotId = util.generateRandomUUID(true);
+    const target = snapshotPath(context, snapshotId);
+    const temp = `${target}.pending`;
     let opened: fileIo.File | null = null;
+    let written = 0;
     try {
       opened = await fileIo.open(temp, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
       const encoder = util.TextEncoder.create('utf-8');
-      let written = 0;
       for (let start = 0; start < content.length;) {
         checkImport(current);
         let end = Math.min(start + 64 * 1024, content.length);
@@ -605,29 +618,45 @@ export namespace ProfileStore {
       opened = null;
       checkImport(current);
       fileIo.moveFileSync(temp, target);
-      const idx = readIndex(context);
-      const id = util.generateRandomUUID(true);
-      idx.profiles[file] = {
-        name: file.replace(/\.(yaml|yml)$/i, ''),
-        meta: meta,
-        verified: false,
-        hasLkg: false,
-        size: written,
-        mtime: Math.floor(Date.now() / 1000),
-        updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 },
-        aiPolicy: { mode: 'auto' }
-      };
-      if (idx.active.length === 0) { idx.active = file; }
-      writeIndex(context, idx);
-      return file;
-    } catch (error) {
+      return { id: snapshotId, bytes: written };
+    } catch (e) {
       if (opened !== null) {
         try { await fileIo.close(opened); } catch (_) {}
       }
       try { if (fileIo.accessSync(temp)) { fileIo.unlinkSync(temp); } } catch (_) {}
-      throw ImportFailures.from(error as Error, 'write');
-    } finally {
-      pendingImports = pendingImports.filter((f: string) => f !== file);
+      try { if (fileIo.accessSync(target)) { fileIo.unlinkSync(target); } } catch (_) {}
+      throw (e as Error);
+    }
+  }
+
+  async function saveAsync(context: common.Context, name: string, content: string, meta: ProfileMetaExt,
+    current?: () => boolean): Promise<string> {
+    checkImport(current);
+    const candidate = await writeCandidateSnapshot(context, content, current);
+    try {
+      const idx = readIndex(context);
+      const profileId = util.generateRandomUUID(true);
+      const updateId = util.generateRandomUUID(true);
+      idx.profiles[profileId] = {
+        name: displayName(name),
+        meta: meta,
+        currentSnapshot: candidate.id,
+        lkgSnapshot: '',
+        verifiedSnapshot: '',
+        size: candidate.bytes,
+        mtime: Math.floor(Date.now() / 1000),
+        updateState: { id: updateId, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 },
+        aiPolicy: { mode: 'auto' }
+      };
+      if (idx.active.length === 0) { idx.active = profileId; }
+      writeIndex(context, idx);
+      return profileId;
+    } catch (e) {
+      try {
+        const p = snapshotPath(context, candidate.id);
+        if (fileIo.accessSync(p)) { fileIo.unlinkSync(p); }
+      } catch (_) {}
+      throw ImportFailures.from(e as Error, 'write');
     }
   }
 

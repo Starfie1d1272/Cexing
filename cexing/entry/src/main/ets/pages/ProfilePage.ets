@@ -116,6 +116,11 @@ export struct ProfilePage {
     this.refresh();
   }
 
+  private profileNameFor(context: common.UIAbilityContext, file: string): string {
+    const found = ProfileStore.list(context).find((meta: ProfileMeta) => meta.file === file);
+    return found !== undefined ? found.name : file;
+  }
+
   private finishImport(file: string, enableAutoUpdate: boolean = false): void {
     const context = getContext(this) as common.UIAbilityContext;
     const s = Settings.load(context);
@@ -154,7 +159,11 @@ export struct ProfilePage {
           return;
         }
         try {
-          await ProfileStore.deleteProfile(context, p.file);
+          const deleted = await ManagedRouting.deleteProfile(context, p.file);
+          if (!deleted) {
+            this.toast(UiText.get($r('app.string.profile_disconnect_delete')));
+            return;
+          }
           this.changed();
           this.toast(UiText.get($r('app.string.profile_deleted')));
         } catch (_) {
@@ -437,9 +446,8 @@ export struct ProfilePage {
       return;
     }
     try {
-      const renamed = ProfileStore.renameProfile(context, target, input);
-      if (this.selectedFile === target) { this.selectedFile = renamed; }
-      this.toast(UiText.get($r('app.string.profile_renamed'), renamed.replace(/\.(yaml|yml)$/, '')));
+      const renamed = await ManagedRouting.renameProfile(context, target, input);
+      this.toast(UiText.get($r('app.string.profile_renamed'), renamed));
       this.changed();
     } catch (e) {
       this.toast(UiText.get($r('app.string.profile_rename_failed')));
@@ -1038,7 +1046,7 @@ export struct ProfilePage {
   ReadySheet() {
     Column({ space: 20 }) {
       Text(UiText.get($r('app.string.profile_imported'))).fontSize(24).fontWeight(FontWeight.Bold).fontColor(UI.ink)
-      Text(this.importedFile.replace(/\.(yaml|yml)$/, '')).fontSize(16).fontColor(UI.muted)
+      Text(this.profileNameFor(getContext(this) as common.UIAbilityContext, this.importedFile)).fontSize(16).fontColor(UI.muted)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.importError.length > 0) {
         Text(this.importError).fontSize(14).fontColor(UI.error).width('100%')

@@ -16,7 +16,7 @@ export struct TrafficPage {
   @State resetting: boolean = false;
 
   private visible: boolean = false;
-  private watcher: CoreApi.StreamWatcher<TrafficMsg> = new CoreApi.StreamWatcher<TrafficMsg>();
+  private watcher: CoreApi.TrafficWatcher = new CoreApi.TrafficWatcher();
   private pollTimer: number = -1;
   private offLedger: (() => void) | null = null;
   private listener: (status: VpnStatus) => void = (status: VpnStatus) => {
@@ -64,10 +64,11 @@ export struct TrafficPage {
       return;
     }
     const ctx = getContext(this) as common.UIAbilityContext;
-    TrafficLedger.sample(ctx, VpnController.trafficSession(),
+    const session = VpnController.trafficSession();
+    TrafficLedger.sample(ctx, session,
       (): boolean => this.visible && this.appForeground && this.status === VpnStatus.Connected &&
-        VpnController.trafficSession().length > 0).catch(() => {});
-    this.watcher.start('/traffic', (msg: TrafficMsg) => {
+        VpnController.trafficSession() === session).catch(() => {});
+    this.watcher.start((msg: TrafficMsg) => {
       if (this.visible) {
         this.upRate = formatRate(msg.up);
         this.downRate = formatRate(msg.down);
@@ -75,9 +76,10 @@ export struct TrafficPage {
     }, (): boolean => this.visible && this.appForeground);
     this.pollTimer = setInterval(() => {
       if (this.visible && this.status === VpnStatus.Connected) {
-        TrafficLedger.sample(ctx, VpnController.trafficSession(),
-      (): boolean => this.visible && this.appForeground && this.status === VpnStatus.Connected &&
-        VpnController.trafficSession().length > 0).catch(() => {});
+        const currentSession = VpnController.trafficSession();
+        TrafficLedger.sample(ctx, currentSession,
+          (): boolean => this.visible && this.appForeground && this.status === VpnStatus.Connected &&
+            VpnController.trafficSession() === currentSession).catch(() => {});
       }
     }, 5000);
   }

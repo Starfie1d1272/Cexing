@@ -2,7 +2,7 @@ import { UiText } from '../lib/UiText';
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { VpnController, VpnStatus } from '../lib/VpnController';
-import { CoreApi, ManagedStatus, ProxyInfo, TrafficMsg, formatRate } from '../lib/CoreApi';
+import { CoreApi, ManagedStatus, TrafficMsg, formatRate } from '../lib/CoreApi';
 import {
   ProfileStore,
   AiPolicy,
@@ -26,19 +26,6 @@ const MODE_LABELS: string[] = [
 ];
 const MODE_VALUES: string[] = ['rule', 'global', 'direct'];
 
-const GROUP_TYPES: string[] = [
-  'Selector',
-  'URLTest',
-  'Fallback',
-  'LoadBalance',
-  'Smart',
-  'Relay',
-  'Direct',
-  'Reject',
-  'RejectDrop',
-  'Compatible',
-  'Pass'
-];
 
 @Component
 export struct HomePage {
@@ -79,7 +66,7 @@ export struct HomePage {
   private lastTrafficAt: number = 0;
   private freshnessTimer: number = -1;
   private stopRequest: number = 0;
-  private watcher: CoreApi.StreamWatcher<TrafficMsg> = new CoreApi.StreamWatcher<TrafficMsg>();
+  private watcher: CoreApi.TrafficWatcher = new CoreApi.TrafficWatcher();
   private offTrafficLedger: (() => void) | null = null;
   private visible: boolean = false;
 
@@ -188,7 +175,11 @@ export struct HomePage {
     const file = ProfileStore.getActiveFile(ctx);
     this.activeFile = file;
     this.hasProfile = file.length > 0;
-    this.profileName = this.hasProfile ? file.replace(/\.(yaml|yml)$/i, '') : UiText.get($r('app.string.state_not_imported'));
+    const activeMeta = this.hasProfile
+      ? ProfileStore.list(ctx).find((meta) => meta.file === file) : undefined;
+    this.profileName = this.hasProfile
+      ? (activeMeta !== undefined ? activeMeta.name : UiText.get($r('app.string.state_not_imported')))
+      : UiText.get($r('app.string.state_not_imported'));
     if (this.hasProfile) {
       const routing = ProfileStore.getProfileRouting(ctx, file);
       this.aiPolicyMode = routing.aiPolicy.mode;
@@ -250,7 +241,7 @@ export struct HomePage {
     this.downRate = '—';
     this.lastTrafficAt = 0;
     if (this.isPageActive() && this.status === VpnStatus.Connected) {
-      this.watcher.start('/traffic', (traffic: TrafficMsg) => {
+      this.watcher.start((traffic: TrafficMsg) => {
         this.lastTrafficAt = Date.now();
         this.upRate = formatRate(traffic.up);
         this.downRate = formatRate(traffic.down);
@@ -312,7 +303,6 @@ export struct HomePage {
     settings.mode = next;
     try { await Settings.save(ctx, settings, ['mode']); }
     catch (_) { promptAction.showToast({ message: UiText.get($r('app.string.failure_mode_save')) }); }
-    AppRuntime.refreshLiveView();
   }
 
   private aiBarText(): string {
@@ -364,27 +354,17 @@ export struct HomePage {
     }
     this.aiNodesLoading = true;
     try {
-      const proxies = await CoreApi.getProxies();
+      const managed = this.managedStatus ?? await CoreApi.getManagedStatus();
       if (!this.visible || this.activeFile !== targetFile) {
         return;
       }
-      if (proxies === null) {
-        this.aiNodes = this.loadLocalProfileNodes(targetFile);
+      if (managed === null) {
+        this.aiNodes = [];
         return;
       }
-      const out: string[] = [];
-      for (const name of Object.keys(proxies)) {
-        const info: ProxyInfo = proxies[name];
-        if (name === 'GLOBAL' || name === 'DIRECT' || name === 'REJECT' || name === 'REJECT-DROP') {
-          continue;
-        }
-        if (GROUP_TYPES.indexOf(info.type) >= 0) {
-          continue;
-        }
-        out.push(name);
-      }
+      const out = managed.proxies.slice();
       out.sort();
-      this.aiNodes = out.length > 0 ? out : this.loadLocalProfileNodes(targetFile);
+      this.aiNodes = out;
     } finally {
       this.aiNodesLoading = false;
     }

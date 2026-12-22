@@ -7,13 +7,13 @@ const ts = require('./ci/transpile-arkts.cjs');
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); };
 const SESSION = '0123456789abcdef0123456789abcdef';
 const DIGEST = 'a'.repeat(64);
-const active = (session = SESSION, digest = DIGEST) => ({ status: 'active', session, configDigest: digest });
+const active = (session = SESSION, digest = DIGEST) => ({ status: 'active', session, configDigest: digest, configRevision: 1 });
 const inactive = () => ({ status: 'inactive', session: '', configDigest: '' });
 const unreachable = () => ({ status: 'unreachable', session: '', configDigest: '' });
 
 function load(options = {}) {
   const probes = [], timers = [];
-  const calls = { bind: 0, start: 0, stop: 0, disconnect: [], startWants: [], stopWants: [] };
+  const calls = { bind: 0, start: 0, stop: 0, disconnect: [], startWants: [], stopWants: [], identity: [], verified: [] };
   const saveCalls = [];
   const settings = { accessMode: 'all', accessList: [], ipv6: false, vpnWasConnected: false,
     mixedPort: 7890, logLevel: 'warning', allowLan: false, mode: 'rule', logToFile: false };
@@ -47,7 +47,11 @@ function load(options = {}) {
     './CoreApi': {
       CoreApi: {
         bindContext() {},
-        getSessionState: () => new Promise(resolve => probes.push(resolve))
+        getSessionState: () => new Promise(resolve => probes.push(resolve)),
+        configurationIdentity: async (content, overrides) => {
+          calls.identity.push({ content, overrides });
+          return options.identity ? options.identity(content, overrides) : '';
+        }
       }
     },
     './Settings': {
@@ -61,15 +65,22 @@ function load(options = {}) {
     },
     './ProfileStore': {
       ProfileStore: {
-        getActiveFile: () => '',
-        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' } })
+        getActiveFile: () => options.activeFile ?? '',
+        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' } }),
+        getSnapshotRefs: () => options.activeFile
+          ? { currentId: 'snap-current', lkgId: 'snap-lkg' } : { currentId: '', lkgId: '' },
+        getSnapshotContent: (_ctx, id) =>
+          id === 'snap-current' ? (options.currentContent === undefined ? 'current:\n' : options.currentContent) :
+          id === 'snap-lkg' ? (options.lkgContent === undefined ? 'lkg:\n' : options.lkgContent) : null,
+        markVerifiedContent: (_ctx, file, snapshotId) => { calls.verified.push({ file, snapshotId }); return true; }
       }
     },
     './ManagedRouting': {
       ManagedRouting: {
         bindVpnState() {},
         buildStartupHostSettings: s => JSON.stringify({
-          mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile
+          mixedPort: s.mixedPort, logLevel: s.logLevel, allowLan: s.allowLan, mode: s.mode, logToFile: s.logToFile,
+          ipv6: s.ipv6, aiPolicy: { mode: 'auto' }, directDns: s.directDns ?? []
         })
       }
     },
@@ -283,6 +294,34 @@ if (require.main === module) {
     assert.equal(await stopRetry.VpnController.stop(stopRetry.context), true);
     assert.equal(stopRetry.VpnController.stopUnconfirmed(), false);
     assert.equal(stopRetry.calls.stop, 2, 'one failed stop attempt then one confirmed retry');
+
+    // 11. Startup passes captured snapshot refs and exact HOST_SETTINGS; host verifies current/LKG digest and commits by snapshot ID.
+    const startup = load({ autoBind: true, activeFile: 'profile-1',
+      identity: async (content) => content === 'current:\n' ? DIGEST : 'b'.repeat(64) });
+    startup.settings.ipv6 = true;
+    startup.settings.directDns = ['https://dns.example/dns-query'];
+    assert.equal(startup.VpnController.start(startup.context), true);
+    await resolveProbe(startup, active());
+    assert.equal(startup.VpnController.status, startup.VpnStatus.Connected);
+    const verifyWant = startup.calls.startWants[0];
+    assert.equal(verifyWant.parameters.SNAPSHOT_CURRENT, 'snap-current');
+    assert.equal(verifyWant.parameters.SNAPSHOT_LKG, 'snap-lkg');
+    const hostSettings = JSON.parse(verifyWant.parameters.HOST_SETTINGS);
+    assert.equal(hostSettings.ipv6, true, 'startup HOST_SETTINGS carries this session IPv6 decision');
+    assert.equal(verifyWant.parameters.VPN_CONFIG.isIPv6Accepted, true);
+    assert.equal(verifyWant.parameters.HOST_SETTINGS, JSON.stringify(hostSettings));
+    assert.deepEqual(Array.from(startup.calls.verified), [{ file: 'profile-1', snapshotId: 'snap-current' }]);
+    assert.equal(startup.calls.identity[0].content, 'current:\n');
+    assert.equal(startup.calls.identity[0].overrides, verifyWant.parameters.HOST_SETTINGS, 'digest uses the same settings text passed to extension');
+
+    const lkgVerify = load({ autoBind: true, activeFile: 'profile-1', currentContent: null,
+      identity: async (content) => content === 'lkg:\n' ? DIGEST : 'c'.repeat(64) });
+    // Make current read unavailable so the extension-used LKG snapshot is the verified candidate.
+    assert.equal(lkgVerify.VpnController.start(lkgVerify.context), true);
+    await resolveProbe(lkgVerify, active());
+    assert.equal(lkgVerify.VpnController.status, lkgVerify.VpnStatus.Connected);
+
+    assert.deepEqual(Array.from(lkgVerify.calls.verified), [{ file: 'profile-1', snapshotId: 'snap-lkg' }], 'LKG fallback verification commits LKG snapshot ID');
 
     console.log('PASS: session-authoritative readiness, transient verify threshold, stop verification/retry and recovery cancellation');
   })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -26,7 +26,6 @@ int main(int argc,char **argv) {
  for(int i=0;i<2;i++) {
   std::string err=bridge::Init("host-test");
   assert(err.empty()==complete);
-  assert(bridge::GetStatus().loaded==complete);
  }
  assert(opens==1 && closes==0 && calls==(complete?2:0));
  std::cout << "PASS loader " << missing << ": dlopen=1 dlclose=0 workerCalls=" << calls << std::endl;

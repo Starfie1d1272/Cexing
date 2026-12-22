@@ -305,6 +305,10 @@
       "value": "System revoked background task"
     },
     {
+      "name": "background_permission_denied",
+      "value": "Background permission denied"
+    },
+    {
       "name": "background_user_stopped",
       "value": "Background task stopped by user"
     },
@@ -685,18 +689,6 @@
       "value": "Connected · No active traffic"
     },
     {
-      "name": "live_rule_mode",
-      "value": "Rule mode"
-    },
-    {
-      "name": "live_global_mode",
-      "value": "Global mode"
-    },
-    {
-      "name": "live_direct_mode",
-      "value": "Direct mode"
-    },
-    {
       "name": "live_connecting_title",
       "value": "Cexing · Connecting…"
     },
@@ -719,10 +711,6 @@
     {
       "name": "live_tunnel_stop",
       "value": "Releasing tunnel…"
-    },
-    {
-      "name": "live_strategy",
-      "value": "Display policy %s"
     },
     {
       "name": "live_traffic",

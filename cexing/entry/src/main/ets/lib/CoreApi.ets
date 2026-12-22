@@ -28,17 +28,11 @@ export interface ControllerUiStatus {
   error: string;
 }
 
-export type ManagedStrategy = 'smart';
 export type ManagedAiStatus = 'auto' | 'fixed' | 'paused' | 'needs_selection' | 'not_applicable';
 
 export interface ManagedStatus {
-  strategy: ManagedStrategy;
-  totalProxies: number;
-  normalAutoCount: number;
-  aiAutoCount: number;
   aiStatus: ManagedAiStatus;
-  managedGroups: string[];
-  serviceTargets?: Record<string, string>;
+  proxies: string[];
 }
 
 export interface DelayHistory {
@@ -73,6 +67,7 @@ export interface CoreSessionState {
   status: CoreSessionStatus;
   session: string;
   configDigest: string;
+  configRevision: number;
 }
 
 interface HttpResult {
@@ -81,20 +76,17 @@ interface HttpResult {
   text: string;
 }
 
-interface ConnectionsResp {
-  downloadTotal: number;
-  uploadTotal: number;
-}
-
 interface ConfigApplyBody {
   payload: string;
   expectedSession: string;
+  expectedRevision: number;
   overrides?: string;
 }
 
 export interface TrafficMsg {
   up: number;
   down: number;
+  session?: string;
 }
 
 export namespace CoreApi {
@@ -173,31 +165,23 @@ export namespace CoreApi {
   export async function getSessionState(): Promise<CoreSessionState> {
     const result = await send(http.RequestMethod.GET, '/ohos/session');
     if (result.kind !== 'ok') {
-      return { status: 'unreachable', session: '', configDigest: '' };
+      return { status: 'unreachable', session: '', configDigest: '', configRevision: 0 };
     }
     try {
       const parsed = JSON.parse(result.text) as Record<string, Object>;
       if (parsed['active'] === false) {
-        return { status: 'inactive', session: '', configDigest: '' };
+        return { status: 'inactive', session: '', configDigest: '', configRevision: 0 };
       }
       const session = parsed['session'];
       const digest = parsed['configDigest'];
+      const revision = parsed['configRevision'];
       if (parsed['active'] === true && typeof session === 'string' && /^[0-9a-f]{32}$/.test(session) &&
-        typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)) {
-        return { status: 'active', session: session, configDigest: digest };
+        typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest) &&
+        typeof revision === 'number' && Number.isInteger(revision) && revision >= 0) {
+        return { status: 'active', session: session, configDigest: digest, configRevision: revision };
       }
     } catch (_) {}
-    return { status: 'unreachable', session: '', configDigest: '' };
-  }
-
-  /** Version is display metadata only; readiness is exclusively derived from /ohos/session. */
-  export async function getVersion(): Promise<string | null> {
-    const result = await request(http.RequestMethod.GET, '/version');
-    if (result === null) { return null; }
-    try {
-      const version = (JSON.parse(result) as Record<string, Object>)['version'];
-      return typeof version === 'string' && version.length > 0 && version.length <= 64 ? version : null;
-    } catch (_) { return null; }
+    return { status: 'unreachable', session: '', configDigest: '', configRevision: 0 };
   }
 
   export async function configurationIdentity(content: string, overrides: string): Promise<string> {
@@ -255,8 +239,16 @@ export namespace CoreApi {
       return null;
     }
     try {
-      const r = JSON.parse(s) as ConnectionsResp;
-      const t: TrafficMsg = { up: r.uploadTotal, down: r.downloadTotal };
+      const r = JSON.parse(s) as Record<string, Object>;
+      const upload = r['uploadTotal'];
+      const download = r['downloadTotal'];
+      const session = r['session'];
+      if (typeof upload !== 'number' || typeof download !== 'number') { return null; }
+      const t: TrafficMsg = {
+        up: upload,
+        down: download,
+        session: typeof session === 'string' ? session : ''
+      };
       return validTraffic(t) ? t : null;
     } catch (e) {
       return null;
@@ -265,9 +257,14 @@ export namespace CoreApi {
 
   /** A transport failure cannot establish whether the core accepted the request. */
   export async function applyConfigText(content: string, expectedSession: string,
-    overrides?: string): Promise<ConfigApplyResult> {
-    if (!/^[0-9a-f]{32}$/.test(expectedSession)) { return 'rejected'; }
-    const body: ConfigApplyBody = { payload: content, expectedSession: expectedSession };
+    expectedRevision: number, overrides?: string): Promise<ConfigApplyResult> {
+    if (!/^[0-9a-f]{32}$/.test(expectedSession) ||
+      !Number.isInteger(expectedRevision) || expectedRevision < 0) { return 'rejected'; }
+    const body: ConfigApplyBody = {
+      payload: content,
+      expectedSession: expectedSession,
+      expectedRevision: expectedRevision
+    };
     if (overrides !== undefined) { body.overrides = overrides; }
     const result = await send(http.RequestMethod.PUT, '/configs', JSON.stringify(body));
     if (result.kind === 'ok') { return 'applied'; }
@@ -281,38 +278,19 @@ export namespace CoreApi {
     if (result === null) { return null; }
     try {
       const parsed = JSON.parse(result) as Record<string, Object>;
-      const strategy = parsed['strategy'];
       const aiStatus = parsed['aiStatus'];
-      if (strategy !== 'smart' ||
-        (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
-          aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable')) {
+      if (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
+        aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable') {
         return null;
       }
-      const groupsRaw = parsed['managedGroups'];
-      const managedGroups: string[] = Array.isArray(groupsRaw)
-        ? (groupsRaw as Object[]).filter((item: Object): boolean => typeof item === 'string').map((item: Object): string => item as string)
+      const proxiesRaw = parsed['proxies'];
+      const proxies: string[] = Array.isArray(proxiesRaw)
+        ? (proxiesRaw as Object[]).filter((item: Object): boolean => typeof item === 'string').map((item: Object): string => item as string)
         : [];
-      const out: ManagedStatus = {
-        strategy: strategy as ManagedStrategy,
-        totalProxies: typeof parsed['totalProxies'] === 'number' ? (parsed['totalProxies'] as number) : 0,
-        normalAutoCount: typeof parsed['normalAutoCount'] === 'number' ? (parsed['normalAutoCount'] as number) : 0,
-        aiAutoCount: typeof parsed['aiAutoCount'] === 'number' ? (parsed['aiAutoCount'] as number) : 0,
+      return {
         aiStatus: aiStatus as ManagedAiStatus,
-        managedGroups: managedGroups
+        proxies: proxies
       };
-      const targetsRaw = parsed['serviceTargets'];
-      if (targetsRaw !== null && targetsRaw !== undefined && typeof targetsRaw === 'object' && !Array.isArray(targetsRaw)) {
-        const targets: Record<string, string> = {};
-        const src = targetsRaw as Record<string, Object>;
-        for (const key of Object.keys(src)) {
-          const val = src[key];
-          if (typeof val === 'string') {
-            targets[key] = val;
-          }
-        }
-        out.serviceTargets = targets;
-      }
-      return out;
     } catch (_) { return null; }
   }
 
@@ -321,29 +299,22 @@ export namespace CoreApi {
    * 服务端仅写文本帧、从不读取控制帧，SDK 默认 30s ping + 30s pong 超时会在
    * 约 60s 关闭连接；本机回环关闭客户端心跳（pingInterval=0）。
    */
-  export class StreamWatcher<T> {
+  export class TrafficWatcher {
     private ws: webSocket.WebSocket | null = null;
-    private cb: (msg: T) => void = () => {};
+    private cb: (msg: TrafficMsg) => void = () => {};
     private isVisible: () => boolean = () => true;
-    private path: string = '';
     private stopped: boolean = true;
     private gotFirst: boolean = false;
     private reconnectTimer: number = -1;
     private trafficDeadline: number = -1;
     private generation: number = 0;
 
-    start(path: string, cb: (msg: T) => void, visible?: () => boolean): void {
-      // Only the native visible traffic page may open a stream to the local controller.
-      if (!/^\/traffic$/.test(path)) {
+    start(onTraffic: (msg: TrafficMsg) => void, visible?: () => boolean): void {
+      if (!this.stopped) {
         return;
       }
-      if (!this.stopped && this.path === path) {
-        return;
-      }
-      this.stop();
       this.stopped = false;
-      this.path = path;
-      this.cb = cb;
+      this.cb = onTraffic;
       this.isVisible = visible ?? ((): boolean => true);
       this.connect(this.generation);
     }
@@ -426,11 +397,9 @@ export namespace CoreApi {
             text = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(value));
           }
           if (text.length > 0) {
-            const sample = JSON.parse(text) as T;
-            if (this.path === '/traffic') {
-              if (!validTraffic(sample as TrafficMsg)) { return; }
-              this.armTrafficDeadline(ws, generation);
-            }
+            const sample = JSON.parse(text) as TrafficMsg;
+            if (!validTraffic(sample)) { return; }
+            this.armTrafficDeadline(ws, generation);
             if (!this.gotFirst) {
               this.gotFirst = true;
               Logger.info(TAG, 'ws first message');
@@ -461,7 +430,7 @@ export namespace CoreApi {
       });
       this.armTrafficDeadline(ws, generation);
       // pingInterval=0 disables SDK control-frame heartbeat on the local loopback stream.
-      ws.connect(access.wsBase + this.path, {
+      ws.connect(access.wsBase + '/traffic', {
         header: { 'Authorization': `Bearer ${access.secret}` },
         pingInterval: 0
       }).catch(() => {
@@ -473,7 +442,6 @@ export namespace CoreApi {
     }
 
     private armTrafficDeadline(ws: webSocket.WebSocket, generation: number): void {
-      if (this.path !== '/traffic') { return; }
       if (this.trafficDeadline >= 0) { clearTimeout(this.trafficDeadline); }
       this.trafficDeadline = setTimeout(() => {
         if (this.stopped || this.ws !== ws || generation !== this.generation) { return; }

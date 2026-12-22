@@ -42,6 +42,7 @@ function runtimeFixture() {
     './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, start: async () => true, stop: async () => {}, ensure() {} } },
     './AutoUpdater': { AutoUpdater: { rebindContext() {}, start() {}, stop() {}, checkAndRun: async () => {} } },
     './Settings': { Settings: { load: () => ({ autoRestore: false, vpnWasConnected: false }) } },
+    './ProfileStore': { ProfileStore: { getActiveFile: () => '' } },
     './Logger': { Logger: { warn() {}, info() {} } }
   };
   const host = {

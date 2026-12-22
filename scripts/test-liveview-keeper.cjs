@@ -48,16 +48,13 @@ function fixture(options = {}) {
       cancel: async () => { calls.cancelNotification++; }
     } },
     './CoreApi': { CoreApi: {
-      getSessionState: async () => ({ status: 'active', session: 'a'.repeat(32), configDigest: 'b'.repeat(64) }),
+      getSessionState: async () => ({ status: 'active', session: 'a'.repeat(32), configDigest: 'b'.repeat(64), configRevision: 0 }),
       getTraffic: async () => traffic,
-      getProxies: async () => ({ GLOBAL: { type: 'Selector' } }),
-      getConfigs: async () => ({ mode: 'rule' }),
       formatRate: v => `${v} B/s`
     } },
     './Settings': { Settings: { load: () => ({ keepAlive: options.keepAlive !== false }) } },
     './VpnController': { VpnController: { status: options.status ?? 2 }, VpnStatus: { Connected: 2, Disconnected: 0 } },
     './Logger': { Logger: { info: () => {}, warn: () => {}, error: () => {} } },
-    './LiveViewStrategy': { LiveViewStrategy: { choose: () => 'GLOBAL', mode: () => 'Rule' } },
     './DiagnosticsService': { DiagnosticsService: { record: async (_ctx, event) => { diagnostics.push(event); return true; } } }
   };
   const context = {
@@ -150,27 +147,30 @@ function fixture(options = {}) {
   const s = fixture();
   assert.equal(await s.keeper.start(s.uiCtx), true);
   s.events.continuousTaskSuspend({ continuousTaskId: 10, suspendState: true, suspendReason: 4 });
-  assert.equal(s.keeper.state().suspended, true);
+  await flush();
+  assert.equal(s.keeper.state().task, 'suspended');
   assert.equal(s.keeper.state().suspendReason, 4);
   assert.ok(s.diagnostics.some(e => e.stage === 'task_suspend' && e.code === '4'));
   s.events.continuousTaskActive({ id: 10 });
   await flush();
-  assert.equal(s.keeper.state().suspended, false);
-  assert.equal(s.keeper.state().suspendReason, 0);
   assert.equal(s.keeper.state().task, 'active');
+  assert.equal(s.keeper.state().suspendReason, 0);
   assert.ok(s.diagnostics.some(e => e.stage === 'task_resume'));
   s.events.continuousTaskSuspend({ continuousTaskId: 10, suspendState: true, suspendReason: 4 });
+  await flush();
   const startsBeforeEnsure = s.calls.start;
   s.keeper.ensure(s.uiCtx);
   await flush();
-  assert.equal(s.calls.start, startsBeforeEnsure + 1, 'foreground ensure restarts a suspended running task');
+  assert.equal(s.calls.start, startsBeforeEnsure, 'foreground ensure does not rebuild a suspended task');
+  assert.equal(await s.keeper.retry(s.uiCtx), true, 'explicit retry rebuilds a suspended task');
+  assert.equal(s.calls.start, startsBeforeEnsure + 1);
 
   // 7. Unauthorized cancel/start stops automatic applications; explicit retry may try again.
   const u = fixture();
   assert.equal(await u.keeper.start(u.uiCtx), true);
   u.events.continuousTaskCancel({ id: 10, reason: 2, detailedReason: 14 });
   await flush();
-  assert.equal(u.keeper.state().task, 'revoked');
+  assert.equal(u.keeper.state().task, 'permission-denied');
   u.keeper.ensure(u.uiCtx);
   await flush();
   assert.equal(u.calls.start, 1, 'unauthorized system cancel disables automatic requests');
@@ -179,12 +179,12 @@ function fixture(options = {}) {
   const p = fixture();
   p.failNextStart({ code: 201, message: 'denied' });
   assert.equal(await p.keeper.start(p.uiCtx), false);
-  assert.equal(p.keeper.state().task, 'failed');
+  assert.equal(p.keeper.state().task, 'permission-denied');
   p.keeper.ensure(p.uiCtx);
   await flush();
   assert.equal(p.calls.start, 1, 'permission denial stops automatic ensure retries');
   assert.equal(await p.keeper.retry(p.uiCtx), true, 'explicit retry can request again after permission change');
 
-  assert.ok(!/power\.isActive|TASK_KEEPING_ENABLED/.test(codeOnly));
+  assert.ok(!/power\.isActive|TASK_KEEPING_ENABLED|LiveViewStrategy|getProxies|getConfigs|refreshDisplayGroup|refreshMeta/.test(codeOnly), 'background must not query proxies/configs or strategy');
   console.log('PASS: dataTransfer background lifecycle, off-screen updates, detailed 12 recovery, user removal, suspend/active and denial handling');
 })().catch(error => { console.error(error); process.exitCode = 1; });

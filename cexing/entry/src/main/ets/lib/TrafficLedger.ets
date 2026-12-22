@@ -283,7 +283,8 @@ export namespace TrafficLedger {
     const epoch = resetEpoch;
     const sequence = ++sampleSequence;
     const traffic = await CoreApi.getTraffic();
-    if (traffic === null || epoch !== resetEpoch || sequence < lastAppliedSequence) {
+    if (traffic === null || traffic.session !== sessionId || epoch !== resetEpoch ||
+      sequence < lastAppliedSequence) {
       return null;
     }
     try {

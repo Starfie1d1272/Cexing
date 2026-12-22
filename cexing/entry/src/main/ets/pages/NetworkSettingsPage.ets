@@ -8,7 +8,7 @@ import { NativeTheme as UI } from './NativeTheme';
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { Settings } from '../lib/Settings';
-import { buildVpnApplicationPolicy, validVpnBundleName, vpnRouteExceptions } from '../lib/VpnController';
+import { buildVpnApplicationPolicy, validVpnBundleName } from '../lib/VpnController';
 
 const ACCESS_MODES: string[] = [UiText.get($r('app.string.network_all')), UiText.get($r('app.string.network_only')), UiText.get($r('app.string.network_except'))];
 const ACCESS_VALUES: string[] = ['all', 'white', 'black'];
@@ -248,9 +248,6 @@ export struct NetworkSettingsPage {
       Text(UiText.get($r('app.string.network_routes'))).fontSize(17).fontWeight(FontWeight.Medium).fontColor(UI.ink)
       Text(UiText.get($r('app.string.network_route_help')))
         .fontSize(13).fontColor(UI.muted).width('100%')
-      ForEach(vpnRouteExceptions(), (cidr: string) => {
-        Text(cidr).fontSize(14).fontColor(UI.ink).width('100%')
-      }, (cidr: string) => cidr)
       Text(UiText.get($r('app.string.network_route_defaults'))).fontSize(13).fontColor(UI.muted).width('100%')
       Button(UiText.get($r('app.string.network_done'))).width('100%').constraintSize({ minHeight: 48 }).backgroundColor(UI.action).fontColor(UI.onAccent)
         .onClick(() => { this.showRouteDetails = false; })
