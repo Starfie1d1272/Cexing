@@ -33,6 +33,16 @@ for (const [name, version] of Object.entries(manifest.dependencies)) {
   assert.ok(lock.packages[`node_modules/${name}`].integrity && lock.packages[`node_modules/${name}`].license,
     `npm dependency ${name} requires integrity and license metadata`);
 }
+const toolchain = JSON.parse(fs.readFileSync('scripts/ci/toolchain.json', 'utf8'));
+const wrapperManifest = JSON.parse(fs.readFileSync('scripts/ci/hvigor-wrapper/package.json', 'utf8'));
+const wrapperLock = JSON.parse(fs.readFileSync('scripts/ci/hvigor-wrapper/package-lock.json', 'utf8'));
+assert.deepEqual(wrapperLock.packages[''].dependencies, wrapperManifest.dependencies, 'hvigor wrapper lock differs from manifest');
+assert.equal(wrapperLock.packages['node_modules/pnpm'].version, wrapperManifest.dependencies.pnpm);
+assert.ok(wrapperLock.packages['node_modules/pnpm'].integrity, 'hvigor wrapper pnpm requires integrity metadata');
+assert.equal(wrapperManifest.dependencies.pnpm, toolchain.pnpm, 'hvigor wrapper pnpm must match toolchain.json');
+const zashboard = JSON.parse(fs.readFileSync('third_party/zashboard/source.json', 'utf8'));
+assert.equal(manifest.dependencies.pnpm, zashboard.packageManager.replace(/^pnpm@/, ''),
+  'CI pnpm must match Zashboard packageManager');
 const project = JSON5.parse(fs.readFileSync('cexing/build-profile.json5', 'utf8'));
 assert.deepEqual(project.app.signingConfigs, [], 'CI accepts unsigned builds only');
 const native = JSON5.parse(fs.readFileSync('cexing/entry/build-profile.json5', 'utf8'));

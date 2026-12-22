@@ -3,5 +3,14 @@
   "extends": ["github>Starfie1d1272/.github"],
   "ignorePaths": [
     "third_party/zashboard/**"
+  ],
+  "packageRules": [
+    {
+      "description": "CI pnpm tracks Zashboard packageManager; wrapper pnpm tracks toolchain.json and is verified by Full",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["pnpm"],
+      "matchFileNames": ["scripts/ci/package.json", "scripts/ci/hvigor-wrapper/package.json"],
+      "enabled": false
+    }
   ]
 }

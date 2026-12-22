@@ -25,7 +25,7 @@ Quick 与 Full 的覆盖不同：Go/module/Smart 测试和 Python 脚本回归�
 
 SDK 不进入公开 Actions Cache。公共仓库缓存可被 PR 工作流读取，不能把它当私有 SDK 存储；确认独立分发/缓存授权前，不启用该优化。公开 Go 下载归档和 Zashboard 资源可缓存，每次仍校验模块或完整资源摘要。新内核始终重新编译，NAPI/ArkTS 始终 clean 构建，不缓存 HAP、签名目录、解压/打补丁的模块或 Go 编译缓存。
 
-经审查的组合保存在 `scripts/ci/toolchain.json`：CLT 26.0.0.851、SDK/NDK 26.0.0.105/API 26、Hvigor/plugin 6.26.8、ohpm 26.0.0.630、wrapper pnpm 10.28.2、Go 1.27.4、Node 26.14.0、JDK 27、ruff 0.17.6、clang-format 20.1.8。Quick 读取该文件的 Go/Node/ruff/clang-format 版本，Full 读取 Go/Node/JDK，Zashboard portability 读取 Node；不同组合只需独立验证并更新该文件。构建前校验声明，构建后校验实际 wrapper pnpm。全新环境用独立 integrity lock 安装固定 wrapper pnpm 至隔离 Hvigor home，不修改官方 SDK；版本不符仍明确失败。
+经审查的组合保存在 `scripts/ci/toolchain.json`，包括 CLT、SDK/NDK、Hvigor/plugin、ohpm、wrapper pnpm、Go、Node、JDK、ruff 与 clang-format，具体版本以该文件为准。Quick 读取该文件的 Go/Node/ruff/clang-format 版本，Full 读取 Go/Node/JDK，Zashboard portability 读取 Node；不同组合只需独立验证并更新该文件。Zashboard 构建使用的 pnpm 跟随其上游 `packageManager` 锁定，wrapper pnpm 与 `toolchain.json` 保持一致；两者由 Renovate 排除，升级时须连同对应上游声明或工具链验证一起更新。构建前校验声明，构建后校验实际 wrapper pnpm。全新环境用独立 integrity lock 安装固定 wrapper pnpm 至隔离 Hvigor home，不修改官方 SDK；版本不符仍明确失败。
 
 Runner 提供以下环境：
 
