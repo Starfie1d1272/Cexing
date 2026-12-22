@@ -509,18 +509,6 @@
       "value": "Unknown"
     },
     {
-      "name": "diag_title_connection",
-      "value": "Proxy connection"
-    },
-    {
-      "name": "diag_title_delay",
-      "value": "Proxy latency"
-    },
-    {
-      "name": "diag_title_bandwidth",
-      "value": "Bandwidth test"
-    },
-    {
       "name": "diag_credentials_failed",
       "value": "Connection information unavailable. Reconnect"
     },
@@ -531,14 +519,6 @@
     {
       "name": "diag_connect_first",
       "value": "Not run. Connect VPN first"
-    },
-    {
-      "name": "diag_proxy_first",
-      "value": "Not run. Choose a test proxy first"
-    },
-    {
-      "name": "diag_bandwidth_disabled",
-      "value": "Bandwidth testing is not performed here"
     },
     {
       "name": "diag_skipped",

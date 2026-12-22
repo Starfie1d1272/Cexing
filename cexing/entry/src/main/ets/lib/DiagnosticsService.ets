@@ -9,7 +9,7 @@ import { Settings } from './Settings';
 import { VpnController, VpnStatus } from './VpnController';
 
 export type DiagnosticOutcome = 'started' | 'success' | 'failed' | 'skipped' | 'unknown' | 'cancelled';
-export type DiagnosticCheckKind = 'controller' | 'dns' | 'connection' | 'delay' | 'bandwidth';
+export type DiagnosticCheckKind = 'controller' | 'dns';
 export interface DiagnosticPhase {
   operation: string;
   stage: string;
@@ -190,8 +190,7 @@ export namespace DiagnosticsService {
     finally { request.destroy(); }
   }
 
-  export async function check(context: common.Context, kind: DiagnosticCheckKind,
-    proxy: string = ''): Promise<DiagnosticCheckResult> {
+  export async function check(context: common.Context, kind: DiagnosticCheckKind): Promise<DiagnosticCheckResult> {
     const epoch = VpnController.configurationEpoch();
     const session = VpnController.trafficSession();
     const connected = VpnController.status === VpnStatus.Connected;
@@ -206,11 +205,6 @@ export namespace DiagnosticsService {
       result.reason = connected ? 'session_changed' : 'not_connected';
       return result;
     }
-    if (kind === 'bandwidth') {
-      result.stage = 'precondition'; result.outcome = 'skipped';
-      result.reason = 'requires_explicit_bandwidth_test';
-      await persistCheck(context, result); return result;
-    }
     const access = CoreApi.getControllerAccess();
     if (access === null) {
       result.stage = 'controller_credentials'; result.outcome = 'failed';
@@ -223,7 +217,7 @@ export namespace DiagnosticsService {
         (kind === 'controller' ? '/version' : '/ohos/diagnostics/check'), {
         method: kind === 'controller' ? http.RequestMethod.GET : http.RequestMethod.POST,
         header: { 'Authorization': `Bearer ${access.secret}`, 'Content-Type': 'application/json' },
-        extraData: kind === 'controller' ? undefined : JSON.stringify({ kind: kind, proxy: proxy }),
+        extraData: kind === 'controller' ? undefined : JSON.stringify({ kind: kind }),
         connectTimeout: 4000, readTimeout: 10000
       });
       if (response.responseCode !== 200) {

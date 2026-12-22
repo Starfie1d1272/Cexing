@@ -489,18 +489,6 @@
       "value": "未知"
     },
     {
-      "name": "diag_title_connection",
-      "value": "代理连接"
-    },
-    {
-      "name": "diag_title_delay",
-      "value": "代理延迟"
-    },
-    {
-      "name": "diag_title_bandwidth",
-      "value": "带宽测速"
-    },
-    {
       "name": "diag_credentials_failed",
       "value": "连接信息不可用，请重新连接"
     },
@@ -511,14 +499,6 @@
     {
       "name": "diag_connect_first",
       "value": "尚未执行，请先连接 VPN"
-    },
-    {
-      "name": "diag_proxy_first",
-      "value": "尚未执行，请先选择测试代理"
-    },
-    {
-      "name": "diag_bandwidth_disabled",
-      "value": "本页不执行带宽测速"
     },
     {
       "name": "diag_skipped",
