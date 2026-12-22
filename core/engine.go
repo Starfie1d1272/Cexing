@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,7 +94,7 @@ func defaultTunExt() tunExt {
 		stack:     "gvisor",
 		address:   "172.19.0.1/30",
 		mtu:       1400,
-		dnsHijack: []string{"0.0.0.0:53"},
+		dnsHijack: []string{"any:53", "tcp://any:53"},
 	}
 }
 
@@ -138,6 +140,8 @@ func coreInit(home string) (result error) {
 	diagnosticKernelHome.Store(home)
 	_, _ = getDiagnosticStore(home, "kernel")
 	logFileMu.Unlock()
+	// Soft-cap Go runtime memory with headroom for rules + gVisor while curbing VpnExtension SwapFull risk.
+	debug.SetMemoryLimit(128 << 20)
 	ensureCacheDbSafe(home)
 	constant.SetHomeDir(home)
 	log.SetLevel(log.INFO)
@@ -230,6 +234,9 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	tunIPv6Snapshot.Store(&enabled)
 	stage = "core_ready"
 	log.Infoln("[OHOS] TUN started fd=%d stack=%s address=%s mtu=%d hijack=%v", fd, opts.Stack.String(), ext.address, ext.mtu, ext.dnsHijack)
+	// Deterministically release temporary YAML/rule-set parsing spikes right after startup completes.
+	runtime.GC()
+	debug.FreeOSMemory()
 	return nil
 }
 

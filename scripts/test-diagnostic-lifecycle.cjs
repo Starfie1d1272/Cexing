@@ -23,6 +23,7 @@ function runtimeFixture() {
     needsStop: () => false,
     getLastStopCompleted: () => null,
     verify: async () => {},
+    trafficSession: () => '',
     onChanged: fn => statusListeners.push(fn),
     onPhase: fn => { phaseListeners.push(fn); return () => { phaseOff++; phaseListeners.splice(phaseListeners.indexOf(fn), 1); }; },
     recover: fn => { events.push('recover'); fn(false); }
@@ -36,6 +37,7 @@ function runtimeFixture() {
     '@kit.NetworkKit': { connection: { hasDefaultNetSync: () => true } },
     './VpnController': { VpnController: controller, VpnStatus: { Disconnected: 0, Connecting: 1, Connected: 2, Disconnecting: 3 } },
     './DiagnosticsService': { DiagnosticsService: diagnostics },
+    './TrafficLedger': { TrafficLedger: { sample: async () => null } },
     './ConnectionCards': { ConnectionCards: { publish() {} } },
     './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, start: async () => true, stop: async () => {}, ensure() {} } },
     './AutoUpdater': { AutoUpdater: { rebindContext() {}, start() {}, stop() {}, checkAndRun: async () => {} } },

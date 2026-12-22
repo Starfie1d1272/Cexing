@@ -8,6 +8,8 @@ import { ProfilePage, ProfileDetailBus } from './ProfilePage';
 import { SettingsPage } from './SettingsPage';
 import { ZashboardPage } from './ZashboardPage';
 import { NetworkSettingsPage } from './NetworkSettingsPage';
+import { TrafficPage } from './TrafficPage';
+import { AppRuntime } from '../lib/AppRuntime';
 
 @Entry
 @Component
@@ -53,11 +55,16 @@ struct Index {
     if (name === 'zashboard') {
       NavDestination() { ZashboardPage({ visible: this.zashboardVisible }) }.title(UiText.get($r('app.string.nav_panel')))
         .onShown(() => { this.zashboardVisible = true; })
-        .onHidden(() => { this.zashboardVisible = false; })
+        .onHidden(() => {
+          this.zashboardVisible = false;
+          AppRuntime.refreshLiveView();
+        })
     } else if (name === 'diagnostics') {
       NavDestination() { DiagnosticsPage() }.title(UiText.get($r('app.string.nav_diagnostics')))
     } else if (name === 'network') {
       NavDestination() { NetworkSettingsPage() }.title(UiText.get($r('app.string.nav_network')))
+    } else if (name === 'traffic') {
+      NavDestination() { TrafficPage() }.title('流量统计')
     } else if (name === 'profileDetail') {
       NavDestination() { ProfilePage({ detailFile: ProfileDetailBus.current }) }.title(UiText.get($r('app.string.nav_profile_details')))
     }

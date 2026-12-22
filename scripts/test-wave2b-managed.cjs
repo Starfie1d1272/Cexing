@@ -25,7 +25,7 @@ function compile(relPath) {
 const homeSrc = fs.readFileSync(path.join(etsRoot, 'pages/HomePage.ets'), 'utf8');
 const settingsPageSrc = fs.readFileSync(path.join(etsRoot, 'pages/SettingsPage.ets'), 'utf8');
 const coreApiSrc = fs.readFileSync(path.join(etsRoot, 'lib/CoreApi.ets'), 'utf8');
-assert.ok(!homeSrc.includes("name: 'traffic'"), 'HomePage must not push removed traffic route');
+assert.ok(homeSrc.includes("name: 'traffic'"), 'HomePage must push restored traffic route');
 assert.ok(!homeSrc.includes('preparingSmart'), 'HomePage must not keep dead preparingSmart field');
 assert.ok(!homeSrc.includes('stopUnknown'), 'HomePage must not keep legacy stopUnknown field');
 assert.ok(!settingsPageSrc.includes("dest: 'smart'"), 'SettingsPage must not push removed smart route');

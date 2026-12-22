@@ -196,14 +196,11 @@ export struct AiEgressSheet {
               this.AiSheetOption('自动优选', this.aiPolicyMode === 'auto', () => { this.onSetTopAiMode('auto'); })
             }
           }
-          if (!this.connected) {
+          if (!this.aiNodesLoading && this.aiNodes.length === 0) {
             ListItem() {
-              Text('连接后可从当前订阅的全部节点中直接选择。')
-                .fontSize(13).fontColor(UI.muted).width('100%').padding(12)
-            }
-          } else if (!this.aiNodesLoading && this.aiNodes.length === 0) {
-            ListItem() {
-              Text('未获取到可选节点。')
+              Text(this.connected
+                ? '未获取到可选节点。'
+                : '未从当前订阅解析到可选节点；若使用远程节点集（proxy-providers），连接后可查看全部节点。')
                 .fontSize(13).fontColor(UI.muted).width('100%').padding(12)
             }
           } else {

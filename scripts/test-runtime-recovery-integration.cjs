@@ -68,6 +68,7 @@ function fixture() {
     '@kit.NetworkKit': { connection: { hasDefaultNetSync: () => true } },
     './ConnectionCards': { ConnectionCards: { publish() {} } },
     './DiagnosticsService': { DiagnosticsService: { initialize: async () => true, observe: () => () => {}, record: async () => true } },
+    './TrafficLedger': { TrafficLedger: { sample: async () => null } },
     './VpnController': controller,
     './ProfileStore': {
       ProfileStore: {

@@ -8,8 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/metacubex/chi"
 	MHTTP "github.com/metacubex/http"
@@ -30,11 +33,12 @@ const maxConfigBytes = 16 * 1024 * 1024
 const maxConfigRequestBytes = maxConfigBytes*6 + 64*1024
 
 var (
-	controllerSecret  string
-	secretMu          sync.RWMutex
-	controllerSession string // readiness challenge, never a credential
-	activeOverrides   string // accessed under runLock
-	controllerUIError string // copied into immutable route handlers on startup
+	controllerSecret   string
+	secretMu           sync.RWMutex
+	controllerSession  string // readiness challenge, never a credential
+	activeOverrides    string // accessed under runLock
+	controllerUIError  string // copied into immutable route handlers on startup
+	lastMemoryFreeUnix atomic.Int64
 )
 
 func init() {
@@ -57,6 +61,7 @@ func init() {
 			_ = json.NewEncoder(w).Encode(map[string]string{"session": session})
 		})
 		r.Get("/ohos/managed-status", getManagedStatusHandler)
+		r.Post("/ohos/memory/free", freeMemoryHandler)
 		for _, path := range []string{"/configs", "/configs/"} {
 			r.Put(path, reloadPlatformConfig)
 			r.Patch(path, patchPlatformConfig)
@@ -445,6 +450,15 @@ func startController() error {
 func getManagedStatusHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(getManagedStatus())
+}
+
+func freeMemoryHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
+	now := time.Now().Unix()
+	last := lastMemoryFreeUnix.Load()
+	if now-last >= 10 && lastMemoryFreeUnix.CompareAndSwap(last, now) {
+		debug.FreeOSMemory()
+	}
+	w.WriteHeader(MHTTP.StatusNoContent)
 }
 
 func controllerError(w MHTTP.ResponseWriter, code int, message string) {

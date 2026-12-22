@@ -312,7 +312,7 @@ func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 	anthropicMRS, anthropicClassical := splitCatalogRules(rulecatalog.Rules("anthropic"))
 	geminiMRS, geminiClassical := splitCatalogRules(rulecatalog.Rules("google-deepmind"))
 	aiMRS, aiClassical := splitCatalogRules(rulecatalog.Rules("category-ai-!cn"))
-	cnMRS, cnClassical := splitCatalogRules(rulecatalog.Rules("geolocation-cn"))
+	cnMRS, cnClassical := splitCatalogRules(rulecatalog.Rules("cn"))
 
 	defs := []buildDef{
 		{

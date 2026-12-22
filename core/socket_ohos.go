@@ -8,31 +8,79 @@ package main
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <unistd.h>
 
 // Cache the default physical network handle and invalidate via Network Kit callbacks
 // to avoid querying Binder on every outbound dial.
 static pthread_mutex_t cexing_net_mu = PTHREAD_MUTEX_INITIALIZER;
 static int cexing_watch_attempted = 0;
 static atomic_int cexing_net_watched = 0;
+static atomic_int cexing_notify_fd = -1;
+static atomic_int_fast32_t cexing_last_net_id = 0;
+static atomic_uint_fast32_t cexing_net_events = 0;
 // High 32 bits: network generation; low 32 bits: positive netId; 0 means empty cache.
 static atomic_uint_fast32_t cexing_net_gen = 1;
 static atomic_uint_fast64_t cexing_cached_entry = 0;
 
-static void cexing_socket_net_invalidate(void) {
-	// Only touch lock-free atomics inside Network Kit callbacks to prevent reentrancy deadlocks.
+#define CEXING_EVT_DNS   1u
+#define CEXING_EVT_RESET 2u
+
+static void cexing_set_notify_fd(int fd) {
+	atomic_store_explicit(&cexing_notify_fd, fd, memory_order_release);
+}
+
+static uint32_t cexing_take_net_events(void) {
+	return atomic_exchange_explicit(&cexing_net_events, 0, memory_order_acq_rel);
+}
+
+static void cexing_invalidate_cache_only(void) {
 	atomic_fetch_add_explicit(&cexing_net_gen, 1, memory_order_acq_rel);
 	atomic_store_explicit(&cexing_cached_entry, 0, memory_order_release);
 }
 
+static void cexing_signal_net_event(uint32_t evt) {
+	// Only touch lock-free atomics and async-signal-safe non-blocking pipe write inside callbacks.
+	atomic_fetch_or_explicit(&cexing_net_events, evt, memory_order_acq_rel);
+	int fd = atomic_load_explicit(&cexing_notify_fd, memory_order_acquire);
+	if (fd >= 0) {
+		uint8_t b = 1;
+		ssize_t ignored = write(fd, &b, 1);
+		(void)ignored;
+	}
+}
+
 static void cexing_socket_net_available(NetConn_NetHandle *handle) {
-	(void) handle;
-	cexing_socket_net_invalidate();
+	cexing_invalidate_cache_only();
+	int32_t net_id = (handle != NULL) ? handle->netId : 0;
+	if (net_id <= 0) {
+		return;
+	}
+	int32_t prev = atomic_exchange_explicit(&cexing_last_net_id, net_id, memory_order_acq_rel);
+	// Initial callback registration fires onNetworkAvailable for the already-active network;
+	// only reset connections when switching from a previously known physical netId.
+	if (prev > 0 && prev != net_id) {
+		cexing_signal_net_event(CEXING_EVT_RESET);
+	}
 }
 
 static void cexing_socket_net_properties(NetConn_NetHandle *handle, NetConn_ConnectionProperties *properties) {
-	(void) handle;
 	(void) properties;
-	cexing_socket_net_invalidate();
+	cexing_invalidate_cache_only();
+	int32_t net_id = (handle != NULL) ? handle->netId : 0;
+	int32_t prev = atomic_load_explicit(&cexing_last_net_id, memory_order_acquire);
+	if (prev <= 0) {
+		if (net_id > 0) {
+			atomic_store_explicit(&cexing_last_net_id, net_id, memory_order_release);
+		}
+		return;
+	}
+	if (net_id > 0 && net_id != prev) {
+		atomic_store_explicit(&cexing_last_net_id, net_id, memory_order_release);
+		cexing_signal_net_event(CEXING_EVT_RESET);
+		return;
+	}
+	// Same netId (e.g. IPv6 RA / DHCP / DNS property update): refresh DNS without killing active connections.
+	cexing_signal_net_event(CEXING_EVT_DNS);
 }
 
 static void cexing_socket_net_capabilities(NetConn_NetHandle *handle, NetConn_NetCapabilities *capabilities) {
@@ -42,11 +90,17 @@ static void cexing_socket_net_capabilities(NetConn_NetHandle *handle, NetConn_Ne
 
 static void cexing_socket_net_lost(NetConn_NetHandle *handle) {
 	(void) handle;
-	cexing_socket_net_invalidate();
+	cexing_invalidate_cache_only();
+	if (atomic_load_explicit(&cexing_last_net_id, memory_order_acquire) > 0) {
+		cexing_signal_net_event(CEXING_EVT_RESET);
+	}
 }
 
 static void cexing_socket_net_unavailable(void) {
-	cexing_socket_net_invalidate();
+	cexing_invalidate_cache_only();
+	if (atomic_load_explicit(&cexing_last_net_id, memory_order_acquire) > 0) {
+		cexing_signal_net_event(CEXING_EVT_RESET);
+	}
 }
 
 static void cexing_socket_net_block(NetConn_NetHandle *handle, bool blocked) {
@@ -142,18 +196,99 @@ import "C"
 
 import (
 	"fmt"
+	"os"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/resolver"
+	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
 // Limit concurrent cgo calls so bursts of dials do not spawn excessive OS threads.
-var protectSlots = make(chan struct{}, 8)
+var (
+	protectSlots   = make(chan struct{}, 8)
+	netWatcherOnce sync.Once
+)
 
 func init() {
 	// Go bypasses libc process protection; bind each outbound socket to the
 	// physical default network before connect/send so traffic does not loop into TUN.
 	dialer.DefaultSocketHook = protectSocket
+	startPhysicalNetChangeWatcher()
+}
+
+func startPhysicalNetChangeWatcher() {
+	netWatcherOnce.Do(func() {
+		var fds [2]int
+		if err := syscall.Pipe2(fds[:], syscall.O_NONBLOCK|syscall.O_CLOEXEC); err != nil {
+			return
+		}
+		// Keep write fd open for process lifetime so unsynchronized C Network Kit callbacks
+		// never write into a closed/reused fd.
+		r := os.NewFile(uintptr(fds[0]), "cexing-net-notify-r")
+		C.cexing_set_notify_fd(C.int(fds[1]))
+		go func() {
+			defer r.Close()
+			buf := make([]byte, 64)
+			for {
+				n, err := r.Read(buf)
+				if err != nil || n == 0 {
+					return
+				}
+				// Debounce bursts of Network Kit callbacks during Wi-Fi <-> cellular handoff.
+				time.Sleep(350 * time.Millisecond)
+				drainNonBlocking(r, buf)
+				events := uint32(C.cexing_take_net_events())
+				if events != 0 {
+					flushOnPhysicalNetChange(events&C.CEXING_EVT_RESET != 0)
+				}
+			}
+		}()
+	})
+}
+
+func drainNonBlocking(r *os.File, buf []byte) {
+	rc, err := r.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = rc.Read(func(fd uintptr) bool {
+		for {
+			_, rerr := syscall.Read(int(fd), buf)
+			if rerr == syscall.EINTR {
+				continue
+			}
+			if rerr != nil {
+				break
+			}
+		}
+		return true
+	})
+}
+
+func flushOnPhysicalNetChange(closeConnections bool) {
+	runLock.Lock()
+	active := tunListener != nil
+	runLock.Unlock()
+	if !active {
+		return
+	}
+	resolver.ResetConnection()
+	resolver.ClearCache()
+	if !closeConnections {
+		log.Infoln("[OHOS] physical network properties changed: flushed DNS cache")
+		return
+	}
+	closed := 0
+	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+		_ = c.Close()
+		closed++
+		return true
+	})
+	log.Infoln("[OHOS] physical network changed: flushed DNS cache and closed %d stale connections", closed)
 }
 
 func protectSocket(_, _ string, raw syscall.RawConn) error {

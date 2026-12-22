@@ -116,7 +116,10 @@ export struct ZashboardPage {
             .domStorageAccess(true)
             .databaseAccess(false)
             .mixedMode(MixedMode.None)
-            .cacheMode(CacheMode.None)
+            // HarmonyOS ArkWeb 中 CacheMode.None 等价于 LOAD_CACHE_ELSE_NETWORK（优先读缓存），
+            // 会导致 PUT /proxies 切节点后紧接着的 GET /proxies 命中旧缓存并闪回默认节点；
+            // CacheMode.Online 才是禁用 HTTP 缓存、始终走网络。
+            .cacheMode(CacheMode.Online)
             .multiWindowAccess(false)
             .onControllerAttached(() => {
               try { this.controller.removeCache(true); }

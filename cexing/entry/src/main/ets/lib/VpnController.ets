@@ -561,7 +561,7 @@ export namespace VpnController {
           { address: { address: 'fdfe:dcba:9876::1', family: 2 }, prefixLength: 126 }
         ] : [{ address: { address: '172.19.0.1', family: 1 }, prefixLength: 30 }],
         mtu: TUN_MTU,
-        dnsAddresses: s.ipv6 ? ['223.5.5.5', '8.8.8.8', 'fdfe:dcba:9876::2'] : ['223.5.5.5', '8.8.8.8'],
+        dnsAddresses: s.ipv6 ? ['172.19.0.2', 'fdfe:dcba:9876::2'] : ['172.19.0.2'],
         routes: buildVpnRoutes(s.ipv6),
         isIPv4Accepted: true,
         isIPv6Accepted: s.ipv6

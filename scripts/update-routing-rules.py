@@ -23,7 +23,7 @@ CATEGORIES = [
     "netflix",
     "disney",
     "spotify",
-    "geolocation-cn",
+    "cn",
 ]
 
 
@@ -42,8 +42,9 @@ def expand(files, category, stack=()):
             values = expand(files, entry[8:], stack + (category,))
             for attribute in attributes:
                 attr = attribute[1:]
-                negated = attr.startswith("!")
-                key = attr.lstrip("!")
+                # v2fly DLC uses @-attr to exclude entries carrying @attr (e.g. @-!cn excludes @!cn).
+                negated = attr.startswith("-")
+                key = attr[1:] if negated else attr
                 values = [v for v in values if (key in v[2]) != negated]
             out.extend(values)
             continue

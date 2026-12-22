@@ -323,14 +323,20 @@ func normalizeDirectDNS(overrides []string) (withDirect []string, plain []string
 
 func buildSmartAutoGroup(name string, candidates []string, providerNames []string, useASN bool) map[string]any {
 	g := map[string]any{
-		"name":           name,
-		"type":           "smart",
-		"uselightgbm":    false,
-		"collectdata":    false,
-		"prefer-asn":     useASN,
-		"empty-fallback": "REJECT",
-		"hidden":         true,
-		"lazy":           true,
+		"name":             name,
+		"type":             "smart",
+		"url":              "https://cp.cloudflare.com/generate_204",
+		"interval":         300,
+		"tolerance":        50,
+		"timeout":          5000,
+		"max-failed-times": 3,
+		"expected-status":  "204",
+		"uselightgbm":      false,
+		"collectdata":      false,
+		"prefer-asn":       useASN,
+		"empty-fallback":   "REJECT",
+		"hidden":           true,
+		"lazy":             true,
 	}
 	if len(candidates) > 0 {
 		g["proxies"] = candidates
@@ -644,6 +650,7 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	}
 
 	// Only append GEOIP,CN when an offline GeoIP DB is present to avoid failing offline startup.
+	// Keep no-resolve so uncategorized overseas domains do not pay a synchronous proxy DoH RTT before MATCH.
 	if hasOfflineGeoIP(home) {
 		rules = append(rules, "GEOIP,CN,DIRECT,no-resolve")
 	}
@@ -656,6 +663,8 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 	// 6. Build clean managed config overlay from scratch (only proxies + proxy-providers preserved).
 	rendered := map[string]any{
 		"mode":              "rule",
+		"unified-delay":     true,
+		"tcp-concurrent":    true,
 		"lgbm-auto-update":  false,
 		"find-process-mode": "off",
 		"proxies":           usableProxies,
@@ -665,6 +674,17 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 		"profile": map[string]any{
 			"store-selected": true,
 			"store-fake-ip":  true,
+		},
+		"sniffer": map[string]any{
+			"enable":            true,
+			"force-dns-mapping": false,
+			"parse-pure-ip":     true,
+			// Protocol ports, override-destination, and private skip-dst-address are single-sourced in applySnifferDefaults.
+			"sniff": map[string]any{},
+			"skip-domain": []any{
+				"Mijia Cloud",
+				"+.push.apple.com",
+			},
 		},
 		"dns": map[string]any{
 			"enable":                  true,
@@ -689,6 +709,8 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 				"captive.apple.com",
 				"connect.rom.miui.com",
 				"localhost.ptlogin2.qq.com",
+				"+.weixin.qq.com",
+				"+.wechat.com",
 				"time.*.com",
 				"ntp.*.com",
 				"stun.*",
