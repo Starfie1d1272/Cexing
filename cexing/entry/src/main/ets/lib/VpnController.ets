@@ -27,8 +27,9 @@ import { ManagedRouting } from './ManagedRouting';
 
 const TAG = 'vpnCtrl';
 const VPN_ABILITY_NAME = 'CexingVpnAbility';
-// 与 vpnability/CexingVpnAbility.ets 的 LAST_ERROR_FILE / 参数键一致
+// 与 vpnability/CexingVpnAbility.ets 的 LAST_ERROR_FILE / CLEAN_STOP_FILE / 参数键一致
 const LAST_ERROR_FILE = 'last_start_error.txt';
+const CLEAN_STOP_FILE = 'clean_stop_session.txt';
 const EXPLICIT_START_PARAM = 'EXPLICIT_START';
 const SESSION_ID_PARAM = 'SESSION_ID';
 const VPN_CONFIG_PARAM = 'VPN_CONFIG';
@@ -124,6 +125,29 @@ function readLastStartError(context: common.UIAbilityContext): string {
     }
   } catch (_) {}
   return '';
+}
+
+function consumeCleanStop(context: common.UIAbilityContext): boolean {
+  try {
+    const p = `${context.filesDir}/${CLEAN_STOP_FILE}`;
+    if (!fileIo.accessSync(p)) {
+      return false;
+    }
+    const marker = fileIo.readTextSync(p).trim();
+    if (marker.length === 0) {
+      return false;
+    }
+    try {
+      const f = fileIo.openSync(p, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      try {
+        fileIo.writeSync(f.fd, '');
+      } finally {
+        fileIo.closeSync(f);
+      }
+    } catch (_) {}
+    return true;
+  } catch (_) {}
+  return false;
 }
 
 function classifyDisconnectReason(failure: ConnectionFailure | null): DisconnectReason {
@@ -359,6 +383,22 @@ export namespace VpnController {
     if (!isCurrentInstance(instanceId)) { return; }
     if (status === VpnStatus.Disconnecting || status === VpnStatus.Disconnected) { return; }
     const saved = ConnectionFailures.decode(readLastStartError(context), instanceId);
+    if (saved === null && consumeCleanStop(context)) {
+      userWantsConnected = false;
+      lastDisconnectReason = 'user';
+      lastStartError = '';
+      lastStartFailure = null;
+      kernelReadyReported = false;
+      tunCreateObserved = false;
+      appliedSettings = '';
+      try {
+        const s = Settings.load(context);
+        s.vpnWasConnected = false;
+        Settings.save(context, s, ['vpnWasConnected']).catch(() => {});
+      } catch (_) {}
+      setStatus(VpnStatus.Disconnected);
+      return;
+    }
     const failure = saved ?? ConnectionFailures.classify('service', 'disconnect');
     recordFailure(failure);
     const reason = classifyDisconnectReason(failure);
@@ -464,6 +504,14 @@ export namespace VpnController {
         lastDisconnectReason = 'none';
         confirmed = true;
         setStatus(VpnStatus.Connected);
+      } else if (context !== undefined && consumeCleanStop(context)) {
+        userWantsConnected = false;
+        lastDisconnectReason = 'user';
+        try {
+          const s = Settings.load(context);
+          s.vpnWasConnected = false;
+          await Settings.save(context, s, ['vpnWasConnected']);
+        } catch (_) {}
       }
       if (attempt === recoveryAttempt && onDone !== undefined) { onDone(confirmed); }
     })().catch(() => {

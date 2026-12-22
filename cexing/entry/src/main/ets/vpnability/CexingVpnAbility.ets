@@ -27,6 +27,8 @@ import { ConnectionFailures } from '../lib/ConnectionFailure';
 const TAG = 'vpn';
 // 主进程（首页）读取的最近一次启动失败原因
 const LAST_ERROR_FILE = 'last_start_error.txt';
+// 正常走 onDestroy 关闭的会话标记，用于区分系统设置主动停 VPN 与异常崩死
+const CLEAN_STOP_FILE = 'clean_stop_session.txt';
 // 显式启动参数键（与 VpnController.ets 保持一致）
 export const EXPLICIT_START_PARAM = 'EXPLICIT_START';
 export const SESSION_ID_PARAM = 'SESSION_ID';
@@ -128,6 +130,22 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     this.writeLastError('');
   }
 
+  private writeCleanStop(session: string): void {
+    try {
+      const p = `${this.context.filesDir}/${CLEAN_STOP_FILE}`;
+      const f = fileIo.openSync(p, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      try {
+        fileIo.writeSync(f.fd, session);
+      } finally {
+        fileIo.closeSync(f);
+      }
+    } catch (_) {}
+  }
+
+  private clearCleanStop(): void {
+    this.writeCleanStop('');
+  }
+
   private registerEnvironmentCallback(): void {
     if (this.envCallbackId >= 0) {
       return;
@@ -136,7 +154,9 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       onConfigurationUpdated: (_config: Configuration): void => {},
       onMemoryLevel: (level: AbilityConstant.MemoryLevel): void => {
         if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW ||
-          level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL) {
+          level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL ||
+          level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_LOW ||
+          level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_BACKGROUND_CRITICAL) {
           Logger.warn(TAG, `low memory level=${level}, requesting core freeMemory`);
           CoreApi.freeMemory().catch(() => {});
         }
@@ -184,6 +204,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     this.stopping = false;
     this.tunDestroyed = false;
     this.clearLastError();
+    this.clearCleanStop();
     this.starting = this.startCore(want, session);
     this.starting.catch((e: Error) => {
       Logger.error(TAG, `explicit start failed: ${e?.message ?? ''}`);
@@ -224,7 +245,27 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
       const ipv6 = config.isIPv6Accepted === true;
       if (this.stopping || session !== this.startupSession) { return; }
 
-      fd = await connection.create(config);
+      try {
+        fd = await connection.create(config);
+      } catch (createErr) {
+        const createCode = (createErr as Record<string, Object>)?.['code'];
+        if (createCode === 2203002) {
+          Logger.warn(TAG, 'connection.create hit 2203002; attempting single destroy+retry');
+          try {
+            await connection.destroy();
+          } catch (destroyErr) {
+            const destroyCode = (destroyErr as Record<string, Object>)?.['code'];
+            if (destroyCode === 2200002) {
+              throw createErr as Error;
+            }
+            Logger.warn(TAG, `stale TUN destroy failed (${destroyCode ?? 'unknown'}), retrying create once`);
+          }
+          if (this.stopping || session !== this.startupSession) { return; }
+          fd = await connection.create(config);
+        } else {
+          throw createErr as Error;
+        }
+      }
       this.tunFd = fd;
       this.tunDestroyed = false;
       Logger.info(TAG, `tun fd acquired: ${fd}`);
@@ -393,6 +434,9 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
   onDestroy(): void {
     Logger.info(TAG, 'CexingVpnAbility.onDestroy');
     this.stopping = true;
+    if (this.startupSession.length > 0 && (this.coreStarted || this.tunFd > 0)) {
+      this.writeCleanStop(`${Date.now()}`);
+    }
     this.unregisterEnvironmentCallback();
     const watchdog = setTimeout((): void => {
       this.exitExtensionProcess('cleanup_timeout');

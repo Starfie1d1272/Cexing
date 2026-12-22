@@ -13,7 +13,7 @@ export class AppSettings {
   keepAlive: boolean = true;
   ipv6: boolean = false;
   allowLan: boolean = false;
-  logLevel: string = 'info';
+  logLevel: string = 'warning';
   mixedPort: number = 7890;
   /** 按应用分流: all=全部走VPN, white=仅名单走(trusted), black=名单外走(blocked) */
   accessMode: string = 'all';
@@ -30,8 +30,8 @@ export class AppSettings {
   autoRestore: boolean = true;
   /** 内部标记：上次会话是否曾成功连接（用户主动断开时清 false，不上设置页） */
   vpnWasConnected: boolean = false;
-  /** 内核日志是否写入应用沙箱 mihomo.log（默认开；关闭后仅进系统 hilog，下次启动内核生效） */
-  logToFile: boolean = true;
+  /** 内核日志是否写入应用沙箱 mihomo.log（默认关，降低 24h 后台写盘开销；开启后下次启动内核生效） */
+  logToFile: boolean = false;
   /** Convert only url-test/load-balance groups in generated runtime versions. */
   smartAutoConvert: boolean = true;
   /** 可选自定义直连 DoH 列表；空数组表示沿用 Go 内置国内 DoH 默认值。 */
@@ -83,7 +83,7 @@ export namespace Settings {
       // Legacy true included the old default; it cannot establish consent.
       s.allowLan = lanRevokeFailed || (!lanWriteFailed &&
         p.getSync('allowLanConfirmed', false) === true && p.getSync('allowLan', false) === true);
-      s.logLevel = p.getSync('logLevel', 'info') as string;
+      s.logLevel = p.getSync('logLevel', 'warning') as string;
       s.mixedPort = p.getSync('mixedPort', 7890) as number;
       s.accessMode = p.getSync('accessMode', 'all') as string;
       s.accessList = p.getSync('accessList', [] as string[]) as string[];
@@ -94,7 +94,7 @@ export namespace Settings {
       s.autoUpdateIntervalHours = p.getSync('autoUpdateIntervalHours', 24) as number;
       s.autoRestore = p.getSync('autoRestore', true) as boolean;
       s.vpnWasConnected = p.getSync('vpnWasConnected', false) as boolean;
-      s.logToFile = p.getSync('logToFile', true) as boolean;
+      s.logToFile = p.getSync('logToFile', false) as boolean;
       s.smartAutoConvert = p.getSync('smartAutoConvert', true) as boolean;
       const rawDirectDns = p.getSync('directDns', [] as string[]);
       s.directDns = Array.isArray(rawDirectDns)
