@@ -10,6 +10,8 @@
     <img src="design/brand/badges/core.svg" alt="Mihomo Smart" />
     <img src="design/brand/badges/panel.svg" alt="Zashboard v3.31.0" />
     <a href="LICENSE"><img src="design/brand/badges/license.svg" alt="GPL-3.0" /></a>
+    <a href="https://github.com/Starfie1d1272/Cexing/actions/workflows/quick.yml"><img src="https://github.com/Starfie1d1272/Cexing/actions/workflows/quick.yml/badge.svg?branch=main" alt="Quick CI" /></a>
+    <a href="https://github.com/Starfie1d1272/Cexing/releases/latest"><img src="https://img.shields.io/github/v/release/Starfie1d1272/Cexing?label=release" alt="Latest release" /></a>
   </p>
 
   <p>
