@@ -8,6 +8,7 @@ import { Settings } from './Settings';
 import { Logger } from './Logger';
 import { ConnectionCards } from './ConnectionCards';
 import { DiagnosticsService, DiagnosticPhase } from './DiagnosticsService';
+import { TrafficLedger } from './TrafficLedger';
 import { VpnPhase } from './VpnPhases';
 
 // Wave 1B 异常断开退避序列：2s → 15s → 1m → 5m（30 分钟内最多 4 次）
@@ -196,6 +197,7 @@ export namespace AppRuntime {
     if (status === VpnStatus.Connected && !servicesStarted) {
       servicesStarted = true;
       healthTimer = setInterval(() => { checkSession(); }, 15000);
+      TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
       LiveViewKeeper.start(ctx).catch(() => Logger.warn('runtime', 'background task start failed'));
       AutoUpdater.start(ctx);
       AutoUpdater.checkAndRun(ctx).catch(() => Logger.warn('runtime', 'subscription check failed'));
@@ -219,6 +221,7 @@ export namespace AppRuntime {
       await VpnController.verify(ctx);
       if (context === ctx && VpnController.status === VpnStatus.Connected) {
         ConnectionCards.publish(ctx, '已连接', false);
+        TrafficLedger.sample(ctx, VpnController.trafficSession()).catch(() => {});
       }
     } finally { checking = false; }
   }
@@ -236,6 +239,13 @@ export namespace AppRuntime {
       return Promise.resolve(false);
     }
     return LiveViewKeeper.retry(ctx);
+  }
+
+  export function refreshLiveView(): void {
+    if (VpnController.status !== VpnStatus.Connected) {
+      return;
+    }
+    LiveViewKeeper.refreshDisplayGroup().catch(() => Logger.warn('runtime', 'live view refresh failed'));
   }
 
   export function foreground(): void {

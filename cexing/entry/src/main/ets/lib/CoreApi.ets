@@ -176,6 +176,11 @@ export namespace CoreApi {
     return (await request(http.RequestMethod.GET, '/version')) !== null;
   }
 
+  /** 请求内核在低内存信号下立即归还空闲堆内存（内核侧 10s 节流）。 */
+  export async function freeMemory(): Promise<boolean> {
+    return (await request(http.RequestMethod.POST, '/ohos/memory/free')) !== null;
+  }
+
   export async function getConfigs(): Promise<ConfigsResp | null> {
     const s = await request(http.RequestMethod.GET, '/configs');
     if (s === null) {

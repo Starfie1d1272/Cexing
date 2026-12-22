@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -132,6 +133,9 @@ func serveController() error {
 		if epoch != controllerEpoch.Load() {
 			controllerError(w, 409, "controller session ended")
 			return
+		}
+		if !strings.HasPrefix(req.URL.Path, "/ui/") {
+			w.Header().Set("Cache-Control", "no-store")
 		}
 		router.ServeHTTP(w, req)
 	})}

@@ -10,7 +10,9 @@ import {
   AiServiceOverrides
 } from '../lib/ProfileStore';
 import { ManagedRouting } from '../lib/ManagedRouting';
+import { ProxyNameParser } from '../lib/ProxyNameParser';
 import { Settings } from '../lib/Settings';
+import { TrafficLedger, TrafficSnapshot, formatBytes } from '../lib/TrafficLedger';
 import { AiEgressSheet } from './AiEgressSheet';
 import { BackgroundNotice } from './BackgroundNotice';
 import { AppRuntime } from '../lib/AppRuntime';
@@ -59,6 +61,7 @@ export struct HomePage {
   @State managedStatus: ManagedStatus | null = null;
   @State upRate: string = '—';
   @State downRate: string = '—';
+  @State todayTotalText: string = '';
   @State mode: string = 'rule';
   @State stageWidth: number = 340;
   @State wide: boolean = false;
@@ -77,6 +80,7 @@ export struct HomePage {
   private freshnessTimer: number = -1;
   private stopRequest: number = 0;
   private watcher: CoreApi.StreamWatcher<TrafficMsg> = new CoreApi.StreamWatcher<TrafficMsg>();
+  private offTrafficLedger: (() => void) | null = null;
   private visible: boolean = false;
 
   private listener: (status: VpnStatus) => void = (status: VpnStatus) => {
@@ -113,8 +117,14 @@ export struct HomePage {
     this.visible = true;
     this.status = VpnController.status;
     VpnController.onChanged(this.listener);
+    this.offTrafficLedger = TrafficLedger.onChanged((snap: TrafficSnapshot) => {
+      if (this.visible) {
+        this.applyTrafficSummary(snap);
+      }
+    });
     this.showStartFailure();
     this.refreshProfile();
+    this.refreshTrafficSummary();
     this.refreshTraffic();
   }
 
@@ -122,7 +132,23 @@ export struct HomePage {
     this.visible = false;
     this.stopRequest++;
     VpnController.offChanged(this.listener);
+    if (this.offTrafficLedger !== null) {
+      this.offTrafficLedger();
+      this.offTrafficLedger = null;
+    }
     this.stopTrafficAndTimer();
+  }
+
+  private applyTrafficSummary(snap: TrafficSnapshot): void {
+    const todayTotal = snap.todayUp + snap.todayDown;
+    this.todayTotalText = todayTotal > 0 ? formatBytes(todayTotal) : '';
+  }
+
+  private refreshTrafficSummary(): void {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      this.applyTrafficSummary(TrafficLedger.load(ctx));
+    } catch (_) {}
   }
 
   private onProfilesChanged(): void {
@@ -142,6 +168,7 @@ export struct HomePage {
       this.stopRequest++;
     } else {
       this.refreshProfile();
+      this.refreshTrafficSummary();
     }
     this.refreshTraffic();
   }
@@ -151,6 +178,7 @@ export struct HomePage {
       this.stopRequest++;
     } else {
       this.refreshProfile();
+      this.refreshTrafficSummary();
     }
     this.refreshTraffic();
   }
@@ -182,6 +210,13 @@ export struct HomePage {
       CoreApi.getConfigs().then((config) => {
         if (config !== null && this.visible) {
           this.mode = config.mode;
+          if (MODE_VALUES.indexOf(config.mode) >= 0) {
+            const current = Settings.load(ctx);
+            if (current.mode !== config.mode) {
+              current.mode = config.mode;
+              Settings.save(ctx, current, ['mode']).catch(() => {});
+            }
+          }
         }
       });
       this.refreshManagedStatus();
@@ -269,6 +304,7 @@ export struct HomePage {
     settings.mode = next;
     try { await Settings.save(ctx, settings, ['mode']); }
     catch (_) { promptAction.showToast({ message: UiText.get($r('app.string.failure_mode_save')) }); }
+    AppRuntime.refreshLiveView();
   }
 
   private aiBarText(): string {
@@ -293,16 +329,39 @@ export struct HomePage {
     this.loadAiNodes();
   }
 
+  private loadLocalProfileNodes(file: string): string[] {
+    if (file.length === 0) {
+      return [];
+    }
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const content = ProfileStore.getProfileContent(ctx, file);
+      if (content === null || content.length === 0) {
+        return [];
+      }
+      const names = ProxyNameParser.extractProxyNames(content);
+      names.sort();
+      return names;
+    } catch (_) {
+      return [];
+    }
+  }
+
   private async loadAiNodes(): Promise<void> {
+    const targetFile = this.activeFile;
     if (this.status !== VpnStatus.Connected) {
-      this.aiNodes = [];
+      this.aiNodesLoading = false;
+      this.aiNodes = this.loadLocalProfileNodes(targetFile);
       return;
     }
     this.aiNodesLoading = true;
     try {
       const proxies = await CoreApi.getProxies();
+      if (!this.visible || this.activeFile !== targetFile) {
+        return;
+      }
       if (proxies === null) {
-        this.aiNodes = [];
+        this.aiNodes = this.loadLocalProfileNodes(targetFile);
         return;
       }
       const out: string[] = [];
@@ -317,7 +376,7 @@ export struct HomePage {
         out.push(name);
       }
       out.sort();
-      this.aiNodes = out;
+      this.aiNodes = out.length > 0 ? out : this.loadLocalProfileNodes(targetFile);
     } finally {
       this.aiNodesLoading = false;
     }
@@ -353,7 +412,7 @@ export struct HomePage {
           promptAction.showToast({ message: '未能热重载，已恢复原策略', duration: 2500 });
         }
       } else {
-        promptAction.showToast({ message: 'AI 出口策略已保存', duration: 1500 });
+        promptAction.showToast({ message: 'AI 出口策略已保存，连接后生效', duration: 1500 });
       }
     } catch (_) {
       promptAction.showToast({ message: UiText.get($r('app.string.failure_save')), duration: 2000 });
@@ -455,16 +514,21 @@ export struct HomePage {
       }.width('100%').constraintSize({ minHeight: this.stageHeight })
         .onAreaChange((_old: Area, area: Area) => { this.stageWidth = Number(area.width); })
       if (this.status === VpnStatus.Connected) {
-        Row({ space: 20 }) {
+        Row({ space: 16 }) {
           this.Rate(true, UiText.get($r('app.string.home_upload')))
           Divider().vertical(true).height(48).color('#52616A')
           this.Rate(false, UiText.get($r('app.string.home_download')))
-        }.padding({ top: 18, bottom: 18, left: 24, right: 24 }).width('100%').backgroundColor(UI.stage)
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor(['#9FB0BA']).accessibilityLevel('no')
+        }.padding({ top: 18, bottom: 18, left: 24, right: 20 }).width('100%').backgroundColor(UI.stage)
           .accessibilityGroup(true).accessibilityText(UiText.get($r('app.string.home_traffic_description'), this.upRate, this.downRate))
+          .onClick(() => { this.navStack.pushPath({ name: 'traffic' }); })
       } else {
-        Row() {
-          Text('未连接 · 连接后显示实时速率').fontSize(12).fontColor('#C9D3D9').layoutWeight(1)
-        }.width('100%').padding({ top: 17, bottom: 17, left: 24, right: 24 }).backgroundColor(UI.stage)
+        Row({ space: 8 }) {
+          Text(this.todayTotalText.length > 0 ? `今日流量 ${this.todayTotalText} · 查看统计` : '未连接 · 查看流量统计')
+            .fontSize(12).fontColor('#C9D3D9').layoutWeight(1)
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor(['#9FB0BA']).accessibilityLevel('no')
+        }.width('100%').padding({ top: 17, bottom: 17, left: 24, right: 20 }).backgroundColor(UI.stage)
+          .onClick(() => { this.navStack.pushPath({ name: 'traffic' }); })
       }
     }.width(this.wide ? '48%' : '100%').backgroundColor(Color.White)
       .borderRadius(28).clip(true).border({ width: 1, color: UI.line })

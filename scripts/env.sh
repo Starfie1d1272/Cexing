@@ -7,7 +7,15 @@
 #                 先 export HARMONYOS_CLT_ROOT=/你的路径/command-line-tools 再 source
 # 完整环境准备步骤见 docs/how-to/build.md。
 
-_CEXING_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${BASH_SOURCE[0]:-}" ]; then
+  _CEXING_ENV_FILE="${BASH_SOURCE[0]}"
+elif [ -n "${ZSH_VERSION:-}" ]; then
+  _CEXING_ENV_FILE="${(%):-%N}"
+else
+  _CEXING_ENV_FILE="$0"
+fi
+_CEXING_ENV_DIR="$(cd "$(dirname "$_CEXING_ENV_FILE")" && pwd)"
+unset _CEXING_ENV_FILE
 export REPO_ROOT="$(cd "$_CEXING_ENV_DIR/.." && pwd)"
 export CLT_ROOT="${HARMONYOS_CLT_ROOT:-$REPO_ROOT/command-line-tools}"
 export PROJECT_ROOT="$REPO_ROOT/cexing"

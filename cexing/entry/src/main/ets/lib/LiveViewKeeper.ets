@@ -10,6 +10,7 @@ import { UiText } from './UiText';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { wantAgent, WantAgent, common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
+import { power } from '@kit.BasicServicesKit';
 import { CoreApi, formatRate } from './CoreApi';
 import { Settings } from './Settings';
 import { VpnController, VpnStatus } from './VpnController';
@@ -20,8 +21,8 @@ const TAG = 'liveview';
 
 /** 主包默认关闭；授权本地自签构建变体可置为 true 以尝试 taskKeeping。 */
 export const TASK_KEEPING_ENABLED: boolean = false;
-/** 实况窗刷新周期：60s（不保证系统授予持续运行） */
-const UPDATE_INTERVAL_MS = 60 * 1000;
+/** 实况窗刷新周期：5min（降低后台唤醒与 REST 开销；不保证系统授予持续运行） */
+const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 /** 系统取消后的自愈重申请延迟 */
 const REAPPLY_DELAY_MS = 30 * 1000;
 /** 每小时最多自愈重申请次数，超出等前台 ensure */
@@ -446,9 +447,21 @@ export namespace LiveViewKeeper {
     Logger.info(TAG, 'cancel: reapply scheduled in 30s');
   }
 
-  /** 60s 周期：读取真实累计流量计数差值，更新实况窗 */
+  /** 屏幕是否处于亮屏活跃状态；熄屏时跳过周期性实况窗推送，避免反复唤醒锁屏。 */
+  function isScreenActive(): boolean {
+    try {
+      return power.isActive();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /** 5min 周期：仅读取真实累计流量计数差值，更新实况窗（节点/模式元数据由显式切换刷新） */
   async function updateTick(generation: number): Promise<void> {
     if (!isCurrent(generation)) {
+      return;
+    }
+    if (!isScreenActive()) {
       return;
     }
     const sample = await CoreApi.getTraffic();
@@ -460,8 +473,14 @@ export namespace LiveViewKeeper {
       if (lastSampleAt > 0 && lastTotalUp >= 0 && lastTotalDown >= 0 &&
         sample.up >= lastTotalUp && sample.down >= lastTotalDown) {
         const elapsedSec = Math.max(1, (now - lastSampleAt) / 1000);
-        lastUpBps = Math.round((sample.up - lastTotalUp) / elapsedSec);
-        lastDownBps = Math.round((sample.down - lastTotalDown) / elapsedSec);
+        // 熄屏超过 10 分钟后亮屏首帧仅重置采样基线，避免将长时间平均值当作当前瞬时速率。
+        if (elapsedSec > 600) {
+          lastUpBps = 0;
+          lastDownBps = 0;
+        } else {
+          lastUpBps = Math.round((sample.up - lastTotalUp) / elapsedSec);
+          lastDownBps = Math.round((sample.down - lastTotalDown) / elapsedSec);
+        }
       } else {
         lastUpBps = 0;
         lastDownBps = 0;
@@ -473,7 +492,6 @@ export namespace LiveViewKeeper {
       lastUpBps = 0;
       lastDownBps = 0;
     }
-    await refreshMeta(generation);
     await publishLiveView(generation);
     Logger.info(TAG, 'live view updated rate=' + Math.round(lastDownBps + lastUpBps));
   }
@@ -562,7 +580,9 @@ export namespace LiveViewKeeper {
       id: notificationId,
       content: content,
       notificationSlotType: notificationManager.SlotType.LIVE_VIEW,
-      template: template
+      template: template,
+      isOngoing: true,
+      isAlertOnce: true
     };
     try {
       const publish = notificationQueue.then(async () => {

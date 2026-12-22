@@ -15,7 +15,7 @@ import { GeoDataAssets } from '../lib/GeoDataAssets';
 import { vpnExtension, VpnExtensionAbility } from '@kit.NetworkKit';
 import { rpc } from '@kit.IPCKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, EnvironmentCallback, Want } from '@kit.AbilityKit';
 import { process, util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import core from 'libentry.so';
@@ -107,6 +107,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
   private startupSession: string = '';
   private activeBindings: number = 0;
   private exiting: boolean = false;
+  private envCallbackId: number = -1;
 
   /** 记录启动失败原因到 filesDir，主进程读取并提示用户 */
   private writeLastError(msg: string): void {
@@ -127,18 +128,55 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     this.writeLastError('');
   }
 
+  private registerEnvironmentCallback(): void {
+    if (this.envCallbackId >= 0) {
+      return;
+    }
+    const envCallback: EnvironmentCallback = {
+      onConfigurationUpdated: (_config: Configuration): void => {},
+      onMemoryLevel: (level: AbilityConstant.MemoryLevel): void => {
+        if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW ||
+          level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL) {
+          Logger.warn(TAG, `low memory level=${level}, requesting core freeMemory`);
+          CoreApi.freeMemory().catch(() => {});
+        }
+      }
+    };
+    try {
+      this.envCallbackId = this.context.getApplicationContext().on('environment', envCallback);
+    } catch (_) {
+      Logger.warn(TAG, 'register environment callback failed');
+    }
+  }
+
+  private unregisterEnvironmentCallback(): void {
+    if (this.envCallbackId < 0) {
+      return;
+    }
+    const id = this.envCallbackId;
+    this.envCallbackId = -1;
+    try {
+      this.context.getApplicationContext().off('environment', id).catch(() => {});
+    } catch (_) {}
+  }
+
   onCreate(want: Want): void {
     Logger.info(TAG, 'CexingVpnAbility.onCreate');
     CoreApi.bindContext(this.context);
     this.connection = vpnExtension.createVpnConnection(this.context);
+    this.registerEnvironmentCallback();
 
     const explicitStart = want?.parameters?.[EXPLICIT_START_PARAM] === true;
     const session = typeof want?.parameters?.[SESSION_ID_PARAM] === 'string'
       ? (want.parameters[SESSION_ID_PARAM] as string) : '';
 
-    // UI 观察绑定触发 onCreate 时仅挂载上下文，绝不自行拉起 TUN。
+    // 非显式启动（如异常残留绑定唤醒）时不拉起 TUN，直接请求停止自身以防空转驻留。
     if (!explicitStart || session.length === 0) {
-      Logger.info(TAG, 'onCreate without explicit start intent; mount only');
+      Logger.info(TAG, 'onCreate without explicit start intent; stopping self');
+      vpnExtension.stopVpnExtensionAbility({
+        bundleName: this.context.applicationInfo.name,
+        abilityName: 'CexingVpnAbility'
+      }).catch(() => {});
       return;
     }
 
@@ -355,6 +393,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
   onDestroy(): void {
     Logger.info(TAG, 'CexingVpnAbility.onDestroy');
     this.stopping = true;
+    this.unregisterEnvironmentCallback();
     const watchdog = setTimeout((): void => {
       this.exitExtensionProcess('cleanup_timeout');
     }, DESTROY_WATCHDOG_MS);

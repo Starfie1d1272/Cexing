@@ -17,10 +17,11 @@ func TestSystemTunNetworkContract(t *testing.T) {
 			t.Fatal("IPv4 regression")
 		}
 		if enabled {
-			if len(opts.Inet6Address) != 1 || opts.Inet6Address[0] != netip.MustParsePrefix("fdfe:dcba:9876::1/126") || opts.DNSHijack[1] != "[::]:53" {
+			if len(opts.Inet6Address) != 1 || opts.Inet6Address[0] != netip.MustParsePrefix("fdfe:dcba:9876::1/126") ||
+				len(opts.DNSHijack) != 3 || opts.DNSHijack[0] != "any:53" || opts.DNSHijack[1] != "tcp://any:53" || opts.DNSHijack[2] != "[::]:53" {
 				t.Fatal("incomplete dual stack")
 			}
-		} else if len(opts.Inet6Address) != 0 || len(opts.DNSHijack) != 1 {
+		} else if len(opts.Inet6Address) != 0 || len(opts.DNSHijack) != 2 || opts.DNSHijack[0] != "any:53" || opts.DNSHijack[1] != "tcp://any:53" {
 			t.Fatal("IPv6 survives disabled mode")
 		}
 		if err := coreInit(t.TempDir()); err != nil {
