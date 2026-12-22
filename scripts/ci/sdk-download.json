@@ -1,10 +1,20 @@
 {
-  "clt": "26.0.0.851",
-  "url": "https://box.nju.edu.cn/seafhttp/f/7c42b6daf0df40fa8d93/?op=view",
-  "sha256": "ab604bd92721d5cbcafd154e6461d46b9f1b105e7b89eab04a9d046681198082",
-  "bytes": 2348063309,
-  "checksumSource": "Previously supplied cloud archive; independently matches alex3236/devecostudio-linux PKGBUILD (not an independently obtained Huawei checksum)",
-  "reference": "https://github.com/alex3236/devecostudio-linux/blob/e94cf6d0022f03e69e8231c26767bf55b03602e9/PKGBUILD",
-  "sourceKind": "user-provided-university-mirror",
-  "durability": "Temporary file-serving URL; renew the reviewed URL if it expires, keeping this version and digest"
+  "clt": "26.0.1.450",
+  "format": "tar.gz",
+  "parts": [
+    {
+      "url": "https://github.com/ErBWs/ohos-sdk/releases/download/26.0.1.450/ohos-sdk-linux-amd64.tar.gz.aa",
+      "bytes": 2097152000
+    },
+    {
+      "url": "https://github.com/ErBWs/ohos-sdk/releases/download/26.0.1.450/ohos-sdk-linux-amd64.tar.gz.ab",
+      "bytes": 774193344
+    }
+  ],
+  "sha256": "cd9903e97e8bb5326814799b8616d44aa8fd783ed7d4e1680ae2777c93666327",
+  "bytes": 2871345344,
+  "checksumSource": "SHA-256 asset published by ErBWs/ohos-sdk release 26.0.1.450 (not an independently obtained Huawei checksum)",
+  "reference": "https://github.com/ErBWs/ohos-sdk/releases/tag/26.0.1.450",
+  "sourceKind": "community-release",
+  "durability": "Versioned GitHub release assets; pinned by version, part sizes and combined SHA-256"
 }

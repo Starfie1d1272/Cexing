@@ -52,7 +52,7 @@ Smart 渲染器总是生成带固定端口与跳过清单的 sniffer 基础块�
 
 连接时由宿主读取应用名单与 IPv6 偏好。应用范围必须是 `all`、`white` 或 `black`；`white` 只下发 `trustedApplications`，`all`/`black` 只下发 `blockedApplications`。`white` 去除自身后为空则拒绝启动；`black` 将自身加入排除。名单去重、包名验证，按最低 API 22 的 64 项限制计算（`black` 为自身预留一项）。本应用 VPN 进程在内核创建任何出站 socket 前完成 `protectProcessNet` 与 `OH_NetConn_BindSocket` 物理网口绑定；不可用或失败时拒绝启动并回收已创建的 TUN。
 
-`cexing/build-profile.json5` 声明最低 HarmonyOS 6.0.2 / API 22，目标 API 26（API 21 不在支持声明内）。官方 CLT 26.0.0.851 的 Release SDK 26.0.0.105 中 `ets/api/@ohos.net.vpnExtension.d.ts` 将 `protectProcessNet` 标注为 since 22，`trusted`/`blocked` 标明互斥，API 23 之前最大 64 项。运行时同时检查 API 和方法存在性。
+`cexing/build-profile.json5` 声明最低 HarmonyOS 6.0.2 / API 22，目标 API 26（API 21 不在支持声明内）。CLT 26.0.1.450 的 Release SDK 26.0.1.130 中 `ets/api/@ohos.net.vpnExtension.d.ts` 将 `protectProcessNet` 标注为 since 22，`trusted`/`blocked` 标明互斥，API 23 之前最大 64 项。运行时同时检查 API 和方法存在性。
 
 系统 TUN 与 Go gVisor TUN 两端统一为 **MTU 1400**（符合 SDK 声明的 576–1500 范围，避免蜂窝与双栈路径分片黑洞）。任何 MTU 调整必须同时修改系统侧与 Go 侧，并按[设备指南](../how-to/device.md)完成大小包、UDP、DNS 与 TCP/HTTPS 真机对照。
 
