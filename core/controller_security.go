@@ -153,8 +153,8 @@ func (controllerLogWriter) Write(p []byte) (int, error) {
 	return len(p), err
 }
 
-// One platform projection for persistent candidates and runtime config alike.
-// A persisted candidate must never contain either subscription or app secret.
+// One platform projection for managed snapshots and runtime config alike.
+// Display snapshots must never contain either subscription or app secret.
 func projectPlatformConfig(overlay map[string]any) {
 	applyPlatformDefaults(overlay)
 	// Subscription bind-address cannot defeat a confirmed host LAN toggle.
@@ -186,7 +186,7 @@ func projectPlatformConfig(overlay map[string]any) {
 		}
 	}
 	// The TUN resolver is in-process. Standalone DNS must never be exposed by a
-	// subscription or Merge; LAN proxy consent does not authorize LAN DNS.
+	// subscription or managed render; LAN proxy consent does not authorize LAN DNS.
 	if dns, ok := overlay["dns"].(map[string]any); ok && dns != nil {
 		dns["listen"] = defaultDNSListen
 	}
@@ -206,7 +206,7 @@ func projectPlatformConfig(overlay map[string]any) {
 }
 
 // Sensitive final injection is exclusively in-memory, after projection.
-// Never hand this map to candidate YAML, successful-version storage or previews.
+// Never persist or expose this map.
 func enforcePlatformSecurity(overlay map[string]any) {
 	projectPlatformConfig(overlay)
 	overlay["secret"] = controllerSecret
@@ -280,8 +280,8 @@ func validateProviderPath(path string) error {
 		strings.HasPrefix(parts[0], "zashboard-staging-") || strings.HasPrefix(parts[0], "zashboard-quarantine-") {
 		return unsafe
 	}
-	// Model discovery is case-insensitive upstream; geodata and diagnostic files
-	// are also owned by the host rather than by provider caches.
+	// Upstream treats reserved filenames case-insensitively; geodata and diagnostic
+	// files are owned by the host rather than by provider caches.
 	reservedFiles := []string{"Model.bin", "geoip.metadb", "GeoIP.dat", "GeoSite.dat", "ASN.mmdb", "Country.mmdb", "geoip.db", "mihomo.log", "mihomo.log.old", "last_start_error.txt"}
 	for _, name := range reservedFiles {
 		if strings.EqualFold(parts[0], name) {
@@ -335,11 +335,6 @@ func preparePlatformConfig(text, overrides string) (*config.Config, error) {
 
 func preparePlatformConfigWithStatus(text, overrides string) (*config.Config, ManagedStatus, error) {
 	return parsePlatformConfigWithStatus(text, overrides, true)
-}
-
-func parsePlatformConfig(text, overrides string, runtime bool) (*config.Config, error) {
-	cfg, _, err := parsePlatformConfigWithStatus(text, overrides, runtime)
-	return cfg, err
 }
 
 func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*config.Config, ManagedStatus, error) {

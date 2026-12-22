@@ -8,7 +8,6 @@ import { ConnectionCards } from './ConnectionCards';
 export namespace ConnectionEntry {
   export let action: string = '';
   export let request: number = 0;
-  export let revision: number = 0;
   export let ready: boolean = false;
   let context: common.UIAbilityContext | null = null;
   let registered: boolean = false;
@@ -24,8 +23,6 @@ export namespace ConnectionEntry {
         VpnController.getKernelReadyReported()) { stopUnknown = false; }
       ConnectionCards.publish(context, label(), stopUnknown);
     }
-    revision++;
-    AppStorage.setOrCreate('connectionStateRevision', revision);
   }
 
   export function bind(ctx: common.UIAbilityContext): void {

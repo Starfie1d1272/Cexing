@@ -27,9 +27,7 @@ const managedRulesManifestFile = "manifest.json"
 // managedRuleSetSpec describes a single compiled offline .mrs ruleset and any
 // residual classical rules (e.g. DOMAIN-REGEX) that MRS cannot represent.
 type managedRuleSetSpec struct {
-	Name      string
 	Behavior  P.RuleBehavior
-	FileName  string
 	Path      string // relative to homeDir, e.g. "managed-rules/cexing-openai.mrs"
 	Classical []string
 }
@@ -64,7 +62,7 @@ var managedLocalIPCIDRs = []string{
 	"ff00::/8",
 }
 
-// Offline minimal Google CN domains so Google CN direct routing works without geosite.dat.
+// Offline minimal Google CN domains so Google CN direct routing works without remote geosite data.
 var managedGoogleCNDomains = []string{
 	"services.googleapis.cn",
 	"xn--ngstr-lra8j.com",
@@ -286,9 +284,9 @@ func writeManagedManifest(dir string, m managedRuleSetManifest) error {
 }
 
 // ensureManagedRuleSets builds missing offline .mrs files from pinned rulecatalog
-// MIT data and strictly verifies any existing .mrs files on disk. If an existing
-// critical ruleset is corrupted or fails checksum verification, an error is returned
-// so the candidate configuration is rejected.
+// MIT data and verifies existing .mrs files on disk. Regular files with bad
+// checksums/catalog mismatch self-heal atomically; unsafe file types (symlinks,
+// non-regular files, unreadable paths) fail closed.
 func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 	if home == "" {
 		return nil, errors.New("mrs: empty home directory")
@@ -423,9 +421,7 @@ func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 			return nil, fmt.Errorf("managed ruleset %s unavailable", def.name)
 		}
 		specs[def.name] = managedRuleSetSpec{
-			Name:      def.name,
 			Behavior:  def.behavior,
-			FileName:  def.fileName,
 			Path:      filepath.ToSlash(filepath.Join(managedRulesDirName, def.fileName)),
 			Classical: def.classical,
 		}

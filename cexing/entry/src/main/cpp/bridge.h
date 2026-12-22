@@ -18,8 +18,9 @@ struct Status {
     long long failCount;
 };
 
-// 以下三个函数都经专用 worker 线程进入 Go（鸿蒙 musl 主线程 TLS 布局不同，
+// Init/StartTun/Stop 都经专用 worker 线程进入 Go（鸿蒙 musl 主线程 TLS 布局不同，
 // 主线程直进 Go c-shared 会 SIGSEGV）。返回错误串，空串 = 成功。
+// GetStatus 只读取 C++ 侧加载状态。
 std::string Init(const std::string &homeDir);
 std::string StartTun(int fd, const std::string &configJson, const std::string &overridesJson);
 std::string Stop();

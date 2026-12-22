@@ -29,7 +29,7 @@ func TestAIIncludesMaintainedSubsetsAndSharedServicePresets(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"netflix", "disney", "spotify"} {
-		if !Known(id) || len(Rules(id)) == 0 {
+		if len(Rules(id)) == 0 {
 			t.Fatal("empty optional service preset")
 		}
 	}

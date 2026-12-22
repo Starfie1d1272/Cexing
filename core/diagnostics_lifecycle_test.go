@@ -7,6 +7,18 @@ import (
 	"testing"
 )
 
+func (s *diagnosticStore) hostCode(value string) *diagnosticError {
+	if value == "" {
+		return nil
+	}
+	code, known := diagnosticCodeValue(value)
+	out := &diagnosticError{Kind: "host_code", Code: code, Message: "host operation failed"}
+	if !known {
+		out.CodeIdentity = s.object(value)
+	}
+	return out
+}
+
 // The producer source contract is checked by test-diagnostic-vocabulary.cjs;
 // this fixture exercises actual privacy filtering and on-disk journal fields.
 func TestDiagnosticLifecycleFieldsSurvivePersistence(t *testing.T) {

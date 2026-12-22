@@ -339,7 +339,7 @@ dns:
 		if err != nil || string(after) != string(before) {
 			t.Fatal("rejected provider changed credentials")
 		}
-		t.Log("32 authenticated unsafe provider reloads rejected; credential bytes unchanged; six normal HTTP cache paths accepted")
+		t.Log("44 authenticated unsafe provider reloads rejected; credential bytes unchanged; six normal HTTP cache paths accepted")
 	})
 	if tunnel.Mode() != tunnel.Rule {
 		t.Fatal("invalid reload changed running configuration")

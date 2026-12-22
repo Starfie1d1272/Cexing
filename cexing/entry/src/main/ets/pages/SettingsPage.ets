@@ -2,8 +2,8 @@ import { UiText } from '../lib/UiText';
 import { SettingsReconnectButton } from './SettingsReconnectButton';
 import { NativeTheme as UI } from './NativeTheme';
 /*
- * 分组卡片列表（运行/连接/自动化/诊断/关于，每组带标题）
- * 二级页导航（Navigation pushPath）+ Toggle（保活/自动恢复/订阅自动更新/内核日志落盘）
+ * 分组卡片列表（运行/订阅/系统连接/诊断，每组带标题）
+ * 二级页导航（Navigation pushPath）+ Toggle（自动恢复/保活/订阅自动更新/内核日志落盘）
  */
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
@@ -40,7 +40,7 @@ export struct SettingsPage {
   @State autoUpdate: boolean = false;
   @State autoRestore: boolean = false;
   @State autoUpdateIntervalHours: number = 24;
-  @State logToFile: boolean = true;
+  @State logToFile: boolean = false;
 
   private groups: SettingGroup[] = [
     {

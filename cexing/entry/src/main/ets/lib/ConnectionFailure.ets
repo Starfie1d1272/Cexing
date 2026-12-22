@@ -32,10 +32,6 @@ export namespace ConnectionFailures {
     return { phase, category, code: 0 };
   }
 
-  export function systemCode(phase: string, code: number): ConnectionFailure {
-    return { phase, category: 'unknown', code: Number.isInteger(code) && Math.abs(code) <= 999999 ? code : 0 };
-  }
-
   export function encode(session: string, failure: ConnectionFailure): string {
     const envelope: FailureEnvelope = { session, failure };
     return JSON.stringify(envelope);

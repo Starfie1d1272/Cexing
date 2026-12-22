@@ -2,9 +2,9 @@ import { UiText } from './UiText';
 /*
  * LiveViewKeeper.ets - dataTransfer 长时任务 + 系统实况窗常驻通知（后台保活）
  * 主包保持零受限 ACL：使用 MODE_DATA_TRANSFER + SUBMODE_LIVE_VIEW_NOTIFICATION
- * 并基于真实流量计数（/connections 增量）更新实况窗。
- * 已移除保活专用主动测速（delayTest）、虚构进度与高频后台轮询。
- * 可选的授权本地自签构建可通过 BuildFlags 开启 taskKeeping，
+ * 并基于真实流量计数（/ohos/traffic-total 累计差分）更新实况窗。
+ * 已移除保活专用主动测速、虚构进度与高频后台轮询。
+ * 可选的授权本地自签构建可开启 taskKeeping，
  * 复用同一套运行逻辑；未授权或设备不支持时自动回落至 dataTransfer 普通路径。
  */
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
@@ -96,7 +96,7 @@ export namespace LiveViewKeeper {
   // 所有任务启动、停止和取消清理串行化，旧会话停止不能撤销新会话。
   let lifecycleQueue: Promise<void> = Promise.resolve();
   let lifecycleGeneration: number = 0;
-  // 异步流量/测速回调只允许写入发起它们的任务。
+  // 异步流量回调只允许写入发起它们的任务。
   let workGeneration: number = 0;
   let reapplyTimer: number = -1;
   let notificationQueue: Promise<void> = Promise.resolve();
@@ -153,7 +153,7 @@ export namespace LiveViewKeeper {
     return await backgroundTaskManager.startBackgroundRunning(ctx, request);
   }
 
-  /** 申请 dataTransfer 长时任务 + 发布实况窗 + 启动 60s/5min 定时器 + 注册事件监听。幂等。 */
+  /** 申请 dataTransfer 长时任务 + 发布实况窗 + 启动 5min 定时器 + 注册事件监听。幂等。 */
   export function start(context: common.UIAbilityContext): Promise<boolean> {
     rebindContext(context);
     lifecycleGeneration++;
@@ -277,10 +277,6 @@ export namespace LiveViewKeeper {
       await reset(true);
       if (intent === lifecycleGeneration) { report(Settings.load(context).keepAlive ? 'unknown' : 'disabled'); }
     });
-  }
-
-  export function isRunning(): boolean {
-    return running;
   }
 
   /** 复位全部状态与资源。stopTask=true 时额外执行 stopBackgroundRunning。 */

@@ -212,12 +212,6 @@ export namespace CoreApi {
     }
   }
 
-  export async function selectProxy(group: string, name: string): Promise<boolean> {
-    const s = await request(http.RequestMethod.PUT, `/proxies/${encodeURIComponent(group)}`,
-      JSON.stringify({ name: name }));
-    return s !== null;
-  }
-
   /**
    * 单次 REST 取累计流量。
    * 注意：/traffic 是无限流式端点（mihomo 每 1s tick 持续输出，REST 单次请求永不结束），
@@ -236,30 +230,6 @@ export namespace CoreApi {
       return null;
     }
   }
-
-  /** 出口节点延迟测速：GET /proxies/{name}/delay（gstatic 204 探针）；失败返回 null */
-  export async function delayTest(name: string): Promise<number | null> {
-    const s = await request(http.RequestMethod.GET,
-      `/proxies/${encodeURIComponent(name)}/delay?timeout=3000&url=${encodeURIComponent('http://www.gstatic.com/generate_204')}`);
-    if (s === null) {
-      return null;
-    }
-    try {
-      const r = JSON.parse(s) as Record<string, number>;
-      const d = r['delay'];
-      return typeof d === 'number' ? d : null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /** 热切换配置：PUT /configs?force=true {"path": 绝对路径}（路径须在 mihomo homeDir 下） */
-  export async function reloadConfig(absPath: string, overrides?: string): Promise<boolean> {
-    const s = await request(http.RequestMethod.PUT, '/configs?force=true',
-      JSON.stringify({ path: absPath, overrides: overrides }));
-    return s !== null;
-  }
-
 
   /** A transport failure cannot establish whether the core accepted the request. */
   export async function applyConfigText(content: string, expectedSession?: string, overrides?: string): Promise<ConfigApplyResult> {

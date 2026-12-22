@@ -1,6 +1,6 @@
 /*
  * Settings.ets - 应用设置持久化（preferences KV）
- * 覆写类设置在下次 VPN 启动时由 CexingVpnAbility 合并进内核配置。
+ * 连接相关设置在下次 VPN 启动时通过 ManagedRouting 进入内核配置。
  */
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
@@ -32,8 +32,6 @@ export class AppSettings {
   vpnWasConnected: boolean = false;
   /** 内核日志是否写入应用沙箱 mihomo.log（默认关，降低 24h 后台写盘开销；开启后下次启动内核生效） */
   logToFile: boolean = false;
-  /** Convert only url-test/load-balance groups in generated runtime versions. */
-  smartAutoConvert: boolean = true;
   /** 可选自定义直连 DoH 列表；空数组表示沿用 Go 内置国内 DoH 默认值。 */
   directDns: string[] = [];
 }
@@ -95,7 +93,6 @@ export namespace Settings {
       s.autoRestore = p.getSync('autoRestore', true) as boolean;
       s.vpnWasConnected = p.getSync('vpnWasConnected', false) as boolean;
       s.logToFile = p.getSync('logToFile', false) as boolean;
-      s.smartAutoConvert = p.getSync('smartAutoConvert', true) as boolean;
       const rawDirectDns = p.getSync('directDns', [] as string[]);
       s.directDns = Array.isArray(rawDirectDns)
         ? (rawDirectDns as string[]).filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0)
@@ -140,7 +137,6 @@ export namespace Settings {
   function writeCache(p: preferences.Preferences, s: AppSettings): void {
     const data = values(s);
     for (const key of SAVE_KEYS) { p.putSync(key, data[key] as preferences.ValueType); }
-    p.putSync('smartAutoConvert', s.smartAutoConvert);
   }
   function enqueue(context: common.Context, action: (p: preferences.Preferences) => Promise<void>): Promise<void> {
     current(context);
@@ -174,7 +170,7 @@ export namespace Settings {
       const merged = values(before);
       for (const key of fields) { merged[key] = desired[key]; }
       const next = JSON.parse(JSON.stringify(merged)) as AppSettings;
-      next.allowLan = before.allowLan; next.smartAutoConvert = before.smartAutoConvert;
+      next.allowLan = before.allowLan;
       validate(next);
       try {
         writeCache(p, next);
@@ -200,17 +196,6 @@ export namespace Settings {
     const s = load(context);
     s.directDns = [];
     await save(context, s, ['directDns']);
-  }
-
-  export async function setSmartAutoConvert(context: common.Context, enabled: boolean): Promise<void> {
-    await enqueue(context, async (p: preferences.Preferences) => {
-      const before = current(context).smartAutoConvert;
-      try { p.putSync('smartAutoConvert', enabled); await p.flush(); current(context).smartAutoConvert = enabled; }
-      catch (_) {
-        try { p.putSync('smartAutoConvert', before); await p.flush(); } catch (_) { Logger.error(TAG, 'smart setting rollback failed'); }
-        throw new Error('保存失败，请重试');
-      }
-    });
   }
 
   /** Only after explicit LAN confirmation, or when revoking consent. All flushes

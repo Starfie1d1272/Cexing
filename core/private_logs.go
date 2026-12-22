@@ -22,8 +22,8 @@ var logSessionActive bool
 var logNeedsMaintenance bool
 var logRetryAfter time.Time
 
-// Use the existing process-lifetime config dictionary, including rejected and
-// previous candidates. If it cannot be obtained, fail closed on free text.
+// Use the process-lifetime diagnostic store, including previously registered
+// configs. If it cannot be obtained, fail closed on free text.
 func redactOrdinaryLog(input string) string {
 	s, err := getDiagnosticStore(diagnosticKernelDirectory(), "kernel")
 	if err != nil {
@@ -141,11 +141,6 @@ func appendPrivateLog(home, line string, now time.Time) error {
 	defer f.Close()
 	_, err = f.WriteString(line + "\n")
 	return err
-}
-
-func writeLogLine(line string) {
-	// Redact before truncation or disk I/O, including callers outside the relay.
-	writeRedactedLogLine(redactOrdinaryLog(line))
 }
 
 func writeRedactedLogLine(line string) {

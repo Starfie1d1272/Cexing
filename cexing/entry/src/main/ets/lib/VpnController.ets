@@ -172,7 +172,6 @@ export namespace VpnController {
   let startPending: Promise<boolean> | null = null;
   let stopPending: Promise<boolean> | null = null;
   let recoveryAttempt: number = 0;
-  let configurationHolders: number = 0;
 
   let tunCreateObserved: boolean = false;
   let kernelReadyReported: boolean = false;
@@ -465,10 +464,6 @@ export namespace VpnController {
    */
   export function recover(onDone?: (alive: boolean) => void,
     context?: common.UIAbilityContext): void {
-    if (configurationHolders > 0) {
-      if (onDone !== undefined) { onDone(false); }
-      return;
-    }
     if (status !== VpnStatus.Disconnected) {
       if (onDone !== undefined) { onDone(status === VpnStatus.Connected); }
       return;
@@ -538,11 +533,6 @@ export namespace VpnController {
   }
 
   export function configurationEpoch(): number { return instanceSequence; }
-  export function holdConfiguration(): () => void {
-    configurationHolders++;
-    let released = false;
-    return () => { if (!released) { released = true; configurationHolders--; } };
-  }
 
   /**
    * 显式启动 VPN：重复调用合并到当前连接操作，经串行队列执行。
@@ -550,11 +540,6 @@ export namespace VpnController {
   export function start(context: common.UIAbilityContext): boolean {
     if (Settings.isLanPersistenceUncertain()) {
       lastStartError = '共享设置未确认，请重试保存';
-      notifyStatus();
-      return false;
-    }
-    if (configurationHolders > 0) {
-      lastStartError = '配置正在保存，请稍后重试';
       notifyStatus();
       return false;
     }

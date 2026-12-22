@@ -92,8 +92,8 @@ export struct ProfilePage {
       (this.detailFile.length === 0 || this.detailOnTop());
   }
 
-  // Called only after a definite activation success. #51's transaction result is
-  // 'applied' or 'saved'; rejection and unknown outcomes must not enter here.
+  // Called only after a definite activation or reload success; rejected and
+  // unknown reload outcomes must not enter here.
   private finishActivationNavigation(request: number, page: number, tab: number, paths: string[]): void {
     this.profileRevision++;
     if (!this.activationPageCurrent(request, page, tab, paths) || this.showSheet || ProfileImportInput.hasPending()) { return; }

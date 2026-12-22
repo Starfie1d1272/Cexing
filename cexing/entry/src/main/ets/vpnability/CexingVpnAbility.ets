@@ -30,10 +30,10 @@ const LAST_ERROR_FILE = 'last_start_error.txt';
 // 正常走 onDestroy 关闭的会话标记，用于区分系统设置主动停 VPN 与异常崩死
 const CLEAN_STOP_FILE = 'clean_stop_session.txt';
 // 显式启动参数键（与 VpnController.ets 保持一致）
-export const EXPLICIT_START_PARAM = 'EXPLICIT_START';
-export const SESSION_ID_PARAM = 'SESSION_ID';
-export const VPN_CONFIG_PARAM = 'VPN_CONFIG';
-export const HOST_SETTINGS_PARAM = 'HOST_SETTINGS';
+const EXPLICIT_START_PARAM = 'EXPLICIT_START';
+const SESSION_ID_PARAM = 'SESSION_ID';
+const VPN_CONFIG_PARAM = 'VPN_CONFIG';
+const HOST_SETTINGS_PARAM = 'HOST_SETTINGS';
 // 独立扩展销毁看门狗：3 秒内未完成清理则仅退出扩展进程，交由系统回收 fd 与 VPN。
 const DESTROY_WATCHDOG_MS = 3000;
 // 与 lib/VpnController.ets 的 VpnConfig.addresses 保持一致（系统 tun 接口地址）
@@ -69,7 +69,7 @@ interface CoreConfig {
 }
 
 /** 设置页用户覆写（键名与 Settings.ets 一致，Go 侧做驼峰->kebab 映射）；
- *  mode 为空串=用户未显式选择，Go 侧跳过，沿用订阅配置自带 mode */
+ *  mode 取 rule/global/direct；空值兜底由 Go 沿用已渲染配置的 mode */
 interface UserOverrides {
   ipv6: boolean;
   mixedPort: number;
@@ -505,7 +505,7 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
     const cfg: CoreConfig = {
       'mixed-port': 7890,
       mode: 'rule',
-      'log-level': 'info',
+      'log-level': 'warning',
       'external-controller': '127.0.0.1:9090',
       ipv6: false,
       'find-process-mode': 'off',

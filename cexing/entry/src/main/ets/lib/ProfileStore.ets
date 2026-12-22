@@ -316,23 +316,6 @@ export namespace ProfileStore {
     return out;
   }
 
-  export function setMetaEntry(context: common.Context, file: string, entry: ProfileMetaExt): void {
-    const idx = readIndex(context);
-    if (idx.profiles[file] === undefined) { return; }
-    idx.profiles[file].meta = entry;
-    writeIndex(context, idx);
-  }
-
-  export function deleteMetaEntry(context: common.Context, file: string): void {
-    const idx = readIndex(context);
-    if (idx.profiles[file] === undefined) { return; }
-    const next: Record<string, ProfileMetaExt> = {};
-    // Keep record intact; meta deletion only clears origin/sub metadata.
-    void next;
-    idx.profiles[file].meta = localImportMeta();
-    writeIndex(context, idx);
-  }
-
   export function getActiveFile(context: common.Context): string {
     return readIndex(context).active;
   }
@@ -345,10 +328,6 @@ export namespace ProfileStore {
     idx.active = file;
     writeIndex(context, idx);
     Logger.info(TAG, `active -> ${file}`);
-  }
-
-  export function absPath(context: common.Context, file: string): string {
-    return itemPath(context, file);
   }
 
   export function getOrigin(context: common.Context, file: string): string {
@@ -397,13 +376,6 @@ export namespace ProfileStore {
     const clean = sanitizeConfigContent(content);
     validateConfigLight(clean);
     return clean;
-  }
-
-  /** 读取当前激活配置内容；若损坏尝试回退同一配置的 LKG 快照。 */
-  export function getActiveContent(context: common.Context): string | null {
-    const file = getActiveFile(context);
-    if (file.length === 0) { return null; }
-    return getProfileContent(context, file);
   }
 
   /** 读取指定配置当前快照（不回退）。 */

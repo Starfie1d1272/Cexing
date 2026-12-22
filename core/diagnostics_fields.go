@@ -59,17 +59,6 @@ func diagnosticCodeValue(value string) (string, bool) {
 	}
 	return "unknown", false
 }
-func (s *diagnosticStore) hostCode(value string) *diagnosticError {
-	if value == "" {
-		return nil
-	}
-	code, known := diagnosticCodeValue(value)
-	out := &diagnosticError{Kind: "host_code", Code: code, Message: "host operation failed"}
-	if !known {
-		out.CodeIdentity = s.object(value)
-	}
-	return out
-}
 
 var diagnosticVersion = regexp.MustCompile(`^v?[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:-(?:alpha|beta|rc)(?:\.[0-9]{1,4})?)?$`)
 var diagnosticOSVersion = regexp.MustCompile(`^(?:HarmonyOS|OpenHarmony)[ -][0-9]{1,4}(?:\.[0-9]{1,4}){1,3}$`)

@@ -35,7 +35,7 @@ func TestPrivateLogPrivacyAndBounds(t *testing.T) {
 		}
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte("SyntheticFileUser:SyntheticFilePassword"))
-	writeLogLine("SyntheticPrivateNode SyntheticPrivatePassword Bearer SyntheticBearer https://user:password@sub.example/private?token=secret 192.0.2.1 [2001:db8::1] 2001:db8::2 fe80::a%wlan0 Proxy-Authorization: Basic " + encoded)
+	writeRedactedLogLine(redactOrdinaryLog("SyntheticPrivateNode SyntheticPrivatePassword Bearer SyntheticBearer https://user:password@sub.example/private?token=secret 192.0.2.1 [2001:db8::1] 2001:db8::2 fe80::a%wlan0 Proxy-Authorization: Basic " + encoded))
 	data, err := os.ReadFile(filepath.Join(home, "mihomo.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestPrivateLogPrivacyAndBounds(t *testing.T) {
 	}
 	setLogToFile(false)
 	before, _ := os.ReadFile(filepath.Join(home, "mihomo.log"))
-	writeLogLine("disabled")
+	writeRedactedLogLine(redactOrdinaryLog("disabled"))
 	after, _ := os.ReadFile(filepath.Join(home, "mihomo.log"))
 	setLogToFile(true)
 	if string(before) != string(after) {
