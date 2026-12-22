@@ -1,10 +1,10 @@
 {
   "repository": "https://github.com/Starfie1d1272/zashboard",
   "tag": "cexing-host",
-  "sha": "9e2b6b28ec3e7f5df50ef3f2a32fbb017bf19987",
+  "sha": "48adfca2d3bb99d23f189f8023d60c47f6e0dad9",
   "packageManager": "pnpm@11.20.0",
   "lockSha256": "7f8f9d1942a2fc21ebf9f971858580a63b6803271413ab8fb61a19e2b601cb76",
-  "packageSha256": "ec2f319e413c93b872cf17fdef5ba71a4a5e959552c75bc84c88198f14889d44",
+  "packageSha256": "32c14771ad08c87721b444cd5c62415f5859eb18667115caf21a4d21f2ad65fc",
   "font": "firasans",
   "license": "MIT",
   "fontLicense": "SIL-OFL-1.1"
