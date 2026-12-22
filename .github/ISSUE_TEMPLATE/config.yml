@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞报告
+    url: https://github.com/Starfie1d1272/Cexing/security/policy
+    about: 请勿在公开 Issue 中披露漏洞细节，按安全政策私下报告。
+  - name: 签名与设备验证
+    url: https://github.com/Starfie1d1272/Cexing/blob/main/docs/how-to/device.md
+    about: 本地签名、HDC 安装与 24 小时真机验收说明。
