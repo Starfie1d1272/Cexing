@@ -1303,6 +1303,266 @@
     {
       "name": "network_direct_dns_save",
       "value": "Save DNS"
+    },
+    {
+      "name": "traffic_reset_title",
+      "value": "Clear traffic records"
+    },
+    {
+      "name": "traffic_reset_message",
+      "value": "Clear locally stored session, daily and monthly traffic totals. Current network connection is not affected."
+    },
+    {
+      "name": "traffic_reset_confirm",
+      "value": "Clear"
+    },
+    {
+      "name": "traffic_reset_done",
+      "value": "Traffic records cleared"
+    },
+    {
+      "name": "traffic_reset_failed",
+      "value": "Could not clear. Retry"
+    },
+    {
+      "name": "traffic_no_records",
+      "value": "No records yet"
+    },
+    {
+      "name": "traffic_updated_at",
+      "value": "Last updated %s"
+    },
+    {
+      "name": "traffic_upload",
+      "value": "Upload"
+    },
+    {
+      "name": "traffic_download",
+      "value": "Download"
+    },
+    {
+      "name": "traffic_realtime_upload",
+      "value": "Live upload"
+    },
+    {
+      "name": "traffic_realtime_download",
+      "value": "Live download"
+    },
+    {
+      "name": "traffic_offline_notice",
+      "value": "Not connected · showing local totals only"
+    },
+    {
+      "name": "traffic_session_current",
+      "value": "Current session"
+    },
+    {
+      "name": "traffic_session_previous",
+      "value": "Previous session"
+    },
+    {
+      "name": "traffic_session_current_desc",
+      "value": "Current session total"
+    },
+    {
+      "name": "traffic_session_previous_desc",
+      "value": "Most recent session total"
+    },
+    {
+      "name": "traffic_today",
+      "value": "Today"
+    },
+    {
+      "name": "traffic_month",
+      "value": "This month"
+    },
+    {
+      "name": "traffic_privacy_note",
+      "value": "Only local aggregate upload and download bytes are recorded; domains, destinations and per-connection details are not stored. Small gaps may occur while background tasks are frozen by the system."
+    },
+    {
+      "name": "traffic_reset_button",
+      "value": "Clear records"
+    },
+    {
+      "name": "ai_picker_default_title",
+      "value": "Choose default AI node"
+    },
+    {
+      "name": "ai_inherit_default",
+      "value": "Inherit default"
+    },
+    {
+      "name": "ai_auto",
+      "value": "Auto select"
+    },
+    {
+      "name": "ai_paused",
+      "value": "Paused"
+    },
+    {
+      "name": "ai_title",
+      "value": "AI Egress"
+    },
+    {
+      "name": "ai_no_recommended",
+      "value": "No recommended non-Hong Kong node in the current subscription. Choose a trusted node or pause AI egress."
+    },
+    {
+      "name": "ai_default_section",
+      "value": "Default AI egress"
+    },
+    {
+      "name": "ai_fixed_node",
+      "value": "Fixed node"
+    },
+    {
+      "name": "ai_choose_node",
+      "value": "Choose node"
+    },
+    {
+      "name": "ai_pause",
+      "value": "Pause AI egress"
+    },
+    {
+      "name": "ai_per_service",
+      "value": "Per-service override"
+    },
+    {
+      "name": "action_done",
+      "value": "Done"
+    },
+    {
+      "name": "action_back",
+      "value": "Back"
+    },
+    {
+      "name": "ai_override_inherit",
+      "value": "Inherit default AI egress"
+    },
+    {
+      "name": "ai_pause_service",
+      "value": "Pause this service"
+    },
+    {
+      "name": "ai_no_nodes_connected",
+      "value": "No selectable nodes available."
+    },
+    {
+      "name": "ai_no_nodes_offline",
+      "value": "No selectable nodes found in the current subscription; if remote proxy-providers are used, all nodes will be available after connecting."
+    },
+    {
+      "name": "home_ai_bar_unavailable",
+      "value": "AI Egress · Not available in this mode"
+    },
+    {
+      "name": "home_ai_bar_paused",
+      "value": "AI Egress · Paused"
+    },
+    {
+      "name": "home_ai_bar_fixed",
+      "value": "AI Egress · Fixed · %s"
+    },
+    {
+      "name": "home_ai_bar_needs_selection",
+      "value": "AI Egress · Selection needed"
+    },
+    {
+      "name": "home_ai_bar_auto",
+      "value": "AI Egress · Auto"
+    },
+    {
+      "name": "home_ai_applied",
+      "value": "AI egress policy applied"
+    },
+    {
+      "name": "home_ai_reload_failed_error",
+      "value": "AI policy reload failed; current runtime config kept. Check whether nodes are still available."
+    },
+    {
+      "name": "home_ai_reload_reverted",
+      "value": "Reload failed; previous policy restored"
+    },
+    {
+      "name": "home_ai_saved_offline",
+      "value": "AI egress policy saved; applies after connecting"
+    },
+    {
+      "name": "home_traffic_today",
+      "value": "Today's traffic %s · View stats"
+    },
+    {
+      "name": "home_traffic_disconnected",
+      "value": "Not connected · View traffic stats"
+    },
+    {
+      "name": "home_reselect",
+      "value": "Reselect"
+    },
+    {
+      "name": "home_open_diagnostics",
+      "value": "Open diagnostics"
+    },
+    {
+      "name": "home_import_description",
+      "value": "Import your own subscription to connect, with Smart routing and independent AI egress enabled automatically."
+    },
+    {
+      "name": "entry_operation_failed",
+      "value": "Action did not finish. Check the connection and retry."
+    },
+    {
+      "name": "entry_checking",
+      "value": "Checking connection"
+    },
+    {
+      "name": "entry_disconnect_incomplete",
+      "value": "Disconnect incomplete"
+    },
+    {
+      "name": "entry_disconnect_unconfirmed",
+      "value": "Disconnect not confirmed. Check system VPN and retry."
+    },
+    {
+      "name": "entry_disconnecting_wait",
+      "value": "Disconnecting; try connecting again shortly"
+    },
+    {
+      "name": "entry_retry_disconnect",
+      "value": "Retry disconnect first and confirm the current connection has ended"
+    },
+    {
+      "name": "entry_add_profile",
+      "value": "Add and enable a subscription first"
+    },
+    {
+      "name": "entry_start_failed",
+      "value": "Connection did not start. Check the current status and retry."
+    },
+    {
+      "name": "profile_switch_reload_failed",
+      "value": "Subscription switch reload failed; current runtime config kept"
+    },
+    {
+      "name": "profile_reload_failed_check",
+      "value": "Reload failed; current runtime config kept. Check the config or disconnect and retry."
+    },
+    {
+      "name": "profile_reload_failed_kept",
+      "value": "Reload failed; previous runtime config kept"
+    },
+    {
+      "name": "profile_update_reload_failed",
+      "value": "Subscription update could not be applied (a fixed AI node may have been removed); current runtime config kept"
+    },
+    {
+      "name": "profile_update_downloaded_reload_failed",
+      "value": "Downloaded, but reload failed; current config kept"
+    },
+    {
+      "name": "profile_url_auto_update",
+      "value": "Auto-update every 24 hours"
     }
   ]
 }

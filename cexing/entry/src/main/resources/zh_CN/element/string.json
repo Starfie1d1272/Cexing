@@ -1303,6 +1303,266 @@
     {
       "name": "network_direct_dns_save",
       "value": "保存 DNS"
+    },
+    {
+      "name": "traffic_reset_title",
+      "value": "清空流量记录"
+    },
+    {
+      "name": "traffic_reset_message",
+      "value": "将清空本地保存的本次、今日与本月流量统计，不影响当前网络连接。"
+    },
+    {
+      "name": "traffic_reset_confirm",
+      "value": "清空"
+    },
+    {
+      "name": "traffic_reset_done",
+      "value": "流量记录已清空"
+    },
+    {
+      "name": "traffic_reset_failed",
+      "value": "清空失败，请重试"
+    },
+    {
+      "name": "traffic_no_records",
+      "value": "尚无统计记录"
+    },
+    {
+      "name": "traffic_updated_at",
+      "value": "最近记录 %s"
+    },
+    {
+      "name": "traffic_upload",
+      "value": "上传"
+    },
+    {
+      "name": "traffic_download",
+      "value": "下载"
+    },
+    {
+      "name": "traffic_realtime_upload",
+      "value": "实时上传"
+    },
+    {
+      "name": "traffic_realtime_download",
+      "value": "实时下载"
+    },
+    {
+      "name": "traffic_offline_notice",
+      "value": "当前未连接 · 仅展示本地累计记录"
+    },
+    {
+      "name": "traffic_session_current",
+      "value": "本次连接"
+    },
+    {
+      "name": "traffic_session_previous",
+      "value": "上次连接"
+    },
+    {
+      "name": "traffic_session_current_desc",
+      "value": "当前会话累计"
+    },
+    {
+      "name": "traffic_session_previous_desc",
+      "value": "最近一次会话累计"
+    },
+    {
+      "name": "traffic_today",
+      "value": "今日累计"
+    },
+    {
+      "name": "traffic_month",
+      "value": "本月累计"
+    },
+    {
+      "name": "traffic_privacy_note",
+      "value": "仅记录本地整体上传与下载字节数，不记录访问域名、目标地址或单条连接明细；后台被系统冻结期间可能存在少量统计缺口。"
+    },
+    {
+      "name": "traffic_reset_button",
+      "value": "清空记录"
+    },
+    {
+      "name": "ai_picker_default_title",
+      "value": "指定默认 AI 节点"
+    },
+    {
+      "name": "ai_inherit_default",
+      "value": "继承默认"
+    },
+    {
+      "name": "ai_auto",
+      "value": "自动优选"
+    },
+    {
+      "name": "ai_paused",
+      "value": "已暂停"
+    },
+    {
+      "name": "ai_title",
+      "value": "AI 出口"
+    },
+    {
+      "name": "ai_no_recommended",
+      "value": "当前订阅无推荐的非香港地区节点，请指定信任节点或暂停 AI 出口。"
+    },
+    {
+      "name": "ai_default_section",
+      "value": "默认 AI 出口"
+    },
+    {
+      "name": "ai_fixed_node",
+      "value": "固定节点"
+    },
+    {
+      "name": "ai_choose_node",
+      "value": "选择节点"
+    },
+    {
+      "name": "ai_pause",
+      "value": "暂停 AI 出口"
+    },
+    {
+      "name": "ai_per_service",
+      "value": "按服务单独指定"
+    },
+    {
+      "name": "action_done",
+      "value": "完成"
+    },
+    {
+      "name": "action_back",
+      "value": "返回"
+    },
+    {
+      "name": "ai_override_inherit",
+      "value": "继承默认 AI 出口"
+    },
+    {
+      "name": "ai_pause_service",
+      "value": "暂停此服务"
+    },
+    {
+      "name": "ai_no_nodes_connected",
+      "value": "未获取到可选节点。"
+    },
+    {
+      "name": "ai_no_nodes_offline",
+      "value": "未从当前订阅解析到可选节点；若使用远程节点集（proxy-providers），连接后可查看全部节点。"
+    },
+    {
+      "name": "home_ai_bar_unavailable",
+      "value": "AI 出口 · 当前模式不适用"
+    },
+    {
+      "name": "home_ai_bar_paused",
+      "value": "AI 出口 · 已暂停"
+    },
+    {
+      "name": "home_ai_bar_fixed",
+      "value": "AI 出口 · 已固定 · %s"
+    },
+    {
+      "name": "home_ai_bar_needs_selection",
+      "value": "AI 出口 · 需选择"
+    },
+    {
+      "name": "home_ai_bar_auto",
+      "value": "AI 出口 · 自动优选"
+    },
+    {
+      "name": "home_ai_applied",
+      "value": "AI 出口策略已应用"
+    },
+    {
+      "name": "home_ai_reload_failed_error",
+      "value": "AI 策略热重载失败，已保持当前运行配置，请检查节点是否仍可用"
+    },
+    {
+      "name": "home_ai_reload_reverted",
+      "value": "未能热重载，已恢复原策略"
+    },
+    {
+      "name": "home_ai_saved_offline",
+      "value": "AI 出口策略已保存，连接后生效"
+    },
+    {
+      "name": "home_traffic_today",
+      "value": "今日流量 %s · 查看统计"
+    },
+    {
+      "name": "home_traffic_disconnected",
+      "value": "未连接 · 查看流量统计"
+    },
+    {
+      "name": "home_reselect",
+      "value": "重新选择"
+    },
+    {
+      "name": "home_open_diagnostics",
+      "value": "打开诊断"
+    },
+    {
+      "name": "home_import_description",
+      "value": "导入自己的订阅后即可连接，自动启用 Smart 智能分流与独立 AI 出口。"
+    },
+    {
+      "name": "entry_operation_failed",
+      "value": "操作未完成，请检查连接后重试"
+    },
+    {
+      "name": "entry_checking",
+      "value": "正在核对连接"
+    },
+    {
+      "name": "entry_disconnect_incomplete",
+      "value": "断开未完成"
+    },
+    {
+      "name": "entry_disconnect_unconfirmed",
+      "value": "断开未确认，请检查系统 VPN 后重试"
+    },
+    {
+      "name": "entry_disconnecting_wait",
+      "value": "正在断开，请稍后连接"
+    },
+    {
+      "name": "entry_retry_disconnect",
+      "value": "请先重试断开，确认当前连接已结束"
+    },
+    {
+      "name": "entry_add_profile",
+      "value": "请先添加并启用订阅"
+    },
+    {
+      "name": "entry_start_failed",
+      "value": "连接未开始，请查看当前状态后重试"
+    },
+    {
+      "name": "profile_switch_reload_failed",
+      "value": "切换订阅热重载失败，已保持当前运行配置"
+    },
+    {
+      "name": "profile_reload_failed_check",
+      "value": "热重载失败，已保持当前运行配置，请检查配置或断开后重试"
+    },
+    {
+      "name": "profile_reload_failed_kept",
+      "value": "热重载失败，已保持原运行配置"
+    },
+    {
+      "name": "profile_update_reload_failed",
+      "value": "订阅更新后未能应用（可能移除了已固定 AI 节点），已保持当前运行配置"
+    },
+    {
+      "name": "profile_update_downloaded_reload_failed",
+      "value": "已下载但热重载失败，已保持当前配置"
+    },
+    {
+      "name": "profile_url_auto_update",
+      "value": "每 24 小时自动更新"
     }
   ]
 }

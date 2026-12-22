@@ -285,8 +285,8 @@ export struct ProfilePage {
             ProfileStore.setActive(context, prevActive);
             this.changed();
           }
-          AppStorage.setOrCreate('managedReloadError', '切换订阅热重载失败，已保持当前运行配置');
-          this.importError = '热重载失败，已保持当前运行配置，请检查配置或断开后重试';
+          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_switch_reload_failed')));
+          this.importError = UiText.get($r('app.string.profile_reload_failed_check'));
           return;
         }
         AppStorage.setOrCreate('managedReloadError', '');
@@ -329,9 +329,9 @@ export struct ProfilePage {
             ProfileStore.setActive(context, prevActive);
             this.changed();
           }
-          AppStorage.setOrCreate('managedReloadError', '切换订阅热重载失败，已保持当前运行配置');
+          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_switch_reload_failed')));
           if (this.activationPageCurrent(request, page, tab, paths)) {
-            this.toast('热重载失败，已保持原运行配置');
+            this.toast(UiText.get($r('app.string.profile_reload_failed_kept')));
           }
           return;
         }
@@ -396,8 +396,8 @@ export struct ProfilePage {
           AppStorage.setOrCreate('managedStatusEpoch', Date.now());
           this.toast(UiText.get($r('app.string.profile_updated')));
         } else {
-          AppStorage.setOrCreate('managedReloadError', '订阅更新后未能应用（可能移除了已固定 AI 节点），已保持当前运行配置');
-          this.toast('已下载但热重载失败，已保持当前配置');
+          AppStorage.setOrCreate('managedReloadError', UiText.get($r('app.string.profile_update_reload_failed')));
+          this.toast(UiText.get($r('app.string.profile_update_downloaded_reload_failed')));
         }
       } else {
         this.toast(UiText.get($r('app.string.profile_updated_saved')));
@@ -909,7 +909,7 @@ export struct ProfilePage {
           this.inputUrl = v;
         })
       Row() {
-        Text('每 24 小时自动更新').fontSize(14).fontColor(UI.ink).layoutWeight(1)
+        Text(UiText.get($r('app.string.profile_url_auto_update'))).fontSize(14).fontColor(UI.ink).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.importAutoUpdate })
           .selectedColor(UI.accent)
           .onChange((v: boolean) => { this.importAutoUpdate = v; })
