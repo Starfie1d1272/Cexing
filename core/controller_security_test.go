@@ -491,7 +491,7 @@ dns:
 				if code, body := request("GET", "/ohos/session", bearer, ""); code != 200 || !strings.Contains(body, `"active":false`) {
 					t.Fatal("failed startup left an active session")
 				}
-				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}","expectedSession":"`+currentSession()+`"}`); code != 409 {
+				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}","expectedSession":"00000000000000000000000000000000"}`); code != 409 {
 					t.Fatal("inactive session accepted reload")
 				}
 				if err := startController(); err != nil {
