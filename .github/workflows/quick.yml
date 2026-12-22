@@ -2,7 +2,7 @@ name: Quick
 on:
   pull_request:
   push:
-    branches: [main, ci/reproducible-build]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,8 @@ jobs:
           pin = json.load(open('scripts/ci/toolchain.json'))
           print(f"go={pin['go']}")
           print(f"node={pin['node']}")
+          print(f"ruff={pin['ruff']}")
+          print(f"clangFormat={pin['clangFormat']}")
           PYCODE
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -35,9 +37,12 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
       - name: Check Python script formatting and lint
+        env:
+          RUFF_VERSION: ${{ steps.toolchain.outputs.ruff }}
+          CLANG_FORMAT_VERSION: ${{ steps.toolchain.outputs.clangFormat }}
         run: |
           python3 -m venv "$RUNNER_TEMP/ruff-venv"
-          "$RUNNER_TEMP/ruff-venv/bin/pip" install ruff==0.17.6 clang-format==20.1.8
+          "$RUNNER_TEMP/ruff-venv/bin/pip" install "ruff==$RUFF_VERSION" "clang-format==$CLANG_FORMAT_VERSION"
           git ls-files 'scripts/*.py' 'scripts/**/*.py' | grep -v '/test-' | xargs -r "$RUNNER_TEMP/ruff-venv/bin/ruff" format --check
           git ls-files 'scripts/*.py' 'scripts/**/*.py' | grep -v '/test-' | xargs -r "$RUNNER_TEMP/ruff-venv/bin/ruff" check --select E9,F63,F7,F82
       - name: Check native bridge formatting

@@ -25,7 +25,7 @@ Quick 与 Full 的覆盖不同：Go/module/Smart 测试和 Python 脚本回归�
 
 SDK 不进入公开 Actions Cache。公共仓库缓存可被 PR 工作流读取，不能把它当私有 SDK 存储；确认独立分发/缓存授权前，不启用该优化。公开 Go 下载归档和 Zashboard 资源可缓存，每次仍校验模块或完整资源摘要。新内核始终重新编译，NAPI/ArkTS 始终 clean 构建，不缓存 HAP、签名目录、解压/打补丁的模块或 Go 编译缓存。
 
-经审查的组合保存在 `scripts/ci/toolchain.json`：CLT 26.0.0.851、SDK/NDK 26.0.0.105/API 26、Hvigor/plugin 6.26.8、ohpm 26.0.0.630、wrapper pnpm 10.28.2、Go 1.27.4、Node 26.14.0、JDK 27。Quick 读取该文件的 Go/Node 版本，Full 读取 Go/Node/JDK，Zashboard portability 读取 Node；不同组合只需独立验证并更新该文件。构建前校验声明，构建后校验实际 wrapper pnpm。全新环境用独立 integrity lock 安装固定 wrapper pnpm 至隔离 Hvigor home，不修改官方 SDK；版本不符仍明确失败。
+经审查的组合保存在 `scripts/ci/toolchain.json`：CLT 26.0.0.851、SDK/NDK 26.0.0.105/API 26、Hvigor/plugin 6.26.8、ohpm 26.0.0.630、wrapper pnpm 10.28.2、Go 1.27.4、Node 26.14.0、JDK 27、ruff 0.17.6、clang-format 20.1.8。Quick 读取该文件的 Go/Node/ruff/clang-format 版本，Full 读取 Go/Node/JDK，Zashboard portability 读取 Node；不同组合只需独立验证并更新该文件。构建前校验声明，构建后校验实际 wrapper pnpm。全新环境用独立 integrity lock 安装固定 wrapper pnpm 至隔离 Hvigor home，不修改官方 SDK；版本不符仍明确失败。
 
 Runner 提供以下环境：
 
@@ -60,7 +60,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 
 ## GitHub 配置
 
-Quick 在 PR、`main`/`ci/reproducible-build` push 和人工调度运行，只授予 `contents: read`，checkout 不保留凭据，只缓存经每次校验的公开 Go 下载归档，不共享解压模块或编译缓存。
+Quick 在 PR、`main` push 和人工调度运行，只授予 `contents: read`，checkout 不保留凭据，只缓存经每次校验的公开 Go 下载归档，不共享解压模块或编译缓存。
 
 Full 提供 `workflow_dispatch` 与仅用于发行编排的 `workflow_call`。默认 `runner=github-hosted` 运行在 `ubuntu-24.04`，自动安装固定 Go、Node、JDK 27 和固定 CLT/SDK。`runner=self-hosted` 仅是可选备用，要求标签 `self-hosted, linux, x64, harmonyos-ci`，不要求用户购买或维护服务器。
 
@@ -84,9 +84,9 @@ Full 成功完成所有检查后，将该次 CI 构建的未签名 HAP、build-i
 
 优先选用最新稳定版。主 CI 使用已验证的版本组合，bot 定期开升级 PR，在合并前验证新版本；不因一次上游发布直接更换 main 的编译器，也不把版本锁永久保留当目标。GeoData 输入按固定快照和摘要构建；更新快照时须审查来源、许可和规则覆盖变化。
 
-Renovate 通过仓库根目录的共享预设跟踪依赖和 Actions。`toolchain-updates.yml` 同时查询 Go 官方稳定版、Node 26 LTS、Adoptium JDK、ErBWs SDK 镜像及 npm pnpm，仅在有更高的 Go/Node/JDK 版本时更新 `scripts/ci/toolchain.json` 并开出升级 PR；SDK/pnpm 候选记录在 workflow summary（及升级 PR 正文）供配套兼容验证，镜像落后时不降级。pnpm 涉及供应商 wrapper 与 Zashboard 资源清单，不能由通用 npm bot 单独替换。SDK/Hvigor/ohpm 的配套版本由下载归档验证后一起更新，不能凭 SDK Release tag 猜测。
+Renovate 通过仓库根目录的共享预设跟踪依赖和 Actions。`toolchain-updates.yml` 同时查询 Go 官方稳定版、Node 26 LTS、Adoptium JDK、ErBWs SDK 镜像、npm pnpm 与 PyPI ruff/clang-format，仅在有更高的 Go/Node/JDK/ruff/clang-format 版本时更新 `scripts/ci/toolchain.json` 并开出升级 PR；SDK/pnpm 候选记录在 workflow summary（及升级 PR 正文）供配套兼容验证，镜像落后时不降级。pnpm 涉及供应商 wrapper 与 Zashboard 资源清单，不能由通用 npm bot 单独替换。SDK/Hvigor/ohpm 的配套版本由下载归档验证后一起更新，不能凭 SDK Release tag 猜测。
 
-升级 PR 必须执行 Quick（以及与 Node 相关的 Zashboard portability）和经审查 SHA 的人工 Full；自建 bot 显式调度 Quick 与 Zashboard portability，Full 不自动调度。升级失败不自动合并，main 继续使用已经验证的组合。没有自动合并配置。自建更新 workflow 使用仅本仓库 `contents: write`、`pull-requests: write` 和 `actions: write`（显式通过 `workflow_dispatch` 调度 Quick 与 Zashboard portability，因为内置 `GITHUB_TOKEN` 创建或更新 PR 所触发的工作流可能需要具备写权限的用户批准）的内置 `GITHUB_TOKEN`，仓库还需允许 Actions 创建 PR。未获此设置权限时如实失败，不要求个人 PAT。API 故障也会失败，不伪造“已升级”。
+升级 PR 必须执行 Quick（以及与 Node 相关的 Zashboard portability）和经审查 SHA 的人工 Full；自建 bot 显式调度 Quick 与 Zashboard portability，Full 不自动调度。升级失败不自动合并，main 继续使用已经验证的组合。没有自动合并配置。自建更新 workflow 使用仅本仓库 `contents: write`、`pull-requests: write` 和 `actions: write`（显式通过 `workflow_dispatch` 调度 Quick 与 Zashboard portability，因为内置 `GITHUB_TOKEN` 创建或更新 PR 所触发的工作流可能需要具备写权限的用户批准）的内置 `GITHUB_TOKEN`，仓库还需允许 Actions 创建 PR。未获此设置权限时清理本次临时分支并如实失败，不要求个人 PAT。API 故障也会失败，不伪造“已升级”。
 
 ## Tag 发行与失败重试
 

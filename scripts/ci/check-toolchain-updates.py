@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Propose newer stable runtimes in toolchain.json; report SDK/pnpm candidates in summary."""
+"""Propose newer stable runtimes and tools in toolchain.json; report SDK/pnpm candidates."""
 
 import json
 import os
@@ -52,10 +52,14 @@ for major in range(int(pin["javaMajor"]), int(pin["javaMajor"]) + 3):
         raise
     if not release["prerelease"] and not release["draft"]:
         java = str(major)
+ruff = get("https://pypi.org/pypi/ruff/json")["info"]["version"]
+clang_format = get("https://pypi.org/pypi/clang-format/json")["info"]["version"]
 for key, candidate in [
     ("go", max(go, key=version)),
     ("node", max(node, key=version)),
     ("javaMajor", java),
+    ("ruff", ruff),
+    ("clangFormat", clang_format),
 ]:
     if version(candidate) > version(pin[key]):
         proposed[key] = candidate
@@ -70,6 +74,8 @@ summary_lines = [
     f"- Go: `{pin['go']}` -> `{proposed['go']}`",
     f"- Node: `{pin['node']}` -> `{proposed['node']}`",
     f"- JDK major: `{pin['javaMajor']}` -> `{proposed['javaMajor']}`",
+    f"- ruff: `{pin['ruff']}` -> `{proposed['ruff']}`",
+    f"- clang-format: `{pin['clangFormat']}` -> `{proposed['clangFormat']}`",
     f"- SDK mirror latest (manual compatibility review): [{sdk['tag_name']}]({sdk['html_url']}) (pinned: `{pin['sdk']}`)",
     f"- pnpm latest (manual SDK/panel compatibility review): `{pnpm}` (pinned: `{pin['pnpm']}`)",
     "",
@@ -84,5 +90,5 @@ if proposed != pin:
     PIN.write_text(json.dumps(proposed, indent=2) + "\n")
 print(summary_text)
 print(
-    "Checked stable runtime proposals and SDK/pnpm candidates; no downgrade, SDK replacement, workflow rewrite, or auto-merge"
+    "Checked stable runtime/tool proposals and SDK/pnpm candidates; no downgrade, SDK replacement, workflow rewrite, or auto-merge"
 )

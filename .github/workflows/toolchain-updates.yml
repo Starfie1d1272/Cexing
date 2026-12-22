@@ -30,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -z "$(git status --porcelain -- scripts/ci/toolchain.json)" ]]; then
-            echo 'No stable Go/Node/JDK runtime updates in scripts/ci/toolchain.json; skipping PR.'
+            echo 'No stable Go/Node/JDK/ruff/clang-format updates in scripts/ci/toolchain.json; skipping PR.'
             exit 0
           fi
           existing="$(gh pr list --state open --search 'ci: propose latest stable toolchain updates in:title' --json number --jq 'length')"
@@ -47,7 +47,7 @@ jobs:
           gh auth setup-git
           git push origin "$branch"
           cat > "$RUNNER_TEMP/upgrade-body.md" <<'BODY'
-          Proposes newer stable Go/Node/JDK runtime versions in `scripts/ci/toolchain.json`. SDK/plugin/wrapper and Zashboard compatibility require coordinated validation before changing those versions. No automatic downgrade or merge.
+          Proposes newer stable Go/Node/JDK runtime and ruff/clang-format versions in `scripts/ci/toolchain.json`. SDK/plugin/wrapper and Zashboard compatibility require coordinated validation before changing those versions. No automatic downgrade or merge.
 
           Before merge, review the exact SHA and run Quick plus manual Full on this branch. A failed proposal leaves main's verified build combination unchanged. Upstream release metadata is an update signal, not build-success evidence.
           BODY
@@ -55,6 +55,10 @@ jobs:
             printf '\n' >> "$RUNNER_TEMP/upgrade-body.md"
             cat "$RUNNER_TEMP/toolchain-candidates.md" >> "$RUNNER_TEMP/upgrade-body.md"
           fi
-          gh pr create --base main --head "$branch" --title 'ci: propose latest stable toolchain updates' --body-file "$RUNNER_TEMP/upgrade-body.md"
+          if ! gh pr create --base main --head "$branch" --title 'ci: propose latest stable toolchain updates' --body-file "$RUNNER_TEMP/upgrade-body.md"; then
+            echo '::error::Failed to open upgrade PR; removing temporary branch'
+            git push origin --delete "$branch" || true
+            exit 1
+          fi
           gh workflow run quick.yml --ref "$branch"
           gh workflow run zashboard-portability.yml --ref "$branch"
