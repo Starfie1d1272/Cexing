@@ -41,15 +41,19 @@ var (
 	controllerSession  string // readiness token, never a credential
 	sessionActive      bool
 	configDigest       string
+	configRevision     uint64
+	trafficBaselineUp  int64
+	trafficBaselineDown int64
 	activeOverrides    string // accessed under runLock
 	controllerUIError  string // copied into immutable route handlers on startup
 	lastMemoryFreeUnix atomic.Int64
 )
 
 type controllerSessionInfo struct {
-	Active       bool   `json:"active"`
-	Session      string `json:"session,omitempty"`
-	ConfigDigest string `json:"configDigest,omitempty"`
+	Active         bool   `json:"active"`
+	Session        string `json:"session,omitempty"`
+	ConfigDigest   string `json:"configDigest,omitempty"`
+	ConfigRevision uint64 `json:"configRevision"`
 }
 
 func setControllerSession(token string) {
@@ -57,14 +61,30 @@ func setControllerSession(token string) {
 	controllerSession = token
 	sessionActive = false
 	configDigest = ""
+	configRevision = 0
+	trafficBaselineUp = 0
+	trafficBaselineDown = 0
 	sessionMu.Unlock()
 }
 
 func activateControllerSession(digest string) {
+	up, down := statistic.DefaultManager.Total()
 	sessionMu.Lock()
 	if controllerSession != "" {
 		sessionActive = true
 		configDigest = digest
+		configRevision = 0
+		trafficBaselineUp = up
+		trafficBaselineDown = down
+	}
+	sessionMu.Unlock()
+}
+
+func commitControllerRevision(digest string) {
+	sessionMu.Lock()
+	if controllerSession != "" && sessionActive {
+		configDigest = digest
+		configRevision++
 	}
 	sessionMu.Unlock()
 }
@@ -74,6 +94,9 @@ func invalidateControllerSession() {
 	controllerSession = ""
 	sessionActive = false
 	configDigest = ""
+	configRevision = 0
+	trafficBaselineUp = 0
+	trafficBaselineDown = 0
 	sessionMu.Unlock()
 }
 
@@ -83,7 +106,40 @@ func controllerSessionState() controllerSessionInfo {
 	if !sessionActive || controllerSession == "" {
 		return controllerSessionInfo{Active: false}
 	}
-	return controllerSessionInfo{Active: true, Session: controllerSession, ConfigDigest: configDigest}
+	return controllerSessionInfo{
+		Active:         true,
+		Session:        controllerSession,
+		ConfigDigest:   configDigest,
+		ConfigRevision: configRevision,
+	}
+}
+
+type trafficTotalSnapshot struct {
+	Session       string `json:"session"`
+	UploadTotal   int64  `json:"uploadTotal"`
+	DownloadTotal int64  `json:"downloadTotal"`
+}
+
+func currentTrafficTotal() trafficTotalSnapshot {
+	sessionMu.RLock()
+	defer sessionMu.RUnlock()
+	if !sessionActive || controllerSession == "" {
+		return trafficTotalSnapshot{}
+	}
+	up, down := statistic.DefaultManager.Total()
+	up -= trafficBaselineUp
+	down -= trafficBaselineDown
+	if up < 0 {
+		up = 0
+	}
+	if down < 0 {
+		down = 0
+	}
+	return trafficTotalSnapshot{
+		Session:       controllerSession,
+		UploadTotal:   up,
+		DownloadTotal: down,
+	}
 }
 
 func configIdentity(text, overrides string) string {
@@ -376,17 +432,8 @@ func validateProviderPath(path string) error {
 	return nil
 }
 
-func preparePlatformConfig(text, overrides string) (*config.Config, error) {
-	cfg, _, err := parsePlatformConfigWithStatus(text, overrides, true)
-	return cfg, err
-}
-
 func preparePlatformConfigWithStatus(text, overrides string) (*config.Config, ManagedStatus, error) {
-	return parsePlatformConfigWithStatus(text, overrides, true)
-}
-
-func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*config.Config, ManagedStatus, error) {
-	if runtime && controllerSecret == "" {
+	if controllerSecret == "" {
 		return nil, ManagedStatus{}, errors.New("controller: credential unavailable")
 	}
 	if len(text) > maxConfigBytes {
@@ -419,23 +466,20 @@ func parsePlatformConfigWithStatus(text, overrides string, runtime bool) (*confi
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
-	cfg, err := compilePlatformConfig(overlay, dnsPolicyEntries, overrides, runtime)
+	cfg, err := compilePlatformConfig(overlay, dnsPolicyEntries, overrides)
 	if err != nil {
 		return nil, ManagedStatus{}, err
 	}
+	managedStatus = finalizeManagedStatus(cfg, managedOpts, managedStatus)
 	return cfg, managedStatus, nil // never return arbitrary YAML values / credentials in errors
 }
 
-func compilePlatformConfig(overlay map[string]any, dnsPolicyEntries []dnsPolicyEntry, overrides string, runtime bool) (*config.Config, error) {
+func compilePlatformConfig(overlay map[string]any, dnsPolicyEntries []dnsPolicyEntry, overrides string) (*config.Config, error) {
 	applyOverrides(overlay, overrides)
 	if level, exists := overlay["log-level"]; !exists || level == nil || level == "" {
 		overlay["log-level"] = "warning"
 	}
-	if runtime {
-		enforcePlatformSecurity(overlay)
-	} else {
-		projectPlatformConfig(overlay)
-	}
+	enforcePlatformSecurity(overlay)
 	buf, err := yaml.Marshal(overlay)
 	if err != nil {
 		return nil, errors.New("configuration cannot be encoded")
@@ -508,15 +552,8 @@ func getManagedStatusHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 }
 
 func getTrafficTotalHandler(w MHTTP.ResponseWriter, req *MHTTP.Request) {
-	up, down := statistic.DefaultManager.Total()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(struct {
-		UploadTotal   int64 `json:"uploadTotal"`
-		DownloadTotal int64 `json:"downloadTotal"`
-	}{
-		UploadTotal:   up,
-		DownloadTotal: down,
-	})
+	_ = json.NewEncoder(w).Encode(currentTrafficTotal())
 }
 
 func triggerThrottledFreeMemory() {
@@ -541,14 +578,15 @@ func controllerError(w MHTTP.ResponseWriter, code int, message string) {
 func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	epoch := controllerEpoch.Load()
 	var body struct {
-		ExpectedSession string  `json:"expectedSession"`
-		Payload         string  `json:"payload"`
-		Overrides       *string `json:"overrides"`
+		ExpectedSession  string  `json:"expectedSession"`
+		ExpectedRevision *uint64 `json:"expectedRevision"`
+		Payload          string  `json:"payload"`
+		Overrides        *string `json:"overrides"`
 	}
 	decoder := json.NewDecoder(io.LimitReader(req.Body, maxConfigRequestBytes+1))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || body.Payload == "" || body.ExpectedSession == "" {
-		controllerError(w, 400, "provide configuration payload and expectedSession")
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || body.Payload == "" || body.ExpectedSession == "" || body.ExpectedRevision == nil {
+		controllerError(w, 400, "provide configuration payload, expectedSession and expectedRevision")
 		return
 	}
 	if req.URL.RawQuery != "" {
@@ -561,6 +599,10 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	state := controllerSessionState()
 	if !initialized || !controllerRunning.Load() || epoch != controllerEpoch.Load() || !state.Active || body.ExpectedSession != state.Session {
 		controllerError(w, 409, "core session is not active")
+		return
+	}
+	if *body.ExpectedRevision != state.ConfigRevision {
+		controllerError(w, 409, "stale configuration revision")
 		return
 	}
 	overrides := activeOverrides
@@ -612,8 +654,11 @@ func reloadPlatformConfig(w MHTTP.ResponseWriter, req *MHTTP.Request) {
 	applyLogOverride(overrides)
 	setOrdinaryLogLevel(cfg.General.LogLevel)
 	activeOverrides = overrides
+	if opts, parseErr := parseManagedOptions(overrides); parseErr == nil {
+		status = finalizeManagedStatus(cfg, opts, status)
+	}
 	setManagedStatus(status)
-	activateControllerSession(configIdentity(text, identityOverrides))
+	commitControllerRevision(configIdentity(text, identityOverrides))
 	time.AfterFunc(2*time.Second, triggerThrottledFreeMemory)
 	w.WriteHeader(MHTTP.StatusNoContent)
 }

@@ -14,37 +14,12 @@ from go_identity import gvisor_identity, mihomo_identity, module_identity
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "core"
 STATE = ".cexing-core-patch-state.json"
-PATCHES = [
-    {
-        "name": "alphaCompat",
-        "module": "github.com/metacubex/mihomo",
-        "patch": "core/patches/mihomo-alpha-compat.patch",
-        "files": ["adapter/adapter.go"],
-    },
-    {
-        "name": "inboundPolicy",
-        "module": "github.com/metacubex/mihomo",
-        "patch": "core/patches/inbound-policy-race.patch",
-        "files": ["adapter/inbound/auth.go", "adapter/inbound/ipfilter.go"],
-    },
-    {
-        "name": "gvisorFstat",
-        "module": "github.com/metacubex/gvisor",
-        "patch": "core/patches/gvisor-fstat-eperm.patch",
-        "files": ["pkg/tcpip/link/fdbased/endpoint.go"],
-    },
-]
-FIXED_INPUTS = [
-    "core/go.mod",
-    "core/go.sum",
-    "core/patches/mihomo-alpha-compat.patch",
-    "core/patches/inbound-policy-race.patch",
-    "core/patches/gvisor-fstat-eperm.patch",
-    "scripts/build-core.sh",
-    "scripts/ci/prepare-core-patches.py",
-    "scripts/ci/go_identity.py",
-    "scripts/ci/check-controller-contract.py",
-]
+MANIFEST_PATH = "scripts/ci/core-patches.json"
+MANIFEST = json.loads((ROOT / MANIFEST_PATH).read_text())
+if MANIFEST.get("schema") != 1 or not isinstance(MANIFEST.get("patches"), list) or not isinstance(MANIFEST.get("fixedInputs"), list):
+    raise SystemExit("Invalid core patch manifest")
+PATCHES = MANIFEST["patches"]
+FIXED_INPUTS = MANIFEST["fixedInputs"] + [item["patch"] for item in PATCHES] + [MANIFEST_PATH]
 
 
 def digest(data):

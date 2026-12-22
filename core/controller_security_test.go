@@ -71,7 +71,7 @@ tun:
 dns:
   enable: false
 `
-	cfg, err := preparePlatformConfig(cfgText, `{"mixedPort":0,"secret":"override-controlled","external-controller":"0.0.0.0:9193"}`)
+	cfg, _, err := preparePlatformConfigWithStatus(cfgText, `{"mixedPort":0,"secret":"override-controlled","external-controller":"0.0.0.0:9193"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,9 +128,13 @@ dns:
 		}
 		return state.Session
 	}
+	currentRevision := func() uint64 {
+		t.Helper()
+		return controllerSessionState().ConfigRevision
+	}
 	reloadBody := func(payload, overrides string) string {
 		t.Helper()
-		m := map[string]string{"payload": payload, "expectedSession": currentSession()}
+		m := map[string]any{"payload": payload, "expectedSession": currentSession(), "expectedRevision": currentRevision()}
 		if overrides != "" {
 			m["overrides"] = overrides
 		}
@@ -238,7 +242,7 @@ dns:
 		activeOverrides = before
 	})
 	t.Run("reload-session-and-byte-boundaries", func(t *testing.T) {
-		stale, _ := json.Marshal(map[string]string{"payload": "mixed-port: 0\nmode: direct\ndns: {enable: false}\n", "expectedSession": currentSession() + "-stale"})
+		stale, _ := json.Marshal(map[string]any{"payload": "mixed-port: 0\nmode: direct\ndns: {enable: false}\n", "expectedSession": currentSession() + "-stale", "expectedRevision": currentRevision()})
 		if code, _ := request("PUT", "/configs", bearer, string(stale)); code != 409 {
 			t.Fatal("old session request accepted", code)
 		}
@@ -246,7 +250,7 @@ dns:
 		if code, _ := request("PUT", "/configs", bearer, string(missing)); code != 400 {
 			t.Fatal("missing expectedSession accepted", code)
 		}
-		pathBody, _ := json.Marshal(map[string]string{"payload": "mixed-port: 0\nmode: direct\ndns: {enable: false}\n", "expectedSession": currentSession(), "path": "/etc/passwd"})
+		pathBody, _ := json.Marshal(map[string]any{"payload": "mixed-port: 0\nmode: direct\ndns: {enable: false}\n", "expectedSession": currentSession(), "expectedRevision": currentRevision(), "path": "/etc/passwd"})
 		if code, _ := request("PUT", "/configs", bearer, string(pathBody)); code != 400 {
 			t.Fatal("legacy path field accepted", code)
 		}
@@ -299,8 +303,8 @@ dns:
 		}
 	}
 	for _, raw := range []string{
-		`{"payload":"{}","secret":"escape","expectedSession":"` + currentSession() + `"}`,
-		`{"payload":"{}","path":"` + filepath.Join(home, controllerSecretFile) + `","expectedSession":"` + currentSession() + `"}`,
+		`{"payload":"{}","secret":"escape","expectedSession":"` + currentSession() + `","expectedRevision":` + fmt.Sprint(currentRevision()) + `}`,
+		`{"payload":"{}","path":"` + filepath.Join(home, controllerSecretFile) + `","expectedSession":"` + currentSession() + `","expectedRevision":` + fmt.Sprint(currentRevision()) + `}`,
 	} {
 		if code, _ := request("PUT", "/configs", bearer, raw); code != 400 {
 			t.Fatalf("unsafe reload accepted: %s", raw)
@@ -406,7 +410,7 @@ dns:
 	if err := os.Symlink(file, link); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := request("PUT", "/configs", bearer, `{"path":"`+link+`","expectedSession":"`+currentSession()+`"}`); code != 400 {
+	if code, _ := request("PUT", "/configs", bearer, `{"path":"`+link+`","expectedSession":"`+currentSession()+`","expectedRevision":`+fmt.Sprint(currentRevision())+`}`); code != 400 {
 		t.Fatal("reload path field accepted")
 	}
 	if err := os.Symlink(file, filepath.Join(home, "ui", "escape.yaml")); err != nil {
@@ -491,7 +495,7 @@ dns:
 				if code, body := request("GET", "/ohos/session", bearer, ""); code != 200 || !strings.Contains(body, `"active":false`) {
 					t.Fatal("failed startup left an active session")
 				}
-				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}","expectedSession":"00000000000000000000000000000000"}`); code != 409 {
+				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\ndns: {enable: false}","expectedSession":"00000000000000000000000000000000","expectedRevision":0}`); code != 409 {
 					t.Fatal("inactive session accepted reload")
 				}
 				if err := startController(); err != nil {
@@ -500,7 +504,7 @@ dns:
 				activateControllerSession(configIdentity("synthetic", ""))
 				conn := wsRead("", bearer, 101)
 				conn.CloseNow()
-				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\nexternal-ui: controller-security\ndns: {enable: false}","expectedSession":"`+currentSession()+`"}`); code != 204 {
+				if code, _ := request("PUT", "/configs", bearer, `{"payload":"mixed-port: 0\nproxies:\n  - {name: JP-1, type: socks5, server: 127.0.0.1, port: 1081}\nexternal-ui: controller-security\ndns: {enable: false}","expectedSession":"`+currentSession()+`","expectedRevision":`+fmt.Sprint(currentRevision())+`}`); code != 204 {
 					t.Fatal("bad UI blocked reload")
 				}
 				if code, _ := request("GET", "/ui/secret", "", ""); code != 404 {

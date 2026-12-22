@@ -2,12 +2,14 @@
 """gVisor Fstat patch boundary: EPERM-only fallback and fail on drift."""
 
 from pathlib import Path
+import json
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
 patch = root / "core/patches/gvisor-fstat-eperm.patch"
 prepare = (root / "scripts/ci/prepare-core-patches.py").read_text()
+manifest = json.loads((root / "scripts/ci/core-patches.json").read_text())
 original = (
     "// IsSocketFD checks if the FD is a socket.\n"
     "func IsSocketFD(fd int) (bool, error) {\n"
@@ -65,5 +67,6 @@ with tempfile.TemporaryDirectory() as directory:
         text=True,
     )
     assert drift.returncode != 0, "unexpected patch drift was accepted"
-assert "core/patches/gvisor-fstat-eperm.patch" in prepare
+assert "core-patches.json" in prepare
+assert any(item["patch"] == "core/patches/gvisor-fstat-eperm.patch" for item in manifest["patches"])
 print("PASS: gVisor Fstat patch narrows fallback to EPERM and rejects drift")

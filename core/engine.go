@@ -171,6 +171,9 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	applyLogOverride(overridesJson)
 	setOrdinaryLogLevel(cfg.General.LogLevel)
 	activeOverrides = overridesJson
+	if opts, err := parseManagedOptions(overridesJson); err == nil {
+		status = finalizeManagedStatus(cfg, opts, status)
+	}
 	setManagedStatus(status)
 
 	// 用系统 tun fd 起 gVisor 入站

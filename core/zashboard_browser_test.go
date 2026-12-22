@@ -65,7 +65,7 @@ func TestZashboardBrowserFixture(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "ui", "index.html"), []byte(entry), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := preparePlatformConfig(`mixed-port: 0
+	cfg, _, err := preparePlatformConfigWithStatus(`mixed-port: 0
 mode: rule
 log-level: silent
 dns:
