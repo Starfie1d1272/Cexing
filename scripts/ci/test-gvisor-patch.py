@@ -18,11 +18,12 @@ original = (
     "\treturn (stat.Mode & unix.S_IFSOCK) == unix.S_IFSOCK, nil\n"
     "}\n"
 )
+padding = "// padding\n" * 472
 with tempfile.TemporaryDirectory() as directory:
     root_path = Path(directory)
     target = root_path / "pkg/tcpip/link/fdbased/endpoint.go"
     target.parent.mkdir(parents=True)
-    target.write_text(original)
+    target.write_text(padding + original)
     subprocess.check_call(
         [
             "patch",
@@ -38,7 +39,7 @@ with tempfile.TemporaryDirectory() as directory:
         stdout=subprocess.DEVNULL,
     )
     patched = target.read_text()
-    expected = original.replace(
+    expected = padding + original.replace(
         '\tif err := unix.Fstat(fd, &stat); err != nil {\n',
         '\tif err := unix.Fstat(fd, &stat); err != nil {\n'
         "\t\tif err == unix.EPERM {\n"
@@ -47,7 +48,7 @@ with tempfile.TemporaryDirectory() as directory:
     )
     assert patched == expected, patched
     assert "return false, nil" in patched and "return false, fmt.Errorf" in patched
-    target.write_text(original.replace("\tvar stat unix.Stat_t\n", "\tvar stat unix.Stat_t // unexpected upstream change\n"))
+    target.write_text(padding + original.replace("\tvar stat unix.Stat_t\n", "\tvar stat unix.Stat_t // unexpected upstream change\n"))
     drift = subprocess.run(
         [
             "patch",
