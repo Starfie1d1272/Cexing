@@ -15,7 +15,9 @@ BINDING = (
     "//go:linkname newMihomoControllerRouter github.com/metacubex/mihomo/hub/route.router\n"
     "func newMihomoControllerRouter(bool, string, string, route.Cors) *chi.Mux"
 )
-SIGNATURE = "func router(isDebug bool, secret string, dohServer string, cors Cors) *chi.Mux"
+SIGNATURE = (
+    "func router(isDebug bool, secret string, dohServer string, cors Cors) *chi.Mux"
+)
 
 
 def require(condition, message):
@@ -39,8 +41,7 @@ def check(module, source, binding, expected):
         "Controller CORS type drift",
     )
     require(
-        'r.Use(authentication(secret))' in text
-        and 'if secret != ""' in text,
+        "r.Use(authentication(secret))" in text and 'if secret != ""' in text,
         "Controller authentication structure drift",
     )
     require(

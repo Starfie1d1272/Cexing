@@ -150,9 +150,7 @@ def apply(cache):
             "upstream": identity,
             "patch": item["patch"],
             "patchSha256": file_digest(patch_path),
-            "files": {
-                name: file_digest(directory / name) for name in item["files"]
-            },
+            "files": {name: file_digest(directory / name) for name in item["files"]},
         }
         state["originals"] = state.get("originals", {})
         state["originals"][item["name"]] = {
@@ -208,9 +206,7 @@ def record(cache, library):
         "patches": state["patches"],
         "librarySha256": file_digest(library),
         "headerSha256": file_digest(library.with_suffix(".h")),
-        "inputs": {
-            name: file_digest(ROOT / name) for name in FIXED_INPUTS
-        },
+        "inputs": {name: file_digest(ROOT / name) for name in FIXED_INPUTS},
     }
     identity["inputs"].update(
         {
@@ -228,7 +224,9 @@ def record(cache, library):
 
 def main():
     if len(sys.argv) < 2:
-        raise SystemExit("Usage: prepare-core-patches.py <GOMODCACHE> [record <lib>|restore]")
+        raise SystemExit(
+            "Usage: prepare-core-patches.py <GOMODCACHE> [record <lib>|restore]"
+        )
     os.chdir(CORE)
     cache = Path(sys.argv[1]).resolve()
     actual = Path(run(["go", "env", "GOMODCACHE"]).strip()).resolve()

@@ -86,7 +86,9 @@ while text.strip():
         if is_linked:
             missing.append(obj["Path"])
         else:
-            graph_without_notice.append({"path": obj["Path"], "version": obj["Version"]})
+            graph_without_notice.append(
+                {"path": obj["Path"], "version": obj["Version"]}
+            )
     elif all("/" in n["name"] for n in notices):
         nested_only.append(obj["Path"])
     modules.append(
