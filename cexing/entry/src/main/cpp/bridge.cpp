@@ -41,7 +41,7 @@ static MihomoStartTunFn gStartTun = nullptr;
 static MihomoStopFn gStop = nullptr;
 static MihomoFreeFn gFree = nullptr;
 static std::mutex gMutex;
-static Status gStatus = {false, "libmihomo.so", "", 0, 0};
+static std::string gLastError;
 static bool gStderrRedirected = false;
 
 enum class Op { Init, StartTun, Stop };
@@ -79,9 +79,8 @@ static bool ensureLoaded() {
     void *h = dlopen("libmihomo.so", RTLD_NOW | RTLD_GLOBAL);
     if (h == nullptr) {
         const char *err = dlerror();
-        gStatus.lastError = err != nullptr ? err : "unknown dlopen error";
-        gStatus.loaded = false;
-        VPN_LOGE("dlopen libmihomo.so failed: %{public}s", gStatus.lastError.c_str());
+        gLastError = err != nullptr ? err : "unknown dlopen error";
+        VPN_LOGE("dlopen libmihomo.so failed: %{public}s", gLastError.c_str());
         return false;
     }
     gHandle = h; // Retain even on dlsym failure: dlopen may have started Go runtime.
@@ -91,15 +90,13 @@ static bool ensureLoaded() {
     gFree = reinterpret_cast<MihomoFreeFn>(dlsym(h, "mihomoFree"));
     if (gInit == nullptr || gStartTun == nullptr || gStop == nullptr || gFree == nullptr) {
         const char *err = dlerror();
-        gStatus.lastError =
+        gLastError =
             std::string("dlsym failed: ") + (err != nullptr ? err : "symbol not found");
-        gStatus.loaded = false;
         // Keep the handle and failed status; later requests must not reload it.
-        VPN_LOGE("%{public}s", gStatus.lastError.c_str());
+        VPN_LOGE("%{public}s", gLastError.c_str());
         return false;
     }
-    gStatus.loaded = true;
-    gStatus.lastError = "";
+    gLastError.clear();
     VPN_LOGI("libmihomo.so loaded");
     return true;
 }
@@ -151,7 +148,7 @@ static bool ensureWorker() {
         return true;
     }
     if (pthread_create(&gWorker, nullptr, workerMain, nullptr) != 0) {
-        gStatus.lastError = "pthread_create failed";
+        gLastError = "pthread_create failed";
         VPN_LOGE("bridge worker pthread_create failed");
         return false;
     }
@@ -166,14 +163,12 @@ static std::string submit(const std::shared_ptr<Job> &job) {
         std::lock_guard<std::mutex> lock(gMutex);
         redirectStderrOnce(job->op == Op::Init ? job->arg : "");
         if (!ensureLoaded()) {
-            gStatus.failCount++;
-            return gStatus.lastError;
+            return gLastError;
         }
     }
     if (!ensureWorker()) {
         std::lock_guard<std::mutex> lock(gMutex);
-        gStatus.failCount++;
-        return gStatus.lastError;
+        return gLastError;
     }
     {
         std::lock_guard<std::mutex> lock(gQueueMutex);
@@ -191,15 +186,7 @@ std::string Init(const std::string &homeDir) {
     auto job = std::make_shared<Job>();
     job->op = Op::Init;
     job->arg = homeDir;
-    std::string err = submit(job);
-    {
-        std::lock_guard<std::mutex> lock(gMutex);
-        gStatus.callCount++;
-        if (!err.empty()) {
-            gStatus.failCount++;
-        }
-    }
-    return err;
+    return submit(job);
 }
 
 std::string StartTun(int fd, const std::string &configJson, const std::string &overridesJson) {
@@ -209,10 +196,9 @@ std::string StartTun(int fd, const std::string &configJson, const std::string &o
     int goFd = dup(fd);
     if (goFd < 0) {
         std::lock_guard<std::mutex> lock(gMutex);
-        gStatus.failCount++;
-        gStatus.lastError = "dup(tun fd) failed";
+        gLastError = "dup(tun fd) failed";
         VPN_LOGE("dup(tun fd %{public}d) failed: %{public}d", fd, errno);
-        return gStatus.lastError;
+        return gLastError;
     }
     auto job = std::make_shared<Job>();
     job->op = Op::StartTun;
@@ -225,33 +211,13 @@ std::string StartTun(int fd, const std::string &configJson, const std::string &o
         // New 失败也不关闭），由这里回收，避免泄漏
         close(goFd);
     }
-    {
-        std::lock_guard<std::mutex> lock(gMutex);
-        gStatus.callCount++;
-        if (!err.empty()) {
-            gStatus.failCount++;
-        }
-    }
     return err;
 }
 
 std::string Stop() {
     auto job = std::make_shared<Job>();
     job->op = Op::Stop;
-    std::string err = submit(job);
-    {
-        std::lock_guard<std::mutex> lock(gMutex);
-        gStatus.callCount++;
-        if (!err.empty()) {
-            gStatus.failCount++;
-        }
-    }
-    return err;
-}
-
-Status GetStatus() {
-    std::lock_guard<std::mutex> lock(gMutex);
-    return gStatus;
+    return submit(job);
 }
 
 } // namespace bridge

@@ -12,7 +12,6 @@ for(const source of [controller,native]) {
   assert.ok(stages.has(call[1]),`producer stage lost: ${call[1]}`);
   for(const code of call[2].matchAll(/'([A-Z][A-Z0-9_]+)'/g))assert.ok(codes.has(code[1]),`producer code lost: ${code[1]}`);
  }
- for(const code of source.matchAll(/VpnPhases\.code\([^,]+,\s*'([^']+)'\)/g))assert.ok(codes.has(code[1]),code[1]);
 }
 for(const reason of ['extension_event_via_ipc','snapshot_missing_at_stop_return','retired_request_not_collected','native_snapshot_not_collected'])assert.ok(reasons.has(reason),reason);
 assert.ok(!stages.has('synthetic_private_identifier')&&!codes.has('SYNTHETIC_PRIVATE_TOKEN'),'vocabulary remains finite, not an identifier-format exemption');

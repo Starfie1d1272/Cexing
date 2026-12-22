@@ -5,7 +5,6 @@
  *   initCore(homeDir: string) -> Promise<string>    初始化，resolve 错误串或空串
  *   startTun(fd: number, configJson: string, overridesJson?: string) -> Promise<string>
  *   stopCore() -> Promise<void>
- *   getBridgeStatus() -> BridgeStatus
  *
  * 安全说明: 所有进 Go 的调用最终都进入 bridge 的专用 worker 线程，与调用线程
  * 无关，因此经 napi async work 在任何线程发起都是安全的（鸿蒙 musl TLS 限制）。
@@ -161,32 +160,12 @@ napi_value StopCore(napi_env env, napi_callback_info info) {
     return promise;
 }
 
-napi_value GetBridgeStatus(napi_env env, napi_callback_info info) {
-    bridge::Status st = bridge::GetStatus();
-    napi_value obj;
-    napi_create_object(env, &obj);
-    napi_value v;
-    napi_get_boolean(env, st.loaded, &v);
-    napi_set_named_property(env, obj, "loaded", v);
-    napi_create_string_utf8(env, st.libPath.c_str(), NAPI_AUTO_LENGTH, &v);
-    napi_set_named_property(env, obj, "libPath", v);
-    napi_create_string_utf8(env, st.lastError.c_str(), NAPI_AUTO_LENGTH, &v);
-    napi_set_named_property(env, obj, "lastError", v);
-    napi_create_int64(env, st.callCount, &v);
-    napi_set_named_property(env, obj, "callCount", v);
-    napi_create_int64(env, st.failCount, &v);
-    napi_set_named_property(env, obj, "failCount", v);
-    return obj;
-}
-
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
         {"initCore", nullptr, InitCore, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"startTun", nullptr, StartTun, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"stopCore", nullptr, StopCore, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"getBridgeStatus", nullptr, GetBridgeStatus, nullptr, nullptr, nullptr, napi_default,
-         nullptr},
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
     VPN_LOGI("cexing core bridge napi module registered");

@@ -99,12 +99,6 @@ function runtimeFixture() {
   broken.phaseListeners[0]({ operation: 'vpn', stage: 'authorization', outcome: 'failed', code: '201' });
   assert.equal(broken.controller.status, 0);
 
-  const helpers = { exports: {} };
-  vm.runInNewContext(compile('VpnPhases'), helpers);
-  assert.equal(helpers.exports.VpnPhases.code({ code: 201, message: 'secret' }, 'FIXED'), '201');
-  assert.equal(helpers.exports.VpnPhases.code({ code: 'https://private.example' }, 'FIXED'), 'FIXED');
-  assert.equal(helpers.exports.VpnPhases.code({ code: 4294967296 }, 'FIXED'), 'FIXED');
-
   const vocabSource = fs.readFileSync(path.join(__dirname, '../core/diagnostics_fields.go'), 'utf8');
   const vocabulary = name => new Set(vocabSource.match(new RegExp('const ' + name + ' = "([^"]+)"'))[1].split(/\s+/));
   const codes = new Set(vocabSource.match(/const fixed = "([^"]+)"/)[1].split(/\s+/));

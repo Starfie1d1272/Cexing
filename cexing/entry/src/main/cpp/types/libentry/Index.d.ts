@@ -1,11 +1,3 @@
-export interface BridgeStatus {
-  loaded: boolean;
-  libPath: string;
-  lastError: string;
-  callCount: number;
-  failCount: number;
-}
-
 /**
  * 初始化 mihomo 内核（homeDir 为应用 filesDir）。
  * resolve 值为错误串，空串表示成功。
@@ -21,6 +13,3 @@ export const startTun: (fd: number, configJson: string, overridesJson?: string) 
 
 /** 停止内核（关 TUN 与全部 listener）。 */
 export const stopCore: () => Promise<void>;
-
-/** 桥接层状态（库是否加载、调用计数等）。 */
-export const getBridgeStatus: () => BridgeStatus;

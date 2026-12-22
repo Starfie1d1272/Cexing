@@ -10,21 +10,11 @@
 
 namespace bridge {
 
-struct Status {
-    bool loaded;         // libmihomo.so 是否已加载
-    std::string libPath; // 库路径（dlopen 名称）
-    std::string lastError;
-    long long callCount;
-    long long failCount;
-};
-
 // Init/StartTun/Stop 都经专用 worker 线程进入 Go（鸿蒙 musl 主线程 TLS 布局不同，
 // 主线程直进 Go c-shared 会 SIGSEGV）。返回错误串，空串 = 成功。
-// GetStatus 只读取 C++ 侧加载状态。
 std::string Init(const std::string &homeDir);
 std::string StartTun(int fd, const std::string &configJson, const std::string &overridesJson);
 std::string Stop();
-Status GetStatus();
 
 } // namespace bridge
 
