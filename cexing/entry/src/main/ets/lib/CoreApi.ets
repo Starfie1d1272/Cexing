@@ -22,14 +22,12 @@ export interface ControllerAccess {
   secret: string;
 }
 
-export type ControllerCheck = 'reachable' | 'credentials' | 'authorization' | 'failed';
-
 export interface ControllerUiStatus {
   available: boolean;
   error: string;
 }
 
-export type ManagedStrategy = 'original' | 'smart';
+export type ManagedStrategy = 'smart';
 export type ManagedAiStatus = 'auto' | 'fixed' | 'paused' | 'needs_selection' | 'not_applicable';
 
 export interface ManagedStatus {
@@ -153,25 +151,6 @@ export namespace CoreApi {
     } catch (_) { return null; }
   }
 
-  /** User diagnosis retains a safe failure category, never response bodies or credentials. */
-  export async function checkController(): Promise<ControllerCheck> {
-    const access = getControllerAccess();
-    if (access === null) { return 'credentials'; }
-    const req = http.createHttp();
-    try {
-      const response = await req.request(access.httpBase + '/version', {
-        method: http.RequestMethod.GET,
-        header: { 'Authorization': `Bearer ${access.secret}` },
-        connectTimeout: 4000, readTimeout: 4000
-      });
-      if (response.responseCode === 401 || response.responseCode === 403) { return 'authorization'; }
-      if (response.responseCode !== 200) { return 'failed'; }
-      const version = JSON.parse(typeof response.result === 'string' ? response.result : JSON.stringify(response.result)) as Record<string, string>;
-      return typeof version['version'] === 'string' && version['version'].length > 0 ? 'reachable' : 'failed';
-    } catch (_) { return 'failed'; }
-    finally { req.destroy(); }
-  }
-
   export async function isAlive(): Promise<boolean> {
     return (await request(http.RequestMethod.GET, '/version')) !== null;
   }
@@ -268,7 +247,7 @@ export namespace CoreApi {
       const parsed = JSON.parse(result) as Record<string, Object>;
       const strategy = parsed['strategy'];
       const aiStatus = parsed['aiStatus'];
-      if ((strategy !== 'original' && strategy !== 'smart') ||
+      if (strategy !== 'smart' ||
         (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
           aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable')) {
         return null;

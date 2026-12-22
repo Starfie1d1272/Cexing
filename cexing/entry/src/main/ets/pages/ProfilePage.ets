@@ -52,7 +52,6 @@ export struct ProfilePage {
   @State exporting: boolean = false;
   private exportGeneration: number = 0;
   @State updateFeedback: Record<string, string> = {};
-  @State updateTimes: Record<string, number> = {};
   private sharedFileUri: string = '';
   private externalImport: ProfileImportCandidate | null = null;
   private importGeneration: number = 0;
@@ -197,16 +196,14 @@ export struct ProfilePage {
     this.profiles = ProfileStore.list(context);
     this.metas = ProfileStore.getMeta(context);
     const feedback: Record<string, string> = {};
-    const times: Record<string, number> = {};
     for (const p of this.profiles) {
       if (!this.isUrlProfile(p.file)) { continue; }
       try {
         const state = ProfileStore.updateState(context, p.file);
-        times[p.file] = Math.max(state.succeededAt, (this.metas[p.file]?.updatedAt ?? 0) * 1000);
         if (state.failedAt > state.succeededAt) { feedback[p.file] = UiText.get($r('app.string.profile_auto_failed')); }
       } catch (_) { feedback[p.file] = UiText.get($r('app.string.profile_update_unavailable')); }
     }
-    this.updateFeedback = feedback; this.updateTimes = times;
+    this.updateFeedback = feedback;
     if (this.selectedFile.length > 0 && !this.profiles.some((p: ProfileMeta) => p.file === this.selectedFile)) {
       this.selectedFile = '';
       if (this.detailOnTop()) { this.navStack.pop(); }

@@ -29,6 +29,12 @@ const dirs = new Set();
 const fds = new Map();
 let nextFd = 1;
 let uuid = 0;
+const exactBytes = s => {
+  const b = Buffer.from(s, 'utf8');
+  const out = new Uint8Array(b.length);
+  out.set(b);
+  return out;
+};
 
 const io = {
   OpenMode: { READ_WRITE: 1, CREATE: 2, TRUNC: 4 },
@@ -38,6 +44,10 @@ const io = {
   writeSync: (fd, buf) => { const entry = fds.get(fd); entry.chunks.push(Buffer.from(buf)); return buf.byteLength; },
   fsyncSync: () => {},
   closeSync: f => { const entry = fds.get(f.fd); fds.delete(f.fd); files.set(entry.path, Buffer.concat(entry.chunks)); },
+  open: async p => { const fd = nextFd++; fds.set(fd, { path: p, chunks: [] }); return { fd }; },
+  write: async (fd, buf) => { const entry = fds.get(fd); entry.chunks.push(Buffer.from(buf)); return buf.byteLength; },
+  fsync: async () => {},
+  close: async f => { const entry = fds.get(f.fd); fds.delete(f.fd); files.set(entry.path, Buffer.concat(entry.chunks)); },
   moveFileSync: (from, to) => { files.set(to, files.get(from)); files.delete(from); },
   readTextSync: p => files.get(p).toString('utf8'),
   unlinkSync: p => files.delete(p),
@@ -51,7 +61,7 @@ const modules = {
   '@kit.ArkTS': {
     util: {
       generateRandomUUID: () => `uuid-${++uuid}`,
-      TextEncoder: { create: () => ({ encodeInto: s => new Uint8Array(Buffer.from(s, 'utf8')) }) },
+      TextEncoder: { create: () => ({ encodeInto: exactBytes }) },
       TextDecoder: { create: () => ({ decodeToString: b => Buffer.from(b).toString('utf8') }) },
     },
   },
@@ -72,6 +82,7 @@ const sandbox = { exports: {}, require: id => modules[id], console, Buffer, Uint
 vm.runInNewContext(compiled, sandbox);
 const { ProfileStore } = sandbox.exports;
 
+(async () => {
 const ctx = { filesDir: '/sandbox' };
 // Seed legacy v1 directory to ensure v2 ignores it completely.
 dirs.add('/sandbox/profiles');
@@ -80,7 +91,7 @@ assert.equal(ProfileStore.list(ctx).length, 0);
 
 const v1 = 'proxies:\n  - {name: n1, type: direct}\n';
 const v2 = 'proxies:\n  - {name: n2, type: direct}\n';
-const name = ProfileStore.importContent(ctx, 'test', v1);
+const name = await ProfileStore.importContentAsync(ctx, 'test', v1);
 assert.equal(name, 'test.yaml');
 assert.equal(ProfileStore.getActiveFile(ctx), 'test.yaml');
 assert.ok(files.has('/sandbox/profiles-v2/items/test.yaml'));
@@ -90,9 +101,13 @@ assert.equal(files.has('/sandbox/profiles/legacy.yaml'), true, 'legacy v1 file m
 // Mark verified -> saves LKG; update -> keeps verified LKG while candidate is unverified.
 ProfileStore.markVerified(ctx, 'test.yaml');
 assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml.lkg').toString('utf8'), v1);
-ProfileStore.updateProfileContent(ctx, 'test.yaml', v2);
+ProfileStore.commitDownloaded(ctx, 'test.yaml', {
+  content: v2,
+  meta: { origin: '', sub: { upload: 0, download: 0, total: 0, expire: 0 }, updatedAt: 1 }
+});
 assert.equal(ProfileStore.list(ctx)[0].verified, false);
 assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml').toString('utf8'), v2);
 assert.equal(files.get('/sandbox/profiles-v2/items/test.yaml.lkg').toString('utf8'), v1);
 
 console.log('PASS: profiles-v2 isolation, atomic replace, LKG preservation, and zero UI libentry.so');
+})().catch(error => { console.error(error); process.exitCode = 1; });

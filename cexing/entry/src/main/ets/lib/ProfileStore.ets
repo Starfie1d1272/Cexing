@@ -454,16 +454,6 @@ export namespace ProfileStore {
     Logger.info(TAG, `profile ${file} replaced (${rec.size} bytes, verified=${verified})`);
   }
 
-  export function updateProfileContent(context: common.Context, file: string, content: string): void {
-    const idx = readIndex(context);
-    const prev = idx.profiles[file]?.meta ?? localImportMeta();
-    replaceProfileContent(context, file, content, {
-      origin: prev.origin,
-      sub: prev.sub,
-      updatedAt: Math.floor(Date.now() / 1000)
-    }, false);
-  }
-
   export function commitDownloaded(context: common.Context, file: string, candidate: DownloadedProfile): void {
     replaceProfileContent(context, file, candidate.content, candidate.meta, false);
   }
@@ -565,34 +555,6 @@ export namespace ProfileStore {
     return file;
   }
 
-  function save(context: common.Context, name: string, content: string, meta: ProfileMetaExt): string {
-    const file = allocateFileName(context, name);
-    pendingImports.push(file);
-    try {
-      const target = itemPath(context, file);
-      atomicText(target, content);
-      const size = util.TextEncoder.create('utf-8').encodeInto(content).byteLength;
-      const idx = readIndex(context);
-      const id = util.generateRandomUUID(true);
-      idx.profiles[file] = {
-        name: file.replace(/\.(yaml|yml)$/i, ''),
-        meta: meta,
-        verified: false,
-        hasLkg: false,
-        size: size,
-        mtime: Math.floor(Date.now() / 1000),
-        updateState: { id: id, attemptedAt: 0, succeededAt: 0, failedAt: 0, retryAt: 0 },
-        aiPolicy: { mode: 'auto' },
-        manualOnlyProxies: []
-      };
-      if (idx.active.length === 0) { idx.active = file; }
-      writeIndex(context, idx);
-      return file;
-    } finally {
-      pendingImports = pendingImports.filter((f: string) => f !== file);
-    }
-  }
-
   async function saveAsync(context: common.Context, name: string, content: string, meta: ProfileMetaExt,
     current?: () => boolean): Promise<string> {
     checkImport(current);
@@ -683,16 +645,6 @@ export namespace ProfileStore {
     finally {
       try { req?.destroy(); } catch (_) { Logger.warn(TAG, 'stage=request kind=network status=0'); }
     }
-  }
-
-  export function importContent(context: common.Context, name: string, content: string): string {
-    let stage = 'validate';
-    try {
-      const clean = sanitizeConfigContent(content);
-      validateConfigLight(clean);
-      stage = 'prepare';
-      return save(context, name, clean, localImportMeta());
-    } catch (error) { throw ImportFailures.from(error as Error, stage); }
   }
 
   export async function importContentAsync(context: common.Context, name: string, content: string,

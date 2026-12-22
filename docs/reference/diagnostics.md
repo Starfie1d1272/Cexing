@@ -9,21 +9,22 @@
 - `initialize(context)` 读取已有事件并生成环境快照，相同 `filesDir` 重复调用幂等。
 - `observe(context)` 订阅 `VpnController.onChanged`，把状态变化与最近启动失败记录为 `operation=vpn` 事件；返回释放函数，页面或 Ability 重建由 `AppRuntime` 持有并释放。
 - `record(context, phase)` 追加事件并截断到最近 128 条。
-- `check(context, kind, proxy)` 在 Connected 且配置代次/流量会话未变化时执行：`controller` 调用认证 `GET /version`；`dns`、`connection`、`delay` 调用认证 `POST /ohos/diagnostics/check`；`bandwidth` 固定返回跳过，不自动启动大流量测试。请求前后核对会话，迟到结果标记为取消；非 200 响应保留凭据缺失、授权失败或 HTTP 状态等固定阶段。当前诊断页未接线代理选择列表，`proxy` 默认为空。
+- `check(context, kind, proxy)` 在 Connected 且配置代次/流量会话未变化时执行：`controller` 调用认证 `GET /version`；`dns`、`connection`、`delay` 调用认证 `POST /ohos/diagnostics/check`；`bandwidth` 固定返回跳过，不自动启动大流量测试。请求前后核对会话，迟到结果标记为取消；非 200 响应保留凭据缺失、授权失败或 HTTP 状态等固定阶段。诊断页不提供代理选择列表，调用时使用默认空代理参数。
 - `exportBundle(context)` 生成 `cexing-support-bundle/1` JSON，写入 `cacheDir/cexing-support.json`，内容为 `schema`、`exportedAt`、`environment`（应用版本、系统/SDK、设备与允许的设置偏好，标明为偏好而非运行时确认）、`events`（上述最多 128 条）与 `runtime`（Connected 时读取 `/version`，否则为 `offline_or_unavailable`）。导出不触发任何网络检查。
 
-诊断页的保存/分享流程在导出后调用 `DiagnosticsBundleView.facts` 生成展示摘要。当前该解析器仍要求旧 Go 支持包字段 `sources`，而 UI 导出器已改为 `environment/events/runtime`，两者尚未统一；在该回归修复前，导出后展示摘要可能返回“导出失败”，文件生成逻辑本身已完成。涉及字段的调整列入后续变更，不在清理中改变行为。
+诊断页的保存/分享流程在导出后调用 `DiagnosticsBundleView.facts` 校验当前协议（不超过 1 MiB，且 `schema`、`exportedAt`、`events`、`environment`、`runtime` 类型有效）并生成摘要：导出时间、事件条数、运行状态（`runtime.version` 缺失时显示离线/不可用）、应用版本与系统版本。非法或超限包按导出失败处理；文件生成本身不触发网络检查。
 
 ## Go 内核诊断存储
 
 Go 内核的 `diagnosticStore` 仍用于：
 
 - 内核日志事件与失败的拨号/DNS/启动/重载记录（`kernelDiagnostic`、`kernelDiagnosticLog`），并在 `/ohos/diagnostics/check` 中保存 DNS、连接与延迟检查记录。
-- 普通日志与诊断字段脱敏：进程内维护脱敏字典，登记运行中与历史配置中的敏感值；容量上限为 16384 个值或 8 MiB，满额后省略自由文本，不影响结构化阶段/错误码。日志、错误原因链、端点、节点名与凭据在落盘前脱敏，名称/端点用私有安装密钥关联，导出时再加盐，不导出密钥。字段采用白名单/数值范围，未知值只保留关联 identity。
-- 内核 journal 按 host/kernel 两条流分开存储，每进程首次写入时轮转 current/previous/older 三个会话；每个 journal 最多 256 条和 192 KiB，写入使用 0600 临时文件、fsync 与原子 rename。允许的代表性事件与检查结果由 `core/diagnostics_*.go` 定义。
-- Go 侧 `diagnosticBundle(home)` 可生成包含 host/kernel 分源、省略计数与检查覆盖的支持包，但当前没有 NAPI/UI 调用路径，仅由 Go 回归测试覆盖；UI 诊断页实际使用上面的本地 `DiagnosticsService` 导出。字段与展示器统一前，不应把 Go bundle 当作当前真机导出契约。
+- 普通日志与诊断字段脱敏：进程内维护脱敏字典，登记运行中与历史配置中的敏感值；容量上限为 16384 个值或 8 MiB，满额后省略自由文本，不影响结构化阶段/错误码。日志、错误原因链、端点、节点名与凭据在落盘前脱敏，名称/端点用私有安装密钥关联，不导出密钥。字段采用白名单/数值范围，未知值只保留关联 identity。
+- 内核 journal 每进程首次写入时轮转 current/previous/older 三个会话；每个 journal 最多 256 条和 192 KiB，写入使用 0600 临时文件、fsync 与原子 rename。允许的代表性事件与检查结果由 `core/diagnostics_*.go` 定义。
 
-日志与诊断不采集成功流量或一般 Mihomo 浏览日志；原始 `mihomo.log`、系统 hilog 与订阅侧车文件不自动作为附件。字段词表在 `core/diagnostics_fields.go`，未列入的阶段、原因或错误码记为 `unknown` 并保存包内关联 identity，不允许通过“符合标识符格式”传入任意明文。
+支持包只在 UI 进程由 `DiagnosticsService` 生成，Go 侧不保留第二套导出路径；`diagnosticStore` 只承担内核日志、检查记录、脱敏与持久化。
+
+日志与诊断不采集成功流量或一般 Mihomo 浏览日志；原始 `mihomo.log`、系统 hilog 与订阅侧车文件不自动作为附件。字段词表在 `core/diagnostics_fields.go`，未列入的阶段、原因或错误码记为 `unknown` 并保存关联 identity，不允许通过“符合标识符格式”传入任意明文。
 
 ## 检查范围
 

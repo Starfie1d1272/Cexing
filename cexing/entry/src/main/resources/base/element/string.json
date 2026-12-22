@@ -385,10 +385,6 @@
       "value": "Check evidence could not be saved. Retry export"
     },
     {
-      "name": "diag_proxy_unavailable",
-      "value": "Test proxies unavailable. Connect and retry"
-    },
-    {
       "name": "diag_preparing_export",
       "value": "Preparing support bundle…"
     },
@@ -477,6 +473,42 @@
       "value": "Save support bundle"
     },
     {
+      "name": "diag_tools_more",
+      "value": "More tools"
+    },
+    {
+      "name": "diag_tools_less",
+      "value": "Show fewer tools"
+    },
+    {
+      "name": "diag_fact_exported_at",
+      "value": "Exported at: %s"
+    },
+    {
+      "name": "diag_fact_event_count",
+      "value": "Events: %d"
+    },
+    {
+      "name": "diag_fact_runtime",
+      "value": "Runtime: %s"
+    },
+    {
+      "name": "diag_fact_runtime_offline",
+      "value": "Offline / unavailable"
+    },
+    {
+      "name": "diag_fact_app_version",
+      "value": "App version: %s"
+    },
+    {
+      "name": "diag_fact_os_version",
+      "value": "System version: %s"
+    },
+    {
+      "name": "diag_fact_unknown",
+      "value": "Unknown"
+    },
+    {
       "name": "diag_title_connection",
       "value": "Proxy connection"
     },
@@ -517,58 +549,6 @@
       "value": "Check result unconfirmed. Save a support bundle"
     },
     {
-      "name": "diag_fact_host",
-      "value": "App"
-    },
-    {
-      "name": "diag_fact_kernel",
-      "value": "Kernel"
-    },
-    {
-      "name": "diag_fact_current",
-      "value": "Current session"
-    },
-    {
-      "name": "diag_fact_previous",
-      "value": "Previous session"
-    },
-    {
-      "name": "diag_fact_older",
-      "value": "Older session"
-    },
-    {
-      "name": "diag_fact_no_evidence",
-      "value": "No retained evidence"
-    },
-    {
-      "name": "diag_fact_missing",
-      "value": "No evidence retained for this session; first use or rotation possible"
-    },
-    {
-      "name": "diag_fact_invalid",
-      "value": "Evidence file damaged or over limit"
-    },
-    {
-      "name": "diag_fact_unreadable",
-      "value": "Evidence unavailable"
-    },
-    {
-      "name": "diag_fact_environment",
-      "value": "App environment snapshot incomplete"
-    },
-    {
-      "name": "diag_fact_version",
-      "value": "Effective configuration version unconfirmed"
-    },
-    {
-      "name": "diag_fact_retention",
-      "value": "Each source retains current and two prior process sessions; older evidence may be rotated."
-    },
-    {
-      "name": "diag_fact_bandwidth",
-      "value": "Bandwidth testing must be started separately; this page only performs low-traffic checks."
-    },
-    {
       "name": "diag_last_failure",
       "value": "Last startup failure: %s"
     },
@@ -583,30 +563,6 @@
     {
       "name": "diag_failed",
       "value": "Check failed%s. Save a support bundle"
-    },
-    {
-      "name": "diag_fact_label",
-      "value": "%s · %s"
-    },
-    {
-      "name": "diag_fact_line",
-      "value": "%s: %s"
-    },
-    {
-      "name": "diag_fact_count",
-      "value": "%s: %d records"
-    },
-    {
-      "name": "diag_fact_losses",
-      "value": "%s: %d dropped, %d export omissions, %d write failures, %d unpersisted, %d rate-limited"
-    },
-    {
-      "name": "diag_fact_checks",
-      "value": "%s: %d check records retained"
-    },
-    {
-      "name": "diag_fact_no_checks",
-      "value": "%s: no retained results; cannot infer whether the check ran"
     },
     {
       "name": "diag_connecting",
@@ -1207,10 +1163,6 @@
     {
       "name": "profile_exporting",
       "value": "Exporting…"
-    },
-    {
-      "name": "failure_recovery_restart",
-      "value": "Backup restore is unconfirmed. Reopen the app before retrying."
     },
     {
       "name": "home_panel_actions",

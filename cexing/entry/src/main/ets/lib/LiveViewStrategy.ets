@@ -8,9 +8,8 @@ export namespace LiveViewStrategy {
   }
 
   /** Display preference only. Never infer an exit from now or write a selection. */
-  export function choose(proxies: Record<string, ProxyInfo>, requested: string): string {
+  export function choose(proxies: Record<string, ProxyInfo>): string {
     const available = groups(proxies);
-    if (requested.length > 0) { return available.includes(requested) ? requested : ''; }
     return available.find((name: string) => name !== 'GLOBAL') ?? '';
   }
 

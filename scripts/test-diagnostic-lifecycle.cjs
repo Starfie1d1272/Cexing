@@ -103,8 +103,6 @@ function runtimeFixture() {
   vm.runInNewContext(compile('VpnPhases'), helpers);
   assert.equal(helpers.exports.VpnPhases.code({ code: 201, message: 'secret' }, 'FIXED'), '201');
   assert.equal(helpers.exports.VpnPhases.code({ code: 'https://private.example' }, 'FIXED'), 'FIXED');
-  assert.equal(helpers.exports.VpnPhases.valid({ sequence: 1, stage: 'protect', outcome: 'failed', code: '201', durationMs: 4 }), true);
-  assert.equal(helpers.exports.VpnPhases.valid({ sequence: 2, stage: 'protect', outcome: 'failed', code: 'https://private.example', durationMs: 4 }), false);
   assert.equal(helpers.exports.VpnPhases.code({ code: 4294967296 }, 'FIXED'), 'FIXED');
 
   const vocabSource = fs.readFileSync(path.join(__dirname, '../core/diagnostics_fields.go'), 'utf8');

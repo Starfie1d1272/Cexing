@@ -39,7 +39,7 @@ assert.equal(f.cold(),true);
 await f.settings.save({},f.settings.load({}), ['ipv6']);
 assert.equal(f.cold(),true);
 // Every enable write and flush stage, with one-shot and continuing failure.
-for (const kind of ['put','flush']) for (const stage of kind === 'put' ? [1,14,15,16,17] : [1,2,3]) for (const persistent of [false,true]) {
+for (const kind of ['put','flush']) for (const stage of kind === 'put' ? [1,13,14,15,16] : [1,2,3]) for (const persistent of [false,true]) {
   f = fixture();
   f.fail({[kind]:stage, [kind === 'put' ? 'persistentPut' : 'persistentFlush']:persistent});
   await assert.rejects(() => f.settings.setAllowLan({},true));
@@ -51,7 +51,7 @@ for (const kind of ['put','flush']) for (const stage of kind === 'put' ? [1,14,1
 }
 // Durable previous consent must remain visibly possible after failed revocation.
 // A new VM represents the app or VPN Extension with a distinct Preferences cache.
-for (const kind of ['put','flush']) for (const stage of kind === 'put' ? [1,14,15,16] : [1]) for (const persistent of [false,true]) {
+for (const kind of ['put','flush']) for (const stage of kind === 'put' ? [1,13,14,15] : [1]) for (const persistent of [false,true]) {
   f = fixture(); await f.settings.setAllowLan({},true);
   f.fail({[kind]:stage, [kind === 'put' ? 'persistentPut' : 'persistentFlush']:persistent});
   await assert.rejects(() => f.settings.setAllowLan({},false));
@@ -64,7 +64,7 @@ for (const kind of ['put','flush']) for (const stage of kind === 'put' ? [1,14,1
 console.log('PASS: separate cache/disk and process VMs; every enable/revoke put/flush stage, continuing failure, prior-consent warning and durable retry');
 
 // Ordinary batches must report every failure, restore cached reads and survive a fresh process.
-for (const kind of ['put', 'flush']) for (const stage of kind === 'put' ? [1, 5, 14, 15, 20, 27] : [1]) {
+for (const kind of ['put', 'flush']) for (const stage of kind === 'put' ? [1, 5, 13, 14, 20, 26] : [1]) {
   f = fixture();
   const s = f.settings.load({}); s.ipv6 = true; s.mixedPort = 9090;
   f.fail({ [kind]: stage });

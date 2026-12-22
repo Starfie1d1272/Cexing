@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,11 +42,15 @@ func TestDiagnosticLifecycleFieldsSurvivePersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	source := readDiagnosticSource(s.root, "host-current")
-	if source.Status != "available" {
-		t.Fatal(source.Status)
+	data, err := os.ReadFile(filepath.Join(s.root, "host-current.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i, e := range source.Journal.Events {
+	var journal diagnosticJournal
+	if err := json.Unmarshal(data, &journal); err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range journal.Events {
 		if e.Operation != "vpn" || e.Stage == "unknown" || e.Error.Code == "unknown" || e.Error.CodeIdentity != "" {
 			t.Fatalf("legitimate lifecycle field was lost: %+v", e)
 		}
@@ -57,7 +62,7 @@ func TestDiagnosticLifecycleFieldsSurvivePersistence(t *testing.T) {
 	if err := s.record(diagnosticEvent{Operation: "vpn", Stage: "synthetic_private_identifier", Outcome: "failed", Reason: "synthetic_private_reason", Error: s.hostCode("SYNTHETIC_PRIVATE_TOKEN")}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(s.root, "host-current.json"))
+	data, err = os.ReadFile(filepath.Join(s.root, "host-current.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

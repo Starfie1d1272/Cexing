@@ -500,7 +500,7 @@ export namespace LiveViewKeeper {
     await publishLiveView(generation);
   }
 
-  /** Read-only Controller snapshots. An unavailable saved group remains unknown. */
+  /** Read-only Controller snapshots. */
   async function refreshMeta(generation: number): Promise<void> {
     const metadata = ++metadataGeneration;
     const proxiesRequest = CoreApi.getProxies();
@@ -508,8 +508,7 @@ export namespace LiveViewKeeper {
     const proxies = await proxiesRequest;
     const cfg = await configsRequest;
     if (!isCurrent(generation) || metadata !== metadataGeneration) { return; }
-    const requested = lastContext !== null ? Settings.load(lastContext).mainGroup : '';
-    const next = proxies !== null ? LiveViewStrategy.choose(proxies, requested) : '';
+    const next = proxies !== null ? LiveViewStrategy.choose(proxies) : '';
     displayGroup = next;
     modeName = cfg !== null ? LiveViewStrategy.mode(cfg.mode) : '';
   }

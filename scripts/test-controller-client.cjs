@@ -16,7 +16,6 @@ const timers = new Map();
 let nextTimer = 1;
 let destroys = 0;
 let totals = null;
-let versionCode = 200;
 
 const modules = {
   '@kit.AbilityKit': { application: { getApplicationContext: () => ({ createModuleContext: () => ({ filesDir: '/private/entry/files' }) }) } },
@@ -31,7 +30,7 @@ const modules = {
     http: { RequestMethod: { GET: 'GET', PUT: 'PUT' }, createHttp: () => ({
       request: async (url, options) => {
         requests.push({ url, options });
-        if (url.endsWith('/version')) return { responseCode: versionCode, result: '{"version":"test"}' };
+        if (url.endsWith('/version')) return { responseCode: 200, result: '{"version":"test"}' };
         if (url.endsWith('/ohos/traffic-total')) return { responseCode: 200, result: JSON.stringify(totals) };
         // An exception can contain the sensitive header. Client must not log it.
         throw new Error(`transport failed Authorization: ${options.header.Authorization}`);
@@ -95,9 +94,6 @@ function fireTimer() { const [id, fn] = timers.entries().next().value; timers.de
   watcher.stop();
   watcher.start('/traffic?token=secret', () => {});
   assert.equal(sockets.length, 3, 'Caller-supplied credential URLs must be rejected');
-  assert.equal(await CoreApi.checkController(), 'reachable');
-  versionCode = 401; assert.equal(await CoreApi.checkController(), 'authorization');
-  stored = null; assert.equal(await CoreApi.checkController(), 'credentials'); stored = secret;
   totals = { uploadTotal: 0 }; assert.equal(await CoreApi.getTraffic(), null);
   totals = { uploadTotal: -1, downloadTotal: 0 }; assert.equal(await CoreApi.getTraffic(), null);
   totals = { uploadTotal: 0, downloadTotal: 0 };

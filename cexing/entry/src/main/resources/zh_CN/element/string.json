@@ -365,10 +365,6 @@
       "value": "本次检查证据未保存成功，请重试导出"
     },
     {
-      "name": "diag_proxy_unavailable",
-      "value": "测试代理列表未读取到，请连接后重试"
-    },
-    {
       "name": "diag_preparing_export",
       "value": "正在准备诊断支持包…"
     },
@@ -457,6 +453,42 @@
       "value": "保存诊断支持包"
     },
     {
+      "name": "diag_tools_more",
+      "value": "更多工具"
+    },
+    {
+      "name": "diag_tools_less",
+      "value": "收起更多工具"
+    },
+    {
+      "name": "diag_fact_exported_at",
+      "value": "导出时间：%s"
+    },
+    {
+      "name": "diag_fact_event_count",
+      "value": "事件记录：%d 条"
+    },
+    {
+      "name": "diag_fact_runtime",
+      "value": "运行状态：%s"
+    },
+    {
+      "name": "diag_fact_runtime_offline",
+      "value": "离线/不可用"
+    },
+    {
+      "name": "diag_fact_app_version",
+      "value": "应用版本：%s"
+    },
+    {
+      "name": "diag_fact_os_version",
+      "value": "系统版本：%s"
+    },
+    {
+      "name": "diag_fact_unknown",
+      "value": "未知"
+    },
+    {
       "name": "diag_title_connection",
       "value": "代理连接"
     },
@@ -497,58 +529,6 @@
       "value": "检查结果待确认，可保存诊断包排查"
     },
     {
-      "name": "diag_fact_host",
-      "value": "应用"
-    },
-    {
-      "name": "diag_fact_kernel",
-      "value": "内核"
-    },
-    {
-      "name": "diag_fact_current",
-      "value": "当前会话"
-    },
-    {
-      "name": "diag_fact_previous",
-      "value": "上一会话"
-    },
-    {
-      "name": "diag_fact_older",
-      "value": "更早会话"
-    },
-    {
-      "name": "diag_fact_no_evidence",
-      "value": "没有保留证据"
-    },
-    {
-      "name": "diag_fact_missing",
-      "value": "没有保留该会话证据，可能为首次启用或已轮转"
-    },
-    {
-      "name": "diag_fact_invalid",
-      "value": "证据文件损坏或超过限制"
-    },
-    {
-      "name": "diag_fact_unreadable",
-      "value": "证据无法读取"
-    },
-    {
-      "name": "diag_fact_environment",
-      "value": "应用环境快照未采集完整"
-    },
-    {
-      "name": "diag_fact_version",
-      "value": "有效配置版本未确认"
-    },
-    {
-      "name": "diag_fact_retention",
-      "value": "每个来源保留当前与两次历史进程会话；更早证据可能已轮转。"
-    },
-    {
-      "name": "diag_fact_bandwidth",
-      "value": "带宽测速需单独主动执行；本页仅提供低流量检查。"
-    },
-    {
       "name": "diag_last_failure",
       "value": "最近启动失败：%s"
     },
@@ -563,30 +543,6 @@
     {
       "name": "diag_failed",
       "value": "检查失败%s，可保存诊断包排查"
-    },
-    {
-      "name": "diag_fact_label",
-      "value": "%s · %s"
-    },
-    {
-      "name": "diag_fact_line",
-      "value": "%s：%s"
-    },
-    {
-      "name": "diag_fact_count",
-      "value": "%s：%d 条记录"
-    },
-    {
-      "name": "diag_fact_losses",
-      "value": "%s：记录丢弃 %d，导出省略 %d，写入失败 %d，未落盘 %d，限流省略 %d"
-    },
-    {
-      "name": "diag_fact_checks",
-      "value": "%s：包内保留 %d 条检查记录"
-    },
-    {
-      "name": "diag_fact_no_checks",
-      "value": "%s：没有保留检查结果，不能据此判断是否执行过"
     },
     {
       "name": "diag_connecting",
@@ -1207,10 +1163,6 @@
     {
       "name": "profile_exporting",
       "value": "导出中…"
-    },
-    {
-      "name": "failure_recovery_restart",
-      "value": "备份恢复未确认，请重新打开应用后重试"
     },
     {
       "name": "home_panel_actions",
