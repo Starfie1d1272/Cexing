@@ -73,8 +73,6 @@ const host = { filesDir: home, resourceManager: { async getRawFileContent(p) {
   assert.ok(resources[p], 'unknown resource'); return new Uint8Array(resources[p]);
 } } };
 (async () => {
-  assert.equal(await Assets.inspect(host), 'missing');
-  assert.deepEqual(fs.readdirSync(home), [], 'status must not create directories');
   const oldSource = require('node:child_process').execFileSync('git', ['show',
     '2c0c1ed95c06f65770445a82f5afd59adb43376c:clash-openharmony/entry/src/main/ets/lib/ZashboardAssets.ets'],
     { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
@@ -124,9 +122,6 @@ const host = { filesDir: home, resourceManager: { async getRawFileContent(p) {
   assert.equal(fs.readFileSync(home + '/ui/index.html', 'utf8'), before);
   const second = await Assets.prepare(host);
   assert.equal(second.version, secondVersion);
-  const reverted = await Assets.rollback(host);
-  assert.equal(reverted.version, firstVersion);
-  assert.equal((await Assets.rollback(host)).version, secondVersion);
   fs.writeFileSync(second.directory + '/versions/' + secondVersion + '/index.html', 'broken');
   resources['zashboard/index.html'] = Buffer.from('bad packaged resource');
   const fallback = await Assets.prepare(host);
@@ -147,18 +142,20 @@ const host = { filesDir: home, resourceManager: { async getRawFileContent(p) {
   fs.unlinkSync(second.directory + '/versions/' + secondVersion + '/index.html');
   assert.equal((await Assets.prepare(host)).version, secondVersion);
   assert.equal(fs.readFileSync(second.directory + '/versions/' + secondVersion + '/index.html', 'utf8'), 'second');
-  assert.equal((await Assets.rollback(host)).version, firstVersion);
   fixture('second');
   fs.writeFileSync(second.directory + '/versions/' + secondVersion + '/manifest.json', 'invalid stored manifest');
   assert.equal((await Assets.prepare(host)).version, secondVersion);
   assert.doesNotThrow(() => JSON.parse(fs.readFileSync(second.directory + '/versions/' + secondVersion + '/manifest.json', 'utf8')));
-  assert.equal((await Assets.rollback(host)).version, firstVersion);
   fixture('traversal', '../secret');
-  assert.equal((await Assets.prepare(host)).version, firstVersion);
+  assert.equal((await Assets.prepare(host)).version, secondVersion);
   assert.equal(fs.existsSync(home + '/secret'), false);
   fixture('third');
   resources['zashboard/index.html'] = Buffer.from('wrong');
+  assert.equal((await Assets.prepare(host)).version, secondVersion);
+  fixture('first');
   assert.equal((await Assets.prepare(host)).version, firstVersion);
+  fixture('third');
+  resources['zashboard/index.html'] = Buffer.from('wrong');
   fs.symlinkSync('/tmp', first.directory + '/versions/' + firstVersion + '/unsafe');
   assert.equal((await Assets.prepare(host)).version, secondVersion);
   fs.unlinkSync(first.directory + '/versions/' + firstVersion + '/unsafe');
@@ -173,5 +170,5 @@ const host = { filesDir: home, resourceManager: { async getRawFileContent(p) {
   fs.symlinkSync('/synthetic-missing-target', selectedDirectory);
   assert.equal((await Assets.prepare(host)).version, firstVersion);
   assert.equal(fs.lstatSync(selectedDirectory).isDirectory(), true);
-  console.log('PASS: Web origin/navigation/lifecycle endpoint policy, path rejection, verified install, serialized reopen, atomic failure, rollback, corruption fallback, bad rawfile, symlink and unlisted-file rejection');
+  console.log('PASS: Web origin/navigation/lifecycle endpoint policy, path rejection, verified install, serialized reopen, atomic failure, corruption fallback, bad rawfile, symlink and unlisted-file rejection');
 })().finally(() => fs.rmSync(home, { recursive: true, force: true })).catch(e => { console.error(e); process.exitCode = 1; });

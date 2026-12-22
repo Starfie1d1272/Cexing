@@ -21,10 +21,8 @@ mode: rule
 log-level: silent
 dns:
   enable: false
-proxy-groups:
-  - name: Local test
-    type: select
-    proxies: [DIRECT, REJECT]
+proxies:
+  - {name: Local test, type: socks5, server: 127.0.0.1, port: 1080}
 rules: ['MATCH,DIRECT']
 '''
 secret = ''

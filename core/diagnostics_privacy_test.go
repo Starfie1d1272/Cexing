@@ -149,33 +149,6 @@ func TestDiagnosticDictionaryExhaustionFailsClosedWithoutLosingErrno(t *testing.
 	}
 }
 
-func TestDiagnosticLegacyJournalCannotReplayPreFixFreeStrings(t *testing.T) {
-	home := t.TempDir()
-	s, err := getDiagnosticStore(home, "host")
-	if err != nil {
-		t.Fatal(err)
-	}
-	private := "PreFixCredentialFixture"
-	legacy := diagnosticJournal{Schema: 1, Lane: "host", Session: "fixture-session", Events: []diagnosticEvent{{Operation: private, Stage: "system_authorization", Outcome: "failed", Object: private,
-		Error: &diagnosticError{Kind: "host_code", Code: private, Message: "connection refused " + private, Causes: []diagnosticError{{Kind: "syscall.Errno", Code: "errno:111", Message: private}}}, Details: map[string]any{"appVersion": private, "osVersion": "HarmonyOS 7.0.0.109", "hostSettings": map[string]any{"mode": private}, "raw": private}}}}
-	data, _ := json.Marshal(legacy)
-	path := filepath.Join(s.root, "host-previous.json")
-	if err = os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	bundle, err := diagnosticBundle(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(bundle, private) || !strings.Contains(bundle, "errno:111") || !strings.Contains(bundle, "system_authorization") || !strings.Contains(bundle, "legacySanitized") || !strings.Contains(bundle, "connection_refused") {
-		t.Fatal("legacy privacy/technical salvage invalid")
-	}
-	original, err := os.ReadFile(path)
-	if err != nil || string(original) != string(data) {
-		t.Fatal("export changed original archived evidence")
-	}
-}
-
 func TestDiagnosticConfigFreeEnumsAndOverridesCannotLeakOnDisk(t *testing.T) {
 	home := t.TempDir()
 	private := "ConfigFreeStringCredentialFixture"

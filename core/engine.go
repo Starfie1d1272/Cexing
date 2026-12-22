@@ -1,12 +1,11 @@
 // engine.go - mihomo 内核生命周期管理（初始化 / 启动 TUN / 停止）
 //
 // 启动流程:
-//  1. coreInit: 设置 homeDir（country.mmdb / config 缓存等落盘目录）
-//  2. coreStartTun: 把 ArkTS 侧传入的 configJson（JSON，YAML 兼容）覆盖到 mihomo
-//     默认配置上 -> config.ParseRawConfig -> 宿主 Controller + executor（起 mixed-port /
-//     dns / external-controller）-> 用系统下发的 tun fd 单独起 gVisor TUN 入站
-//  3. coreStop: 关 TUN -> listener.StopListener（external-controller 随 config
-//     重载关闭；Go runtime 常驻不卸载，dlclose 不安全）
+//  1. coreInit: 设置 homeDir、诊断与日志落盘、Controller 凭据及日志级别
+//  2. coreStartTun: 将订阅快照交给 renderSmartConfig 生成托管配置，再经平台投影
+//     与 config.ParseRawConfig 解析 -> 启动受认证 Controller 与 executor
+//     （mixed-port / DNS / external-controller）-> 用系统下发的 tun fd 起 gVisor TUN 入站
+//  3. coreStop: 关 TUN、关闭监听与 Controller；Go runtime 常驻不卸载，dlclose 不安全
 package main
 
 import (
@@ -80,10 +79,8 @@ func sanitizeConfigJson(s string) string {
 	return s
 }
 
-// tunExt - configJson 中 "tun" 节点的扩展字段（mihomo RawTun 没有 address 字段，
-// 由 wrapper 消费后不传给 mihomo 本体）
+// tunExt - 宿主固定的 TUN 参数（地址、MTU、DNS 劫持不由订阅或 configJson 决定）
 type tunExt struct {
-	stack     string
 	address   string
 	mtu       uint32
 	dnsHijack []string
@@ -91,14 +88,13 @@ type tunExt struct {
 
 func defaultTunExt() tunExt {
 	return tunExt{
-		stack:     "gvisor",
 		address:   "172.19.0.1/30",
 		mtu:       1400,
 		dnsHijack: []string{"any:53", "tcp://any:53"},
 	}
 }
 
-// Snapshot is immutable until the system TUN stops; readers include offline previews.
+// Snapshot is immutable until the system TUN stops; diagnostic readers only observe it.
 var tunIPv6Snapshot atomic.Pointer[bool]
 
 func defaultTunOptions(fd int, ipv6 bool) LC.Tun {
@@ -131,7 +127,7 @@ func coreInit(home string) (result error) {
 		return fmt.Errorf("mihomoInit: mkdir home: %w", err)
 	}
 	// The log relay survives coreStop. Switch its destination under the same lock
-	// used by writeLogLine; no file descriptor is retained across writes.
+	// used by writeRedactedLogLine; no file descriptor is retained across writes.
 	logFileMu.Lock()
 	logRetryAfter = time.Time{}
 	logSessionActive = true
@@ -164,7 +160,7 @@ func coreInit(home string) (result error) {
 
 // startLogRelay - 把 mihomo 日志转发到 hilog（android_stub 的 __android_log_print
 // 映射到 OH_LOG）并追加写入 homeDir/mihomo.log，供真机排障。落盘受两个约束：
-//  1. logToFileEnabled=false（设置页可关）时只进 hilog、不写文件；
+//  1. logToFileEnabled=false（默认关，可在设置页开启）时只进 hilog、不写文件；
 //  2. 超过 logFileMaxBytes 自动轮转为 mihomo.log.old，总量有界（≤2 份）。
 func startLogRelay() {
 	go func() {
@@ -208,7 +204,7 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 		return err
 	}
 	kernelDiagnostic("config_parse", "success", nil, nil)
-	ext := defaultTunExt() // 系统地址、MTU、DNS 劫持不能由订阅覆盖
+	ext := defaultTunExt()
 	stage = "controller_listen"
 	if err := startController(); err != nil {
 		return err
@@ -221,7 +217,7 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	setManagedStatus(status)
 	kernelDiagnostic("config_apply", "completed", nil, nil)
 
-	// 6. 用系统 tun fd 起 gVisor 入站
+	// 用系统 tun fd 起 gVisor 入站
 	opts := defaultTunOptions(fd, cfg.General.IPv6)
 	stage = "tun_start"
 	kernelDiagnostic("tun_start", "started", nil, nil)
@@ -240,7 +236,7 @@ func coreStartTun(fd int, configJson string, overridesJson string) (result error
 	return nil
 }
 
-// applyOverrides - 把 ArkTS 设置页的用户覆写（JSON）合并进 overlay。
+// applyOverrides - 把 ArkTS 设置页的用户设置（JSON）合并进 overlay。
 // 合并顺序: profile overlay -> overrides -> 平台必需项，语义 = 用户覆写 > 订阅配置
 // 同名键。键映射（ArkTS 驼峰 -> mihomo 配置 kebab）: mixedPort->mixed-port、
 // logLevel->log-level、allowLan->allow-lan、mode->mode；IPv6 与系统 TUN 会话一致。logToFile 是 wrapper 专用开关（不属 mihomo 配置），单独消费。
@@ -341,24 +337,4 @@ func coreStop() {
 	logFileMu.Lock()
 	logSessionActive = false
 	logFileMu.Unlock()
-}
-
-// parseTunPrefix - 兼容 "172.19.0.1/30" 与裸地址 "172.19.0.1"（ohos 补 /30，参照 FlClash）
-func parseTunPrefix(s string) (netip.Prefix, error) {
-	s = strings.TrimSpace(s)
-	if !strings.Contains(s, "/") {
-		addr, err := netip.ParseAddr(s)
-		if err != nil {
-			return netip.Prefix{}, err
-		}
-		if addr.Is6() {
-			return netip.PrefixFrom(addr, 126), nil
-		}
-		return netip.PrefixFrom(addr, 30), nil
-	}
-	p, err := netip.ParsePrefix(s)
-	if err != nil {
-		return netip.Prefix{}, err
-	}
-	return p, nil
 }

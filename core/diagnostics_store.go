@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -26,7 +25,6 @@ import (
 
 const diagnosticJournalLimit = 192 * 1024
 const diagnosticEventLimit = 256
-const diagnosticBundleLimit = 1024 * 1024
 
 type diagnosticError struct {
 	Kind            string            `json:"kind"`
@@ -60,16 +58,6 @@ type diagnosticJournal struct {
 	WriteFailures uint64            `json:"writeFailures"`
 	LogSuppressed uint64            `json:"logSuppressed"`
 	Events        []diagnosticEvent `json:"events"`
-}
-type diagnosticSource struct {
-	Name              string             `json:"name"`
-	Status            string             `json:"status"`
-	Reason            string             `json:"reason,omitempty"`
-	Journal           *diagnosticJournal `json:"journal,omitempty"`
-	ExportOmitted     uint64             `json:"exportOmitted"`
-	LiveWriteFailures uint64             `json:"liveWriteFailures"`
-	UnpersistedEvents uint64             `json:"unpersistedEvents"`
-	LegacySanitized   bool               `json:"legacySanitized,omitempty"`
 }
 type diagnosticStore struct {
 	mu             sync.Mutex
@@ -364,116 +352,6 @@ func (s *diagnosticStore) persist() error {
 	defer dir.Close()
 	return dir.Sync()
 }
-func readDiagnosticSource(root, name string) diagnosticSource {
-	source := diagnosticSource{Name: name, Status: "missing", Reason: "no_retained_session"}
-	path := filepath.Join(root, name+".json")
-	st, err := os.Lstat(path)
-	if err == nil && !st.Mode().IsRegular() {
-		source.Status = "invalid"
-		source.Reason = "not_regular_file"
-		return source
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			source.Status = "unreadable"
-			source.Reason = "read_failed"
-		}
-		return source
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, diagnosticJournalLimit+1))
-	if err != nil {
-		source.Status = "unreadable"
-		source.Reason = "read_failed"
-		return source
-	}
-	var journal diagnosticJournal
-	if len(data) > diagnosticJournalLimit || json.Unmarshal(data, &journal) != nil || (journal.Schema != 1 && journal.Schema != 2) || len(journal.Events) > diagnosticEventLimit {
-		source.Status = "invalid"
-		source.Reason = "journal_invalid_or_oversize"
-		return source
-	}
-	if journal.Schema == 1 {
-		key, e := os.ReadFile(filepath.Join(root, "correlation-key"))
-		if e != nil || len(key) != 32 {
-			source.Status = "invalid"
-			source.Reason = "legacy_redaction_key_unavailable"
-			return source
-		}
-		redactor := &diagnosticStore{key: key}
-		redactor.sanitizeLegacy(&journal)
-		source.LegacySanitized = true
-	}
-	source.Status = "available"
-	source.Reason = ""
-	source.Journal = &journal
-	return source
-}
-func diagnosticBundle(home string) (string, error) { return diagnosticBundleForContext(home, nil) }
-func diagnosticBundleForContext(home string, contextCollected *bool) (string, error) {
-	sources := []diagnosticSource{}
-	for _, lane := range []string{"host", "kernel"} {
-		for _, generation := range []string{"older", "previous", "current"} {
-			source := readDiagnosticSource(filepath.Join(home, "diagnostics"), lane+"-"+generation)
-			if generation == "current" {
-				diagnosticStoresMu.Lock()
-				live := diagnosticStores[home+"/"+lane]
-				diagnosticStoresMu.Unlock()
-				if live != nil {
-					live.mu.Lock()
-					source.LiveWriteFailures = live.journal.WriteFailures
-					persisted := uint64(0)
-					if source.Journal != nil && len(source.Journal.Events) > 0 {
-						persisted = source.Journal.Events[len(source.Journal.Events)-1].Sequence
-					}
-					if len(live.journal.Events) > 0 {
-						source.UnpersistedEvents = live.journal.Events[len(live.journal.Events)-1].Sequence - persisted
-					}
-					live.mu.Unlock()
-				}
-			}
-			sources = append(sources, source)
-		}
-	}
-	bundle := map[string]any{"schema": "cexing-support-bundle/1", "exportedAt": time.Now().UTC().Format(time.RFC3339Nano),
-		"limits": map[string]int{"journalBytes": diagnosticJournalLimit, "eventsPerJournal": diagnosticEventLimit, "sessionsPerLane": 3, "bundleBytes": diagnosticBundleLimit, "redactionValues": 16384, "redactionBytes": 8 * 1024 * 1024},
-		"policy": map[string]any{"redactionHistory": "process-lifetime union of current, previous and candidate config values; exhaustion omits message text, retaining stage/type/errno/conditions", "upload": false, "rawConfiguration": false, "requestBodies": false, "successfulTrafficHistory": false, "objectIdentity": "installation-keyed-hmac-at-rest; independently-salted-per-export; keys never exported", "retention": "current and two previous process sessions; oldest evicted at next process boot", "missingEvidence": "before first instrumented boot, absent lanes and dropped/write-failed events are unknown; not healthy", "failedLogRateLimit": "8 per second; suppressed counter persisted at next write; last second can be missing after hard kill", "bandwidthTest": "not_executed: requires explicit user action; probes do not measure bandwidth"}, "sources": sources, "exportContextCollected": contextCollected, "checkCoverage": diagnosticCheckCoverage(sources)}
-	data, err := json.MarshalIndent(bundle, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	for len(data) > diagnosticBundleLimit {
-		removed := false
-		for i := range sources {
-			if sources[i].Journal != nil && len(sources[i].Journal.Events) > 0 {
-				sources[i].Journal.Events = sources[i].Journal.Events[1:]
-				sources[i].ExportOmitted++
-				removed = true
-				break
-			}
-		}
-		if !removed {
-			return "", errors.New("DIAGNOSTICS_BUNDLE_LIMIT")
-		}
-		bundle["sources"] = sources
-		data, err = json.MarshalIndent(bundle, "", "  ")
-		if err != nil {
-			return "", err
-		}
-	}
-	exportKey := make([]byte, 32)
-	if _, err = rand.Read(exportKey); err != nil {
-		return "", errors.New("DIAGNOSTICS_EXPORT_RANDOM_FAILED")
-	}
-	objects := regexp.MustCompile(`object-[0-9a-f]{16}`)
-	text := objects.ReplaceAllStringFunc(string(data), func(value string) string {
-		h := hmac.New(sha256.New, exportKey)
-		h.Write([]byte(value))
-		return "object-" + hex.EncodeToString(h.Sum(nil))[:16]
-	})
-	return text, nil
-}
 func kernelDiagnostic(stage, outcome string, err error, details map[string]any) {
 	s, e := getDiagnosticStore(diagnosticKernelDirectory(), "kernel")
 	if e != nil {
@@ -581,29 +459,6 @@ func (s *diagnosticStore) registerPrivateConfig(input map[string]any) {
 		pairs = append(pairs, key, s.privateSet[key])
 	}
 	s.privateValues = strings.NewReplacer(pairs...)
-}
-
-func diagnosticCheckCoverage(sources []diagnosticSource) map[string]any {
-	coverage := map[string]any{}
-	for _, kind := range []string{"controller", "dns", "connection", "delay", "bandwidth"} {
-		evidence := []map[string]any{}
-		for _, source := range sources {
-			if source.Journal == nil {
-				continue
-			}
-			for _, event := range source.Journal.Events {
-				if event.Operation == "check_"+kind {
-					evidence = append(evidence, map[string]any{"source": source.Name, "at": event.At, "stage": event.Stage, "outcome": event.Outcome, "reason": event.Reason})
-				}
-			}
-		}
-		if len(evidence) == 0 {
-			coverage[kind] = map[string]any{"outcome": "unknown", "reason": "no_retained_result; not proof check was never executed"}
-		} else {
-			coverage[kind] = evidence
-		}
-	}
-	return coverage
 }
 
 func diagnosticKernelDirectory() string { home, _ := diagnosticKernelHome.Load().(string); return home }

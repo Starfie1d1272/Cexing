@@ -100,7 +100,7 @@ rules: ['MATCH,DIRECT']`, `{"allowLan":true}`)
 		t.Fatalf("TUN TCP relay: %v %v", answer, err)
 	}
 	ext := defaultTunExt()
-	if ext.stack != "gvisor" || len(ext.dnsHijack) != 2 || ext.dnsHijack[0] != "any:53" || ext.dnsHijack[1] != "tcp://any:53" {
+	if len(ext.dnsHijack) != 2 || ext.dnsHijack[0] != "any:53" || ext.dnsHijack[1] != "tcp://any:53" {
 		t.Fatal("TUN DNS interception changed")
 	}
 }

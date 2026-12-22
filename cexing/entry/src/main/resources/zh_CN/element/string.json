@@ -41,10 +41,6 @@
       "value": "取消连接"
     },
     {
-      "name": "action_retry_disconnect",
-      "value": "重试断开"
-    },
-    {
       "name": "action_add_profile",
       "value": "添加订阅"
     },
@@ -61,16 +57,8 @@
       "value": "订阅"
     },
     {
-      "name": "nav_traffic",
-      "value": "流量"
-    },
-    {
       "name": "nav_diagnostics",
       "value": "诊断"
-    },
-    {
-      "name": "nav_resources",
-      "value": "修复资源"
     },
     {
       "name": "nav_panel",
@@ -81,16 +69,8 @@
       "value": "网络设置"
     },
     {
-      "name": "nav_core",
-      "value": "内核设置"
-    },
-    {
       "name": "nav_profile_details",
       "value": "订阅详情"
-    },
-    {
-      "name": "nav_original",
-      "value": "原始配置"
     },
     {
       "name": "state_connected",
@@ -111,10 +91,6 @@
     {
       "name": "state_connect_failed",
       "value": "连接失败"
-    },
-    {
-      "name": "state_stop_unknown",
-      "value": "断开未确认"
     },
     {
       "name": "state_not_imported",
@@ -143,22 +119,6 @@
     {
       "name": "state_retry_diagnostics",
       "value": "可重试或前往诊断"
-    },
-    {
-      "name": "state_stop_diagnostics",
-      "value": "请重试断开，或前往诊断检查"
-    },
-    {
-      "name": "failure_stop_unknown",
-      "value": "断开未确认，请检查系统 VPN 状态后重试"
-    },
-    {
-      "name": "failure_prepare_config",
-      "value": "当前配置未能生成，请检查配置后重试"
-    },
-    {
-      "name": "failure_state_unknown",
-      "value": "连接状态待核对，请先重试断开"
     },
     {
       "name": "failure_mode_change",
@@ -209,10 +169,6 @@
       "value": "↓ 下载"
     },
     {
-      "name": "home_view_traffic",
-      "value": "查看流量"
-    },
-    {
       "name": "home_current_profile",
       "value": "当前订阅"
     },
@@ -251,14 +207,6 @@
     {
       "name": "settings_network_hint",
       "value": "按应用分流 · IPv6"
-    },
-    {
-      "name": "settings_smart_hint",
-      "value": "统计策略 · 离线模型"
-    },
-    {
-      "name": "settings_advanced",
-      "value": "高级"
     },
     {
       "name": "settings_auto_update",
@@ -393,244 +341,8 @@
       "value": "当前订阅：%s"
     },
     {
-      "name": "smart_after_connect",
-      "value": "连接后查看智能选择"
-    },
-    {
-      "name": "smart_connect_first",
-      "value": "先连接 VPN，再查看 Smart 策略组。"
-    },
-    {
-      "name": "state_not_checked",
-      "value": "尚未检查"
-    },
-    {
-      "name": "smart_no_evidence",
-      "value": "尚无模型参与证据"
-    },
-    {
-      "name": "state_unavailable",
-      "value": "暂时无法读取状态"
-    },
-    {
-      "name": "smart_wait_config",
-      "value": "等待读取运行配置"
-    },
-    {
-      "name": "smart_retry_status",
-      "value": "请稍后重试；仍无法读取时可检查本机服务。"
-    },
-    {
-      "name": "smart_wait_predictions",
-      "value": "等待读取有效预测次数"
-    },
-    {
-      "name": "smart_not_used",
-      "value": "当前配置未使用智能选择"
-    },
-    {
-      "name": "smart_enabled",
-      "value": "智能选择已启用"
-    },
-    {
-      "name": "smart_profile_strategy",
-      "value": "可在订阅详情设置策略。"
-    },
-    {
-      "name": "smart_panel_strategy",
-      "value": "可在控制面板查看 Smart 策略组与当前选项。"
-    },
-    {
-      "name": "smart_choose_strategy",
-      "value": "请按订阅的组类型选择策略"
-    },
-    {
-      "name": "smart_model_strategy",
-      "value": "模型策略"
-    },
-    {
-      "name": "smart_statistics",
-      "value": "统计策略"
-    },
-    {
-      "name": "smart_model_loaded",
-      "value": "模型已加载"
-    },
-    {
-      "name": "smart_model_missing",
-      "value": "模型缺失，使用统计策略"
-    },
-    {
-      "name": "smart_model_invalid",
-      "value": "模型无效，使用统计策略"
-    },
-    {
-      "name": "smart_model_loading",
-      "value": "模型加载中"
-    },
-    {
-      "name": "smart_model_not_requested",
-      "value": "尚未请求加载模型"
-    },
-    {
-      "name": "smart_predictions_zero",
-      "value": "本进程有效预测 0 次"
-    },
-    {
-      "name": "smart_prediction_evidence",
-      "value": "已记录有效预测；计数由全部 Smart 组累计，不对应某一次网站访问。"
-    },
-    {
-      "name": "smart_prediction_none",
-      "value": "尚未记录有效预测。模型加载后，仍需 Smart 组被使用并产生符合条件的样本。"
-    },
-    {
-      "name": "smart_applied",
-      "value": "已应用到当前运行配置"
-    },
-    {
-      "name": "smart_saved_next",
-      "value": "已保存，下次连接时生效"
-    },
-    {
-      "name": "smart_import_failed",
-      "value": "导入失败：请核对官方 Model.bin 版本、文件摘要和 VPN 连接"
-    },
-    {
-      "name": "smart_installed_restart",
-      "value": "模型已校验安装，请重启应用使模型生效"
-    },
-    {
-      "name": "smart_installed",
-      "value": "模型已校验安装，可查看 Smart 组的模型策略状态"
-    },
-    {
-      "name": "smart_restart_title",
-      "value": "重启应用使模型生效？"
-    },
-    {
-      "name": "smart_restart_warning",
-      "value": "会断开 VPN 并重启整个应用；重新打开后请手动连接。"
-    },
-    {
-      "name": "smart_restart",
-      "value": "重启应用"
-    },
-    {
-      "name": "action_open_panel",
-      "value": "打开控制面板"
-    },
-    {
-      "name": "smart_auto_enable",
-      "value": "自动启用智能选择"
-    },
-    {
-      "name": "smart_restart_apply",
-      "value": "重启应用使模型生效"
-    },
-    {
-      "name": "action_collapse_details",
-      "value": "收起详情"
-    },
-    {
-      "name": "action_details",
-      "value": "详情"
-    },
-    {
-      "name": "smart_current_config",
-      "value": "当前配置"
-    },
-    {
-      "name": "smart_region_details",
-      "value": "地区策略在订阅详情中设置。"
-    },
-    {
-      "name": "resource_model",
-      "value": "离线模型"
-    },
-    {
-      "name": "smart_bundled_model",
-      "value": "官方模型已随安装包提供。模型加载与有效预测分别展示；模型不可用时使用统计策略。"
-    },
-    {
-      "name": "smart_official_model",
-      "value": "查看官方模型来源"
-    },
-    {
-      "name": "smart_manual_hint",
-      "value": "仅在需要手动恢复时导入官方 Model.bin；应用会校验文件。"
-    },
-    {
       "name": "action_working",
       "value": "处理中…"
-    },
-    {
-      "name": "smart_import_recovery",
-      "value": "手动导入模型（恢复用）"
-    },
-    {
-      "name": "strategy_unavailable",
-      "value": "暂时无法读取策略"
-    },
-    {
-      "name": "strategy_changed",
-      "value": "策略已变化，请重新选择"
-    },
-    {
-      "name": "strategy_updated",
-      "value": "已更新显示策略"
-    },
-    {
-      "name": "strategy_save_failed",
-      "value": "显示策略保存失败，请重试"
-    },
-    {
-      "name": "strategy_display",
-      "value": "实况窗显示策略"
-    },
-    {
-      "name": "strategy_auto",
-      "value": "自动"
-    },
-    {
-      "name": "action_saving",
-      "value": "保存中…"
-    },
-    {
-      "name": "action_apply",
-      "value": "应用"
-    },
-    {
-      "name": "resource_read_failed",
-      "value": "无法查看资源，请重试"
-    },
-    {
-      "name": "resource_restored",
-      "value": "已恢复"
-    },
-    {
-      "name": "resource_ready",
-      "value": "可用"
-    },
-    {
-      "name": "resource_missing",
-      "value": "未安装"
-    },
-    {
-      "name": "resource_invalid",
-      "value": "需要恢复"
-    },
-    {
-      "name": "action_restore",
-      "value": "恢复"
-    },
-    {
-      "name": "resource_geodata",
-      "value": "网络数据"
-    },
-    {
-      "name": "a11y_restore_stopped",
-      "value": "请先断开并确认停止"
     },
     {
       "name": "a11y_expanded",
@@ -639,22 +351,6 @@
     {
       "name": "a11y_collapsed",
       "value": "已收起"
-    },
-    {
-      "name": "smart_group",
-      "value": "%s · %s"
-    },
-    {
-      "name": "smart_predictions",
-      "value": "本进程有效预测 %d 次（全部 Smart 组累计）"
-    },
-    {
-      "name": "smart_source_fallback",
-      "value": "请在浏览器打开 %s"
-    },
-    {
-      "name": "resource_restore_name",
-      "value": "恢复%s"
     },
     {
       "name": "diag_not_checked",
@@ -667,10 +363,6 @@
     {
       "name": "diag_evidence_failed",
       "value": "本次检查证据未保存成功，请重试导出"
-    },
-    {
-      "name": "diag_proxy_unavailable",
-      "value": "测试代理列表未读取到，请连接后重试"
     },
     {
       "name": "diag_preparing_export",
@@ -737,52 +429,8 @@
       "value": "请重试检查；若仍超时，请断开后重新连接。"
     },
     {
-      "name": "diag_collapse",
-      "value": "收起技术详情"
-    },
-    {
-      "name": "diag_details",
-      "value": "查看技术详情"
-    },
-    {
-      "name": "diag_check_scope",
-      "value": "这些检查分别验证本机 API、配置的 DNS 和所选代理；网站访问与系统隧道转发仍需单独确认。"
-    },
-    {
       "name": "diag_check_dns",
       "value": "检查 DNS"
-    },
-    {
-      "name": "diag_read_proxies",
-      "value": "读取测试代理列表"
-    },
-    {
-      "name": "diag_choose_proxy",
-      "value": "请选择测试代理"
-    },
-    {
-      "name": "diag_check_proxy",
-      "value": "检查代理连接"
-    },
-    {
-      "name": "diag_check_delay",
-      "value": "检查代理延迟"
-    },
-    {
-      "name": "diag_bandwidth_not_run",
-      "value": "带宽测速在本页未执行。"
-    },
-    {
-      "name": "diag_visit_site",
-      "value": "本机服务响应正常后，请打开网站确认网络访问；访问异常时可在控制面板查看日志。"
-    },
-    {
-      "name": "diag_kernel_ready",
-      "value": "内核已报告就绪"
-    },
-    {
-      "name": "diag_kernel_waiting",
-      "value": "等待内核报告就绪"
     },
     {
       "name": "diag_share",
@@ -805,8 +453,40 @@
       "value": "保存诊断支持包"
     },
     {
-      "name": "diag_evidence_scope",
-      "value": "本次诊断包的证据范围"
+      "name": "diag_tools_more",
+      "value": "更多工具"
+    },
+    {
+      "name": "diag_tools_less",
+      "value": "收起更多工具"
+    },
+    {
+      "name": "diag_fact_exported_at",
+      "value": "导出时间：%s"
+    },
+    {
+      "name": "diag_fact_event_count",
+      "value": "事件记录：%d 条"
+    },
+    {
+      "name": "diag_fact_runtime",
+      "value": "运行状态：%s"
+    },
+    {
+      "name": "diag_fact_runtime_offline",
+      "value": "离线/不可用"
+    },
+    {
+      "name": "diag_fact_app_version",
+      "value": "应用版本：%s"
+    },
+    {
+      "name": "diag_fact_os_version",
+      "value": "系统版本：%s"
+    },
+    {
+      "name": "diag_fact_unknown",
+      "value": "未知"
     },
     {
       "name": "diag_title_connection",
@@ -849,64 +529,8 @@
       "value": "检查结果待确认，可保存诊断包排查"
     },
     {
-      "name": "diag_fact_host",
-      "value": "应用"
-    },
-    {
-      "name": "diag_fact_kernel",
-      "value": "内核"
-    },
-    {
-      "name": "diag_fact_current",
-      "value": "当前会话"
-    },
-    {
-      "name": "diag_fact_previous",
-      "value": "上一会话"
-    },
-    {
-      "name": "diag_fact_older",
-      "value": "更早会话"
-    },
-    {
-      "name": "diag_fact_no_evidence",
-      "value": "没有保留证据"
-    },
-    {
-      "name": "diag_fact_missing",
-      "value": "没有保留该会话证据，可能为首次启用或已轮转"
-    },
-    {
-      "name": "diag_fact_invalid",
-      "value": "证据文件损坏或超过限制"
-    },
-    {
-      "name": "diag_fact_unreadable",
-      "value": "证据无法读取"
-    },
-    {
-      "name": "diag_fact_environment",
-      "value": "应用环境快照未采集完整"
-    },
-    {
-      "name": "diag_fact_version",
-      "value": "有效配置版本未确认"
-    },
-    {
-      "name": "diag_fact_retention",
-      "value": "每个来源保留当前与两次历史进程会话；更早证据可能已轮转。"
-    },
-    {
-      "name": "diag_fact_bandwidth",
-      "value": "带宽测速需单独主动执行；本页仅提供低流量检查。"
-    },
-    {
       "name": "diag_last_failure",
       "value": "最近启动失败：%s"
-    },
-    {
-      "name": "diag_checked_at",
-      "value": "检查时间：%s"
     },
     {
       "name": "diag_passed",
@@ -921,30 +545,6 @@
       "value": "检查失败%s，可保存诊断包排查"
     },
     {
-      "name": "diag_fact_label",
-      "value": "%s · %s"
-    },
-    {
-      "name": "diag_fact_line",
-      "value": "%s：%s"
-    },
-    {
-      "name": "diag_fact_count",
-      "value": "%s：%d 条记录"
-    },
-    {
-      "name": "diag_fact_losses",
-      "value": "%s：记录丢弃 %d，导出省略 %d，写入失败 %d，未落盘 %d，限流省略 %d"
-    },
-    {
-      "name": "diag_fact_checks",
-      "value": "%s：包内保留 %d 条检查记录"
-    },
-    {
-      "name": "diag_fact_no_checks",
-      "value": "%s：没有保留检查结果，不能据此判断是否执行过"
-    },
-    {
       "name": "diag_connecting",
       "value": "正在连接"
     },
@@ -955,10 +555,6 @@
     {
       "name": "module_desc",
       "value": "HarmonyOS NEXT 的 mihomo 客户端"
-    },
-    {
-      "name": "pasteboard_reason",
-      "value": "用于从剪贴板导入订阅配置"
     },
     {
       "name": "shortcut_connect",
@@ -975,110 +571,6 @@
     {
       "name": "connection_card_description",
       "value": "查看连接状态，一键连接或断开"
-    },
-    {
-      "name": "nav_profile_merge",
-      "value": "本订阅覆写"
-    },
-    {
-      "name": "nav_generated",
-      "value": "生成配置"
-    },
-    {
-      "name": "editor_draft_failed",
-      "value": "草稿保存失败，内容仍在编辑器中"
-    },
-    {
-      "name": "editor_no_diff",
-      "value": "配置内容无统计差异"
-    },
-    {
-      "name": "editor_preview_failed",
-      "value": "覆写预览失败，请检查内容后重试"
-    },
-    {
-      "name": "editor_global_applied",
-      "value": "全局覆写已应用"
-    },
-    {
-      "name": "editor_global_saved",
-      "value": "全局覆写已保存，启动后生效"
-    },
-    {
-      "name": "editor_other_profiles",
-      "value": "其他订阅会在启用或更新时重新校验并应用。"
-    },
-    {
-      "name": "editor_apply_failed",
-      "value": "应用未完成，请重试"
-    },
-    {
-      "name": "editor_unknown",
-      "value": "结果未确认，请返回连接页断开后重试"
-    },
-    {
-      "name": "editor_global",
-      "value": "全局覆写"
-    },
-    {
-      "name": "editor_enabled",
-      "value": "已启用"
-    },
-    {
-      "name": "editor_disabled",
-      "value": "未启用"
-    },
-    {
-      "name": "editor_global_scope",
-      "value": "为所有订阅设置通用配置，单个订阅的覆写优先。"
-    },
-    {
-      "name": "editor_global_help",
-      "value": "预览查看当前订阅的变化，应用后生效。清空内容并应用可停用。"
-    },
-    {
-      "name": "editor_list_help",
-      "value": "填写规则或策略组列表时，会替换订阅中的对应列表。"
-    },
-    {
-      "name": "editor_read_blocked",
-      "value": "现有覆写或草稿读取失败，已阻止覆盖"
-    },
-    {
-      "name": "editor_yaml_placeholder",
-      "value": "输入 YAML 覆写配置"
-    },
-    {
-      "name": "editor_close",
-      "value": "关闭"
-    },
-    {
-      "name": "editor_save_draft",
-      "value": "保存草稿"
-    },
-    {
-      "name": "editor_draft_saved",
-      "value": "草稿已保存"
-    },
-    {
-      "name": "editor_preview",
-      "value": "预览"
-    },
-    {
-      "name": "editor_working",
-      "value": "处理中"
-    },
-    {
-      "name": "editor_apply_global",
-      "value": "应用全局覆写"
-    },
-    {
-      "name": "editor_help",
-      "value": "编辑帮助"
-    },
-    {
-      "name": "editor_got_it",
-      "value": "知道了"
     },
     {
       "name": "network_all",
@@ -1169,270 +661,6 @@
       "value": "移除 %s"
     },
     {
-      "name": "network_mode",
-      "value": "分流模式"
-    },
-    {
-      "name": "core_port_invalid",
-      "value": "端口须为 1–65535"
-    },
-    {
-      "name": "core_enable_failed",
-      "value": "开启保存失败，请重试"
-    },
-    {
-      "name": "core_revoke_failed",
-      "value": "撤销保存失败，原授权仍可能有效，请再次关闭重试；当前共享不会自动停止"
-    },
-    {
-      "name": "core_lan_title",
-      "value": "允许同网设备使用代理？"
-    },
-    {
-      "name": "core_lan_risk",
-      "value": "开启后，同一局域网设备可能无需认证即可使用手机代理，消耗手机网络和代理流量。请仅在可信网络主动共享。此操作不会开放局域网 DNS；下次启动 VPN 生效。"
-    },
-    {
-      "name": "core_confirm_enable",
-      "value": "确认开启"
-    },
-    {
-      "name": "core_port",
-      "value": "混合代理端口"
-    },
-    {
-      "name": "core_allow_lan",
-      "value": "允许局域网连接"
-    },
-    {
-      "name": "core_log_level",
-      "value": "日志等级"
-    },
-    {
-      "name": "core_save",
-      "value": "保存"
-    },
-    {
-      "name": "original_read_failed",
-      "value": "配置文件读取失败，无法保存"
-    },
-    {
-      "name": "original_missing",
-      "value": "目标配置不存在"
-    },
-    {
-      "name": "original_applied",
-      "value": "已保存并应用"
-    },
-    {
-      "name": "original_saved",
-      "value": "已保存，启用或启动后生效"
-    },
-    {
-      "name": "original_save_failed",
-      "value": "保存未完成，请检查内容后重试"
-    },
-    {
-      "name": "original_saved_unreadable",
-      "value": "无法读取已保存配置"
-    },
-    {
-      "name": "original_draft_delete_failed",
-      "value": "草稿删除失败"
-    },
-    {
-      "name": "original_draft_failed",
-      "value": "草稿保存失败，请先保存配置"
-    },
-    {
-      "name": "original_name_required",
-      "value": "名称不能为空"
-    },
-    {
-      "name": "original_saved_as",
-      "value": "已另存为 %s"
-    },
-    {
-      "name": "original_save_as_failed",
-      "value": "另存失败，请重试"
-    },
-    {
-      "name": "original_merge_draft_failed",
-      "value": "覆写草稿未能保存，请重试"
-    },
-    {
-      "name": "original_merge_read_failed",
-      "value": "覆写草稿读取失败，请重试"
-    },
-    {
-      "name": "original_save_before_preview",
-      "value": "请先保存原始配置，再预览覆写"
-    },
-    {
-      "name": "original_save_before_apply",
-      "value": "请先保存原始配置，再应用覆写"
-    },
-    {
-      "name": "original_merge_applied",
-      "value": "本订阅覆写已应用"
-    },
-    {
-      "name": "original_merge_saved",
-      "value": "本订阅覆写已保存，下次连接时生效"
-    },
-    {
-      "name": "original_merge",
-      "value": "本订阅覆写"
-    },
-    {
-      "name": "original_scope",
-      "value": "仅作用于当前订阅"
-    },
-    {
-      "name": "original_merge_help",
-      "value": "优先于全局覆写。预览保存草稿，应用后生效。清空内容并应用可停用。规则和策略组列表会替换订阅中的对应列表。"
-    },
-    {
-      "name": "original_merge_blocked",
-      "value": "覆写草稿读取失败，请关闭后重试"
-    },
-    {
-      "name": "original_unsaved",
-      "value": "原始配置有未保存修改"
-    },
-    {
-      "name": "original_continue",
-      "value": "继续编辑原文"
-    },
-    {
-      "name": "original_previewing",
-      "value": "预览中"
-    },
-    {
-      "name": "original_apply_merge",
-      "value": "应用本订阅覆写"
-    },
-    {
-      "name": "original_save_copy_title",
-      "value": "另存为新配置"
-    },
-    {
-      "name": "original_new_name",
-      "value": "新配置名称（自动补 .yaml）"
-    },
-    {
-      "name": "original_save_copy",
-      "value": "保存副本"
-    },
-    {
-      "name": "original_draft_pending",
-      "value": "未保存 · 正在保留草稿"
-    },
-    {
-      "name": "original_draft_kept",
-      "value": "未保存 · 草稿已保留"
-    },
-    {
-      "name": "original_save_as",
-      "value": "另存为"
-    },
-    {
-      "name": "original_read_error",
-      "value": "配置文件读取失败"
-    },
-    {
-      "name": "original_file_retry",
-      "value": "文件可能已被删除，请返回配置页重试"
-    },
-    {
-      "name": "original_save_help",
-      "value": "保存前校验配置，连接中同步应用。"
-    },
-    {
-      "name": "original_discard",
-      "value": "放弃草稿"
-    },
-    {
-      "name": "original_saving",
-      "value": "保存中"
-    },
-    {
-      "name": "original_save",
-      "value": "保存配置"
-    },
-    {
-      "name": "original_content",
-      "value": "配置内容"
-    },
-    {
-      "name": "generated_missing",
-      "value": "尚无生成配置，请先启用订阅"
-    },
-    {
-      "name": "generated_read_failed",
-      "value": "生成配置读取失败，请重试"
-    },
-    {
-      "name": "generated_readonly",
-      "value": "已保存的生成配置 · 只读"
-    },
-    {
-      "name": "traffic_up_rate",
-      "value": "↑ 上传"
-    },
-    {
-      "name": "traffic_down_rate",
-      "value": "↓ 下载"
-    },
-    {
-      "name": "traffic_partial",
-      "value": "部分记录"
-    },
-    {
-      "name": "traffic_up",
-      "value": "上传"
-    },
-    {
-      "name": "traffic_down",
-      "value": "下载"
-    },
-    {
-      "name": "traffic_total",
-      "value": "合计"
-    },
-    {
-      "name": "traffic_five_ago",
-      "value": "5 分钟前"
-    },
-    {
-      "name": "traffic_half_ago",
-      "value": "2.5 分钟前"
-    },
-    {
-      "name": "traffic_now",
-      "value": "现在"
-    },
-    {
-      "name": "traffic_chart",
-      "value": "最近五分钟上传与下载速率"
-    },
-    {
-      "name": "traffic_session",
-      "value": "本次"
-    },
-    {
-      "name": "traffic_today",
-      "value": "今日"
-    },
-    {
-      "name": "traffic_month",
-      "value": "本月"
-    },
-    {
-      "name": "traffic_unsaved",
-      "value": "记录未保存"
-    },
-    {
       "name": "panel_preparing",
       "value": "正在准备控制面板…"
     },
@@ -1443,10 +671,6 @@
     {
       "name": "panel_reopen",
       "value": "重新打开"
-    },
-    {
-      "name": "panel_leave_help",
-      "value": "返回连接页不会断开 VPN。"
     },
     {
       "name": "panel_cache_failed",
@@ -1467,14 +691,6 @@
     {
       "name": "panel_unavailable",
       "value": "控制面板暂不可用，正在重试…"
-    },
-    {
-      "name": "editor_enable_first",
-      "value": "请先启用订阅，再预览或应用全局覆写"
-    },
-    {
-      "name": "original_draft_keep_failed",
-      "value": "草稿保留失败，请先保存配置"
     },
     {
       "name": "live_connected_title",
@@ -1531,10 +747,6 @@
     {
       "name": "live_traffic",
       "value": "↓ %s · ↑ %s · 已运行 %s"
-    },
-    {
-      "name": "live_probe",
-      "value": " · 探测 %d ms"
     },
     {
       "name": "failure_phase_start",
@@ -1653,1006 +865,6 @@
       "value": "连接"
     },
     {
-      "name": "template_replace_reenable",
-      "value": "将替换订阅规则，并启用已停用的个人修改。"
-    },
-    {
-      "name": "template_reenable",
-      "value": "将同时启用已停用的个人修改。"
-    },
-    {
-      "name": "template_auto_scope",
-      "value": "局域网直连，其余流量走指定出口；将替换订阅规则。"
-    },
-    {
-      "name": "template_replace_title",
-      "value": "替换订阅分流规则？"
-    },
-    {
-      "name": "template_apply_title",
-      "value": "应用分流方案？"
-    },
-    {
-      "name": "template_cancel",
-      "value": "取消"
-    },
-    {
-      "name": "template_replace_apply",
-      "value": "替换并应用"
-    },
-    {
-      "name": "template_apply",
-      "value": "应用"
-    },
-    {
-      "name": "template_title",
-      "value": "分流方案"
-    },
-    {
-      "name": "template_back",
-      "value": "返回"
-    },
-    {
-      "name": "template_update",
-      "value": "更新方案"
-    },
-    {
-      "name": "template_original",
-      "value": "订阅默认"
-    },
-    {
-      "name": "template_region",
-      "value": "地区分组"
-    },
-    {
-      "name": "template_ai",
-      "value": "AI 专用出口"
-    },
-    {
-      "name": "template_automatic",
-      "value": "基础分流"
-    },
-    {
-      "name": "template_selector",
-      "value": "原策略组"
-    },
-    {
-      "name": "template_exit",
-      "value": "出口"
-    },
-    {
-      "name": "template_choose",
-      "value": "请选择"
-    },
-    {
-      "name": "template_ai_scope",
-      "value": "常用 AI 服务使用所选出口，其余流量沿用订阅。"
-    },
-    {
-      "name": "template_retry",
-      "value": "重试"
-    },
-    {
-      "name": "template_working",
-      "value": "处理中"
-    },
-    {
-      "name": "template_apply_plan",
-      "value": "应用方案"
-    },
-    {
-      "name": "template_preview",
-      "value": "预览"
-    },
-    {
-      "name": "template_update_title",
-      "value": "更新分流方案"
-    },
-    {
-      "name": "template_pending",
-      "value": "待应用"
-    },
-    {
-      "name": "template_personal",
-      "value": "个人修改"
-    },
-    {
-      "name": "template_keep_mine",
-      "value": "保留我的修改"
-    },
-    {
-      "name": "template_use_new",
-      "value": "使用新模板"
-    },
-    {
-      "name": "template_repreview",
-      "value": "重新预览"
-    },
-    {
-      "name": "template_apply_update",
-      "value": "应用更新"
-    },
-    {
-      "name": "template_read_failed",
-      "value": "方案读取失败，请重试"
-    },
-    {
-      "name": "template_choose_exit",
-      "value": "请选择出口"
-    },
-    {
-      "name": "template_validation_failed",
-      "value": "方案未通过校验，请检查出口和订阅资源"
-    },
-    {
-      "name": "template_apply_failed",
-      "value": "应用失败，新方案未生效，请重试。"
-    },
-    {
-      "name": "template_compare_failed",
-      "value": "无法比较，请重新预览"
-    },
-    {
-      "name": "template_update_failed",
-      "value": "应用失败，请重新预览"
-    },
-    {
-      "name": "template_advanced_required",
-      "value": "部分高级字段需通过高级编辑修改"
-    },
-    {
-      "name": "template_applied",
-      "value": "方案已应用"
-    },
-    {
-      "name": "template_saved",
-      "value": "已保存，启用后生效"
-    },
-    {
-      "name": "template_update_applied",
-      "value": "更新已应用"
-    },
-    {
-      "name": "template_result_unknown",
-      "value": "结果未确认，请返回连接页检查"
-    },
-    {
-      "name": "template_nodes",
-      "value": "节点"
-    },
-    {
-      "name": "template_groups",
-      "value": "策略组"
-    },
-    {
-      "name": "template_rules",
-      "value": "规则"
-    },
-    {
-      "name": "template_proxy_sources",
-      "value": "节点来源"
-    },
-    {
-      "name": "template_rule_sources",
-      "value": "规则来源"
-    },
-    {
-      "name": "template_hosts",
-      "value": "域名映射"
-    },
-    {
-      "name": "template_no_changes",
-      "value": "配置无变化"
-    },
-    {
-      "name": "template_change_count",
-      "value": "%d 项配置变化"
-    },
-    {
-      "name": "template_expanded",
-      "value": "已展开"
-    },
-    {
-      "name": "template_collapsed",
-      "value": "已收起"
-    },
-    {
-      "name": "ai_reachable",
-      "value": "可达"
-    },
-    {
-      "name": "ai_region_restricted",
-      "value": "地区限制"
-    },
-    {
-      "name": "ai_limited",
-      "value": "稍后重试"
-    },
-    {
-      "name": "ai_timeout",
-      "value": "超时"
-    },
-    {
-      "name": "ai_failed",
-      "value": "连接失败"
-    },
-    {
-      "name": "ai_unknown",
-      "value": "未确认"
-    },
-    {
-      "name": "ai_checking",
-      "value": "检查中"
-    },
-    {
-      "name": "ai_unchecked",
-      "value": "未检查"
-    },
-    {
-      "name": "ai_partial_restricted",
-      "value": "部分地区限制"
-    },
-    {
-      "name": "ai_partial_reachable",
-      "value": "%d/3 可达"
-    },
-    {
-      "name": "ai_route_unknown",
-      "value": "当前出口暂不能确认，可更换出口重试"
-    },
-    {
-      "name": "ai_retry_unavailable",
-      "value": "连接并应用 AI 方案后可重试"
-    },
-    {
-      "name": "template_section_adjusted",
-      "value": "%s调整"
-    },
-    {
-      "name": "template_other_changes",
-      "value": "其他配置已调整"
-    },
-    {
-      "name": "backup_export",
-      "value": "导出本地备份"
-    },
-    {
-      "name": "backup_export_risk",
-      "value": "备份含订阅地址和节点凭据，请妥善保管。"
-    },
-    {
-      "name": "backup_cancel",
-      "value": "取消"
-    },
-    {
-      "name": "backup_choose_location",
-      "value": "选择保存位置"
-    },
-    {
-      "name": "backup_file_type",
-      "value": "备份|.json"
-    },
-    {
-      "name": "backup_saved",
-      "value": "备份已保存"
-    },
-    {
-      "name": "backup_export_failed",
-      "value": "导出未完成，请重试"
-    },
-    {
-      "name": "backup_invalid",
-      "value": "备份无法读取或验证，请检查文件"
-    },
-    {
-      "name": "backup_restore",
-      "value": "恢复备份"
-    },
-    {
-      "name": "backup_restore_local",
-      "value": "恢复本地备份"
-    },
-    {
-      "name": "backup_restore_count",
-      "value": "导入 %d 个订阅并恢复设置。"
-    },
-    {
-      "name": "backup_conflicts",
-      "value": " %d 个同名订阅将另存为新名称。"
-    },
-    {
-      "name": "backup_global_changed",
-      "value": " 全局覆写将更新。"
-    },
-    {
-      "name": "backup_disconnect_risk",
-      "value": " 将先断开 VPN。"
-    },
-    {
-      "name": "backup_disconnect_restore",
-      "value": "断开并恢复"
-    },
-    {
-      "name": "backup_restored",
-      "value": "已恢复，下次连接生效"
-    },
-    {
-      "name": "backup_restore_unknown",
-      "value": "备份恢复未确认，请重新打开应用后重试"
-    },
-    {
-      "name": "backup_restore_prior",
-      "value": "恢复失败，原资料已保留"
-    },
-    {
-      "name": "backup_stop_unconfirmed",
-      "value": "断开未确认，请重试"
-    },
-    {
-      "name": "backup_restore_failed",
-      "value": "恢复未完成，请重试"
-    },
-    {
-      "name": "backup_working",
-      "value": "正在处理备份"
-    },
-    {
-      "name": "storage_no_stats",
-      "value": "暂无统计，请重试"
-    },
-    {
-      "name": "storage_incomplete",
-      "value": "暂无法整理，请稍后重试"
-    },
-    {
-      "name": "storage_stats_failed",
-      "value": "暂无法统计，请稍后重试"
-    },
-    {
-      "name": "storage_summary",
-      "value": "%d 个版本 · %s MiB"
-    },
-    {
-      "name": "storage_collapse",
-      "value": "收起存储详情"
-    },
-    {
-      "name": "storage_details",
-      "value": "存储详情"
-    },
-    {
-      "name": "storage_working",
-      "value": "正在统计"
-    },
-    {
-      "name": "storage_refresh",
-      "value": "刷新"
-    },
-    {
-      "name": "storage_expanded",
-      "value": "已展开"
-    },
-    {
-      "name": "storage_collapsed",
-      "value": "已收起"
-    },
-    {
-      "name": "backup_restore_action",
-      "value": "恢复"
-    },
-    {
-      "name": "proxy_editor_keep_type",
-      "value": "保持原类型"
-    },
-    {
-      "name": "proxy_editor_conflict",
-      "value": "修改与订阅存在冲突，请重新读取或撤销"
-    },
-    {
-      "name": "proxy_editor_edits_disabled",
-      "value": "修改已停用"
-    },
-    {
-      "name": "proxy_editor_disable_edits",
-      "value": "停用修改"
-    },
-    {
-      "name": "proxy_editor_all_sources",
-      "value": "全部来源"
-    },
-    {
-      "name": "proxy_editor_delete",
-      "value": "删除"
-    },
-    {
-      "name": "proxy_editor_delete_failed",
-      "value": "删除未完成，请重试"
-    },
-    {
-      "name": "proxy_editor_delete_confirm",
-      "value": "删除项目？"
-    },
-    {
-      "name": "proxy_editor_refresh",
-      "value": "刷新"
-    },
-    {
-      "name": "proxy_editor_cancel",
-      "value": "取消"
-    },
-    {
-      "name": "proxy_editor_rename_refs",
-      "value": "名称修改会同步更新引用"
-    },
-    {
-      "name": "proxy_editor_enable",
-      "value": "启用"
-    },
-    {
-      "name": "proxy_editor_enable_edits",
-      "value": "启用修改"
-    },
-    {
-      "name": "proxy_editor_saved",
-      "value": "已保存"
-    },
-    {
-      "name": "proxy_editor_applied",
-      "value": "已应用"
-    },
-    {
-      "name": "proxy_editor_apply",
-      "value": "应用"
-    },
-    {
-      "name": "proxy_editor_apply_failed",
-      "value": "应用未完成，请检查配置或连接状态后重试"
-    },
-    {
-      "name": "proxy_editor_search",
-      "value": "搜索"
-    },
-    {
-      "name": "proxy_editor_undo",
-      "value": "撤销"
-    },
-    {
-      "name": "proxy_editor_undo_failed",
-      "value": "撤销未完成，请重试"
-    },
-    {
-      "name": "proxy_editor_add",
-      "value": "新增"
-    },
-    {
-      "name": "proxy_editor_new_source",
-      "value": "新增来源"
-    },
-    {
-      "name": "proxy_editor_smart",
-      "value": "智能选择"
-    },
-    {
-      "name": "proxy_editor_smart_failed",
-      "value": "智能选择读取失败，请重试"
-    },
-    {
-      "name": "proxy_editor_update_source",
-      "value": "更新来源"
-    },
-    {
-      "name": "proxy_editor_source_updated",
-      "value": "来源已更新"
-    },
-    {
-      "name": "proxy_editor_source_invalid",
-      "value": "来源未通过预览，请检查链接、路径或节点内容"
-    },
-    {
-      "name": "proxy_editor_source_status_failed",
-      "value": "来源状态读取失败，请重试"
-    },
-    {
-      "name": "proxy_editor_source_nodes_failed",
-      "value": "来源节点读取失败，请重试"
-    },
-    {
-      "name": "proxy_editor_source_settings",
-      "value": "来源设置"
-    },
-    {
-      "name": "proxy_editor_view_status",
-      "value": "查看状态"
-    },
-    {
-      "name": "proxy_editor_source_not_applied",
-      "value": "此来源尚未应用"
-    },
-    {
-      "name": "proxy_editor_smart_unsupported",
-      "value": "此策略组不支持自动智能选择"
-    },
-    {
-      "name": "proxy_editor_groups",
-      "value": "策略组"
-    },
-    {
-      "name": "proxy_editor_group_invalid",
-      "value": "策略组未通过预览，请检查组成员和来源，或撤销修改"
-    },
-    {
-      "name": "proxy_editor_custom",
-      "value": "自定义"
-    },
-    {
-      "name": "proxy_editor_nodes",
-      "value": "节点"
-    },
-    {
-      "name": "proxy_editor_node_invalid",
-      "value": "节点未通过预览，请检查参数或撤销修改"
-    },
-    {
-      "name": "proxy_editor_original",
-      "value": "订阅原文"
-    },
-    {
-      "name": "proxy_editor_sources",
-      "value": "订阅来源"
-    },
-    {
-      "name": "proxy_editor_follow_global",
-      "value": "跟随全局"
-    },
-    {
-      "name": "proxy_editor_load_failed",
-      "value": "配置读取失败，请重试"
-    },
-    {
-      "name": "proxy_editor_reload",
-      "value": "重新读取"
-    },
-    {
-      "name": "proxy_editor_retry",
-      "value": "重试"
-    },
-    {
-      "name": "proxy_editor_item",
-      "value": "项目"
-    },
-    {
-      "name": "proxy_editor_item_changed",
-      "value": "项目已变化，请重新读取或撤销修改"
-    },
-    {
-      "name": "proxy_editor_item_failed",
-      "value": "项目读取失败，请重试"
-    },
-    {
-      "name": "proxy_editor_preview",
-      "value": "预览"
-    },
-    {
-      "name": "proxy_editor_preview_failed",
-      "value": "预览未完成，请重试"
-    },
-    {
-      "name": "proxy_editor_preview_invalid",
-      "value": "预览未通过，请检查修改或撤销"
-    },
-    {
-      "name": "proxy_form_reality_key",
-      "value": "Reality 公钥"
-    },
-    {
-      "name": "proxy_form_reality",
-      "value": "Reality 参数"
-    },
-    {
-      "name": "proxy_form_move_up",
-      "value": "上移"
-    },
-    {
-      "name": "proxy_form_move_down",
-      "value": "下移"
-    },
-    {
-      "name": "proxy_form_import_link",
-      "value": "从链接导入"
-    },
-    {
-      "name": "proxy_form_cipher",
-      "value": "加密方式"
-    },
-    {
-      "name": "proxy_form_name",
-      "value": "名称"
-    },
-    {
-      "name": "proxy_form_fingerprint",
-      "value": "客户端指纹"
-    },
-    {
-      "name": "proxy_form_password",
-      "value": "密码"
-    },
-    {
-      "name": "proxy_form_path",
-      "value": "文件路径"
-    },
-    {
-      "name": "proxy_form_update_interval",
-      "value": "更新间隔（秒）"
-    },
-    {
-      "name": "proxy_form_service",
-      "value": "服务名称"
-    },
-    {
-      "name": "proxy_form_server",
-      "value": "服务器"
-    },
-    {
-      "name": "proxy_form_server_name",
-      "value": "服务器名称"
-    },
-    {
-      "name": "proxy_form_url",
-      "value": "来源链接"
-    },
-    {
-      "name": "proxy_form_check_url",
-      "value": "检测地址"
-    },
-    {
-      "name": "proxy_form_check_interval",
-      "value": "检测间隔（秒）"
-    },
-    {
-      "name": "proxy_form_flow",
-      "value": "流控"
-    },
-    {
-      "name": "proxy_form_add_reality",
-      "value": "添加 Reality 参数"
-    },
-    {
-      "name": "proxy_form_add_member",
-      "value": "添加节点或组"
-    },
-    {
-      "name": "proxy_form_add_source",
-      "value": "添加订阅来源"
-    },
-    {
-      "name": "proxy_form_remove",
-      "value": "移除"
-    },
-    {
-      "name": "proxy_form_port",
-      "value": "端口"
-    },
-    {
-      "name": "proxy_form_members",
-      "value": "组成员"
-    },
-    {
-      "name": "proxy_form_node_link",
-      "value": "节点链接"
-    },
-    {
-      "name": "proxy_form_invalid_link",
-      "value": "节点链接无效或包含暂不支持的参数，请检查或使用高级编辑"
-    },
-    {
-      "name": "proxy_form_use_advanced",
-      "value": "该字段请使用高级编辑"
-    },
-    {
-      "name": "proxy_form_request_path",
-      "value": "请求路径"
-    },
-    {
-      "name": "proxy_form_read",
-      "value": "读取"
-    },
-    {
-      "name": "proxy_form_timeout",
-      "value": "超时（毫秒）"
-    },
-    {
-      "name": "proxy_form_advanced",
-      "value": "高级编辑"
-    },
-    {
-      "name": "proxy_editor_loaded_count",
-      "value": "已加载 %d 个节点"
-    },
-    {
-      "name": "proxy_editor_change_count",
-      "value": "%s %d → %d"
-    },
-    {
-      "name": "proxy_editor_config",
-      "value": "配置"
-    },
-    {
-      "name": "proxy_editor_busy",
-      "value": "处理中"
-    },
-    {
-      "name": "proxy_form_require_name",
-      "value": "请填写名称"
-    },
-    {
-      "name": "proxy_form_require_type",
-      "value": "请填写类型"
-    },
-    {
-      "name": "proxy_form_require_server",
-      "value": "请填写服务器"
-    },
-    {
-      "name": "proxy_form_require_cipher",
-      "value": "请填写加密方式"
-    },
-    {
-      "name": "proxy_form_require_password",
-      "value": "请填写密码"
-    },
-    {
-      "name": "proxy_form_require_uuid",
-      "value": "请填写UUID"
-    },
-    {
-      "name": "proxy_form_require_path",
-      "value": "请填写文件路径"
-    },
-    {
-      "name": "proxy_form_require_url",
-      "value": "请填写来源链接"
-    },
-    {
-      "name": "proxy_form_require_number",
-      "value": "请填写有效数字"
-    },
-    {
-      "name": "proxy_form_invalid_port",
-      "value": "端口应为 1–65535"
-    },
-    {
-      "name": "proxy_form_invalid_json",
-      "value": "高级字段格式无效"
-    },
-    {
-      "name": "proxy_form_require_object",
-      "value": "高级字段需要是对象"
-    },
-    {
-      "name": "proxy_form_require_payload",
-      "value": "请在高级编辑中填写节点列表"
-    },
-    {
-      "name": "proxy_form_require_members",
-      "value": "请添加节点或订阅来源"
-    },
-    {
-      "name": "proxy_editor_connect_for_source",
-      "value": "连接此订阅后可查看来源状态"
-    },
-    {
-      "name": "proxy_editor_source_update_failed",
-      "value": "来源更新失败，请重试"
-    },
-    {
-      "name": "proxy_editor_config_changed",
-      "value": "配置已变化，请重新读取"
-    },
-    {
-      "name": "proxy_form_failed",
-      "value": "修改失败，请检查字段后重试"
-    },
-    {
-      "name": "proxy_form_remove_member",
-      "value": "移除 %s"
-    },
-    {
-      "name": "proxy_form_move_up_member",
-      "value": "上移 %s"
-    },
-    {
-      "name": "proxy_form_move_down_member",
-      "value": "下移 %s"
-    },
-    {
-      "name": "proxy_editor_title",
-      "value": "节点与策略组"
-    },
-    {
-      "name": "proxy_editor_template_title",
-      "value": "分流方案"
-    },
-    {
-      "name": "proxy_editor_rules_title",
-      "value": "规则与 DNS"
-    },
-    {
-      "name": "proxy_editor_source_picker",
-      "value": "选择节点来源"
-    },
-    {
-      "name": "proxy_editor_delete_named",
-      "value": "删除 %s"
-    },
-    {
-      "name": "proxy_editor_smart_named",
-      "value": "%s 智能选择"
-    },
-    {
-      "name": "proxy_form_uuid",
-      "value": "UUID"
-    },
-    {
-      "name": "proxy_form_host",
-      "value": "Host"
-    },
-    {
-      "name": "proxy_form_tls",
-      "value": "TLS"
-    },
-    {
-      "name": "proxy_form_short_id",
-      "value": "Short ID"
-    },
-    {
-      "name": "proxy_form_alter_id",
-      "value": "Alter ID"
-    },
-    {
-      "name": "proxy_editor_restore_draft",
-      "value": "撤销未应用的修改？"
-    },
-    {
-      "name": "proxy_editor_restore",
-      "value": "撤销修改"
-    },
-    {
-      "name": "proxy_form_udp",
-      "value": "UDP"
-    },
-    {
-      "name": "proxy_form_requires_original",
-      "value": "该项目需使用原始配置编辑，已保留原有内容"
-    },
-    {
-      "name": "proxy_form_open_original",
-      "value": "编辑原始配置"
-    },
-    {
-      "name": "apply_feedback_unconfirmed",
-      "value": "应用未确认，请重连恢复"
-    },
-    {
-      "name": "apply_feedback_committed",
-      "value": "配置已保存，地区选择待重连恢复"
-    },
-    {
-      "name": "apply_feedback_selection",
-      "value": "请先在代理面板选择可用选项，再重试"
-    },
-    {
-      "name": "apply_feedback_failed",
-      "value": "操作未完成，请重新预览"
-    },
-    {
-      "name": "apply_feedback_reconnect",
-      "value": "重连恢复"
-    },
-    {
-      "name": "apply_feedback_panel",
-      "value": "打开代理面板"
-    },
-    {
-      "name": "apply_feedback_reconnect_title",
-      "value": "重新连接？"
-    },
-    {
-      "name": "apply_feedback_reconnect_body",
-      "value": "当前连接会暂时中断。"
-    },
-    {
-      "name": "apply_feedback_starting",
-      "value": "正在连接"
-    },
-    {
-      "name": "apply_feedback_recovery_failed",
-      "value": "恢复未完成，请检查连接后重试"
-    },
-    {
-      "name": "apply_feedback_region_failed",
-      "value": "地区策略未完成，请重试"
-    },
-    {
-      "name": "proxy_editor_disable_node",
-      "value": "停用"
-    },
-    {
-      "name": "proxy_editor_enable_node",
-      "value": "启用"
-    },
-    {
-      "name": "proxy_editor_disable_node_risk",
-      "value": "停用后，所有使用此节点的连接将被拒绝。"
-    },
-    {
-      "name": "proxy_editor_disable_node_named",
-      "value": "停用 %s"
-    },
-    {
-      "name": "proxy_editor_enable_node_named",
-      "value": "启用 %s"
-    },
-    {
-      "name": "proxy_editor_node_state_failed",
-      "value": "无法修改节点状态，请重新读取"
-    },
-    {
-      "name": "profile_update_expired",
-      "value": "更新已失效，请返回重试"
-    },
-    {
-      "name": "profile_update_back",
-      "value": "返回"
-    },
-    {
-      "name": "profile_update_title",
-      "value": "更新订阅"
-    },
-    {
-      "name": "profile_update_done",
-      "value": "订阅已更新"
-    },
-    {
-      "name": "profile_update_close_editor",
-      "value": "请关闭编辑后重新更新"
-    },
-    {
-      "name": "profile_region_unknown",
-      "value": "地区策略结果未确认"
-    },
-    {
-      "name": "profile_region_created_later",
-      "value": "地区策略已创建，连接后选择新入口"
-    },
-    {
-      "name": "profile_region_selected",
-      "value": "地区入口已选择"
-    },
-    {
-      "name": "profile_region_created",
-      "value": "地区策略已创建，可稍后启用"
-    },
-    {
-      "name": "profile_region_unsaved",
-      "value": "地区策略未保存"
-    },
-    {
-      "name": "profile_region_unavailable",
-      "value": "当前订阅无法创建地区策略"
-    },
-    {
-      "name": "profile_region_restored",
-      "value": "已恢复原订阅策略，地区入口可重新启用"
-    },
-    {
-      "name": "profile_region_waiting",
-      "value": "地区入口已创建，待连接后选择"
-    },
-    {
-      "name": "profile_region_failed",
-      "value": "地区策略切换失败"
-    },
-    {
       "name": "profile_delete_title",
       "value": "删除订阅？"
     },
@@ -2685,24 +897,12 @@
       "value": "更新记录不可用"
     },
     {
-      "name": "profile_provider_missing",
-      "value": "订阅来源尚未就绪，请更新订阅后重试"
-    },
-    {
-      "name": "profile_resource_missing",
-      "value": "配置资源未准备好，请重试或更新应用"
-    },
-    {
       "name": "profile_nodes_missing",
       "value": "订阅没有可用节点，请检查订阅"
     },
     {
-      "name": "profile_invalid_reference",
-      "value": "配置引用无效，请检查原始配置"
-    },
-    {
       "name": "profile_invalid_config",
-      "value": "配置校验未通过，请检查原始配置"
+      "value": "配置校验未通过，请检查配置"
     },
     {
       "name": "profile_apply_unknown",
@@ -2710,7 +910,7 @@
     },
     {
       "name": "profile_enable_failed",
-      "value": "启用失败，请重试或检查原始配置"
+      "value": "启用失败，请重试或检查配置"
     },
     {
       "name": "profile_connection_busy",
@@ -2725,10 +925,6 @@
       "value": "订阅不存在，请重新导入"
     },
     {
-      "name": "profile_apply_unconfirmed",
-      "value": "应用结果未确认"
-    },
-    {
       "name": "profile_connection_changed",
       "value": "连接状态已变化，请返回连接页检查"
     },
@@ -2737,36 +933,8 @@
       "value": "连接未能启动，请返回连接页重试"
     },
     {
-      "name": "profile_switch_unknown",
-      "value": "切换结果未确认"
-    },
-    {
-      "name": "profile_recover_required",
-      "value": "应用未确认，请重连恢复"
-    },
-    {
-      "name": "profile_reconnect_title",
-      "value": "重新连接？"
-    },
-    {
-      "name": "profile_reconnect_risk",
-      "value": "当前连接会暂时中断。"
-    },
-    {
       "name": "profile_cancel",
       "value": "取消"
-    },
-    {
-      "name": "profile_reconnect",
-      "value": "重新连接"
-    },
-    {
-      "name": "profile_not_started",
-      "value": "连接未开始，请重试"
-    },
-    {
-      "name": "profile_recovery_failed",
-      "value": "恢复未完成，请重试或前往连接页检查"
     },
     {
       "name": "profile_updated",
@@ -2781,16 +949,8 @@
       "value": "更新未完成，请重试"
     },
     {
-      "name": "profile_updated_applied",
-      "value": "已更新并应用"
-    },
-    {
       "name": "profile_updated_saved",
       "value": "已更新，启用或启动后生效"
-    },
-    {
-      "name": "profile_update_failed",
-      "value": "更新失败，请检查网络后重试"
     },
     {
       "name": "profile_url_copied",
@@ -2833,20 +993,8 @@
       "value": "扫码未能打开，请使用链接或文件导入"
     },
     {
-      "name": "profile_import_failed",
-      "value": "导入失败，请检查输入与网络后重试"
-    },
-    {
-      "name": "profile_file_failed",
-      "value": "文件导入失败，请重新选择 YAML 配置"
-    },
-    {
       "name": "profile_paste_manually",
       "value": "请手动粘贴链接或 YAML"
-    },
-    {
-      "name": "profile_other_region",
-      "value": "其他地区"
     },
     {
       "name": "profile_current",
@@ -2871,46 +1019,6 @@
     {
       "name": "profile_retry_auto",
       "value": "重试自动更新"
-    },
-    {
-      "name": "profile_templates",
-      "value": "分流方案"
-    },
-    {
-      "name": "profile_nodes_groups",
-      "value": "编辑节点与策略组"
-    },
-    {
-      "name": "profile_rules_dns",
-      "value": "规则与 DNS"
-    },
-    {
-      "name": "profile_original",
-      "value": "原始配置"
-    },
-    {
-      "name": "profile_merge",
-      "value": "本订阅覆写"
-    },
-    {
-      "name": "profile_generated",
-      "value": "生成配置"
-    },
-    {
-      "name": "profile_region_edit",
-      "value": "修改 Smart 地区策略"
-    },
-    {
-      "name": "profile_region_disable",
-      "value": "关闭地区策略并恢复原配置"
-    },
-    {
-      "name": "profile_region_enable",
-      "value": "启用 Smart 地区策略"
-    },
-    {
-      "name": "profile_region_create",
-      "value": "创建 Smart 地区策略"
     },
     {
       "name": "profile_rename",
@@ -3009,62 +1117,6 @@
       "value": "稍后启用"
     },
     {
-      "name": "profile_region_title",
-      "value": "为订阅创建 Smart 策略？"
-    },
-    {
-      "name": "profile_region_risk",
-      "value": "仅按节点名称推测地区。原订阅及原 Selector 保留，可关闭后恢复。"
-    },
-    {
-      "name": "profile_preview_failed",
-      "value": "预览失败"
-    },
-    {
-      "name": "profile_by_region",
-      "value": "按地区"
-    },
-    {
-      "name": "profile_all_nodes",
-      "value": "全部节点"
-    },
-    {
-      "name": "profile_unchanged",
-      "value": "保持原样"
-    },
-    {
-      "name": "profile_provider_wait",
-      "value": "该 Selector 的 provider 节点尚未加载。连接或刷新 provider 后重试预览。"
-    },
-    {
-      "name": "profile_refresh_preview",
-      "value": "刷新预览"
-    },
-    {
-      "name": "profile_provider_pending",
-      "value": "provider 尚未就绪"
-    },
-    {
-      "name": "profile_create_enable",
-      "value": "创建并启用"
-    },
-    {
-      "name": "profile_create_only",
-      "value": "仅创建"
-    },
-    {
-      "name": "profile_uncertain",
-      "value": "应用未确认"
-    },
-    {
-      "name": "profile_recovering",
-      "value": "恢复中…"
-    },
-    {
-      "name": "profile_recover",
-      "value": "重连恢复"
-    },
-    {
       "name": "profile_tab",
       "value": "订阅"
     },
@@ -3073,36 +1125,8 @@
       "value": "添加"
     },
     {
-      "name": "profile_global",
-      "value": "全局覆写"
-    },
-    {
-      "name": "profile_global_scope",
-      "value": "适用于所有订阅 · 本订阅覆写优先"
-    },
-    {
       "name": "profile_import_title",
       "value": "导入订阅"
-    },
-    {
-      "name": "profile_traffic_expiry",
-      "value": "流量 %s/%s · 剩 %d 天"
-    },
-    {
-      "name": "profile_traffic_total",
-      "value": "流量 %s/%s"
-    },
-    {
-      "name": "profile_traffic_days",
-      "value": "流量 %s · 剩 %d 天"
-    },
-    {
-      "name": "profile_traffic_used",
-      "value": "流量 %s"
-    },
-    {
-      "name": "profile_switched",
-      "value": "已切换到「%s」"
     },
     {
       "name": "profile_selected",
@@ -3113,48 +1137,12 @@
       "value": "已重命名为 %s"
     },
     {
-      "name": "profile_region_count",
-      "value": "已解析节点 %d · 其他地区 %d"
-    },
-    {
-      "name": "profile_region_hk",
-      "value": "香港"
-    },
-    {
-      "name": "profile_region_tw",
-      "value": "台湾"
-    },
-    {
-      "name": "profile_region_jp",
-      "value": "日本"
-    },
-    {
-      "name": "profile_region_sg",
-      "value": "新加坡"
-    },
-    {
-      "name": "profile_region_us",
-      "value": "美国"
-    },
-    {
-      "name": "profile_region_kr",
-      "value": "韩国"
-    },
-    {
-      "name": "profile_region_uk",
-      "value": "英国"
-    },
-    {
-      "name": "profile_region_de",
-      "value": "德国"
-    },
-    {
       "name": "profile_more",
-      "value": "高级编辑"
+      "value": "更多"
     },
     {
       "name": "profile_less",
-      "value": "收起高级编辑"
+      "value": "收起"
     },
     {
       "name": "profile_expanded",
@@ -3173,784 +1161,8 @@
       "value": "选择保存位置"
     },
     {
-      "name": "profile_node_region",
-      "value": "%s 的地区"
-    },
-    {
       "name": "profile_exporting",
       "value": "导出中…"
-    },
-    {
-      "name": "profile_region_saved_recovery",
-      "value": "配置已保存，地区选择待重连恢复"
-    },
-    {
-      "name": "profile_region_manual_repair",
-      "value": "请先在代理面板选择可用选项，再关闭地区策略"
-    },
-    {
-      "name": "template_conflict_mine",
-      "value": "我的：%s"
-    },
-    {
-      "name": "template_conflict_new",
-      "value": "新模板：%s"
-    },
-    {
-      "name": "profile_last_updated",
-      "value": "最后更新 %s"
-    },
-    {
-      "name": "profile_not_updated",
-      "value": "尚未更新"
-    },
-    {
-      "name": "merge_nodes",
-      "value": "节点"
-    },
-    {
-      "name": "merge_node_sources",
-      "value": "节点源"
-    },
-    {
-      "name": "merge_groups",
-      "value": "策略组"
-    },
-    {
-      "name": "merge_rules",
-      "value": "规则"
-    },
-    {
-      "name": "merge_rule_sources",
-      "value": "规则源"
-    },
-    {
-      "name": "merge_listeners",
-      "value": "监听"
-    },
-    {
-      "name": "merge_mode",
-      "value": "模式"
-    },
-    {
-      "name": "merge_controller",
-      "value": "控制接口"
-    },
-    {
-      "name": "merge_panel",
-      "value": "面板"
-    },
-    {
-      "name": "merge_lan",
-      "value": "局域网代理"
-    },
-    {
-      "name": "merge_bind",
-      "value": "代理监听"
-    },
-    {
-      "name": "merge_ports",
-      "value": "代理端口"
-    },
-    {
-      "name": "merge_other",
-      "value": "其他配置"
-    },
-    {
-      "name": "merge_protected",
-      "value": "%s：使用设备约束"
-    },
-    {
-      "name": "merge_cleared",
-      "value": "%s：已清空"
-    },
-    {
-      "name": "merge_types_members",
-      "value": "%s：类型和成员已调整"
-    },
-    {
-      "name": "merge_types",
-      "value": "%s：类型已调整"
-    },
-    {
-      "name": "merge_members",
-      "value": "%s：成员已调整"
-    },
-    {
-      "name": "merge_reordered",
-      "value": "%s：顺序已调整"
-    },
-    {
-      "name": "merge_modified",
-      "value": "%s：修改 %d 项"
-    },
-    {
-      "name": "merge_added_count",
-      "value": "%s：新增 %d 项"
-    },
-    {
-      "name": "merge_removed_count",
-      "value": "%s：移除 %d 项"
-    },
-    {
-      "name": "merge_added",
-      "value": "%s：已添加"
-    },
-    {
-      "name": "merge_removed",
-      "value": "%s：已移除"
-    },
-    {
-      "name": "merge_content",
-      "value": "%s：内容已调整"
-    },
-    {
-      "name": "merge_device_count",
-      "value": "%d 项使用设备约束"
-    },
-    {
-      "name": "merge_no_changes",
-      "value": "无需更改"
-    },
-    {
-      "name": "merge_repair_resources",
-      "value": "资源未就绪，请断开 VPN 并在设置中修复资源后重试"
-    },
-    {
-      "name": "merge_update_package",
-      "value": "资源包无法使用，请更新应用后重试"
-    },
-    {
-      "name": "merge_update_source",
-      "value": "订阅来源未就绪，请更新订阅后重新预览"
-    },
-    {
-      "name": "merge_repreview",
-      "value": "预览已变化，请重新预览后再应用"
-    },
-    {
-      "name": "merge_reread",
-      "value": "配置无法读取，请返回订阅页重新导入后重试"
-    },
-    {
-      "name": "merge_wait",
-      "value": "已有配置操作正在进行，请稍后重试"
-    },
-    {
-      "name": "merge_disconnect",
-      "value": "请先在连接页断开 VPN 后重试"
-    },
-    {
-      "name": "failure_recovery_restart",
-      "value": "备份恢复未确认，请重新打开应用后重试"
-    },
-    {
-      "name": "settings_dns_read_failed",
-      "value": "订阅读取失败，请重试"
-    },
-    {
-      "name": "settings_dns_import_first",
-      "value": "请先在订阅页导入订阅"
-    },
-    {
-      "name": "settings_dns_choose",
-      "value": "选择订阅"
-    },
-    {
-      "name": "rule_unwired",
-      "value": "编辑尚未接通"
-    },
-    {
-      "name": "rule_interval_required",
-      "value": "请输入更新间隔"
-    },
-    {
-      "name": "rule_hosts_required",
-      "value": "请输入 hosts 名称"
-    },
-    {
-      "name": "rule_target",
-      "value": "目标"
-    },
-    {
-      "name": "rule_direct",
-      "value": "直连"
-    },
-    {
-      "name": "rule_reject",
-      "value": "拒绝"
-    },
-    {
-      "name": "rule_providers",
-      "value": "规则源"
-    },
-    {
-      "name": "rule_domain",
-      "value": "完整域名"
-    },
-    {
-      "name": "rule_suffix",
-      "value": "域名后缀"
-    },
-    {
-      "name": "rule_keyword",
-      "value": "域名关键字"
-    },
-    {
-      "name": "rule_ipv4",
-      "value": "IPv4 地址段"
-    },
-    {
-      "name": "rule_ipv6",
-      "value": "IPv6 地址段"
-    },
-    {
-      "name": "rule_final",
-      "value": "最终规则"
-    },
-    {
-      "name": "rule_remote",
-      "value": "远程"
-    },
-    {
-      "name": "rule_local",
-      "value": "本地"
-    },
-    {
-      "name": "rule_domain_type",
-      "value": "域名"
-    },
-    {
-      "name": "rule_ip_range",
-      "value": "IP 地址段"
-    },
-    {
-      "name": "rule_classical",
-      "value": "综合规则"
-    },
-    {
-      "name": "rule_text",
-      "value": "文本"
-    },
-    {
-      "name": "rule_real_ip",
-      "value": "真实 IP"
-    },
-    {
-      "name": "rule_advanced_fields",
-      "value": "高级字段"
-    },
-    {
-      "name": "rule_type",
-      "value": "类型"
-    },
-    {
-      "name": "rule_condition",
-      "value": "匹配条件"
-    },
-    {
-      "name": "rule_position",
-      "value": "插入位置"
-    },
-    {
-      "name": "rule_no_resolve",
-      "value": "不解析域名"
-    },
-    {
-      "name": "rule_name",
-      "value": "名称"
-    },
-    {
-      "name": "rule_source",
-      "value": "来源"
-    },
-    {
-      "name": "rule_content",
-      "value": "内容"
-    },
-    {
-      "name": "rule_format",
-      "value": "格式"
-    },
-    {
-      "name": "rule_address",
-      "value": "资源地址"
-    },
-    {
-      "name": "rule_relative_path",
-      "value": "相对路径"
-    },
-    {
-      "name": "rule_interval",
-      "value": "更新间隔（秒）"
-    },
-    {
-      "name": "rule_dns_mode",
-      "value": "解析模式"
-    },
-    {
-      "name": "rule_nameservers",
-      "value": "DNS 服务器，每行一个"
-    },
-    {
-      "name": "rule_bootstrap",
-      "value": "引导 DNS，每行一个"
-    },
-    {
-      "name": "rule_hosts_values",
-      "value": "地址，每行一个"
-    },
-    {
-      "name": "rule_advanced",
-      "value": "高级编辑"
-    },
-    {
-      "name": "rule_cancel",
-      "value": "取消"
-    },
-    {
-      "name": "rule_preview",
-      "value": "预览"
-    },
-    {
-      "name": "rule_open_failed",
-      "value": "无法打开编辑，请重试"
-    },
-    {
-      "name": "rule_changed",
-      "value": "配置已变化，请重新打开"
-    },
-    {
-      "name": "rule_not_running",
-      "value": "此订阅尚未运行"
-    },
-    {
-      "name": "rule_apply_first",
-      "value": "请先应用修改"
-    },
-    {
-      "name": "rule_runtime_changed",
-      "value": "运行配置已变化，请重试"
-    },
-    {
-      "name": "rule_runtime_unknown",
-      "value": "运行状态未确认"
-    },
-    {
-      "name": "rule_update_failed",
-      "value": "更新失败，可重试"
-    },
-    {
-      "name": "rule_runtime_failed",
-      "value": "暂无法读取运行状态"
-    },
-    {
-      "name": "rule_validation_failed",
-      "value": "变更未通过校验，可修改或撤销"
-    },
-    {
-      "name": "rule_draft_discarded",
-      "value": "已撤销草稿"
-    },
-    {
-      "name": "rule_final_unreadable",
-      "value": "无法读取最终规则，请重试"
-    },
-    {
-      "name": "rule_final_exists",
-      "value": "已有最终规则，请编辑它"
-    },
-    {
-      "name": "rule_applied",
-      "value": "已应用"
-    },
-    {
-      "name": "rule_saved",
-      "value": "已保存"
-    },
-    {
-      "name": "rule_final_order",
-      "value": "最终规则保持在末尾"
-    },
-    {
-      "name": "rule_view_status",
-      "value": "查看状态"
-    },
-    {
-      "name": "rule_update",
-      "value": "更新"
-    },
-    {
-      "name": "rule_error_details",
-      "value": "错误详情"
-    },
-    {
-      "name": "rule_new_name",
-      "value": "新名称"
-    },
-    {
-      "name": "rule_rename",
-      "value": "重命名"
-    },
-    {
-      "name": "rule_default",
-      "value": "默认"
-    },
-    {
-      "name": "rule_recommended",
-      "value": "推荐"
-    },
-    {
-      "name": "rule_rules",
-      "value": "规则"
-    },
-    {
-      "name": "rule_delete",
-      "value": "删除"
-    },
-    {
-      "name": "rule_add",
-      "value": "新增"
-    },
-    {
-      "name": "rule_apply",
-      "value": "应用"
-    },
-    {
-      "name": "rule_undo",
-      "value": "撤销"
-    },
-    {
-      "name": "rule_discard",
-      "value": "撤销草稿"
-    },
-    {
-      "name": "rule_enable",
-      "value": "启用修改"
-    },
-    {
-      "name": "rule_disable",
-      "value": "停用修改"
-    },
-    {
-      "name": "rule_retry",
-      "value": "重试"
-    },
-    {
-      "name": "rule_before",
-      "value": "规则 %d 之前"
-    },
-    {
-      "name": "rule_count",
-      "value": "%d 条规则"
-    },
-    {
-      "name": "rule_references",
-      "value": " · 关联 %d 条规则"
-    },
-    {
-      "name": "rule_fill_required",
-      "value": "请填写规则与目标"
-    },
-    {
-      "name": "rule_no_resolve_unsupported",
-      "value": "此规则不支持 no-resolve"
-    },
-    {
-      "name": "rule_final_required",
-      "value": "最终规则必须在末尾"
-    },
-    {
-      "name": "rule_order_unchanged",
-      "value": "规则位置未变化"
-    },
-    {
-      "name": "rule_dns_listener",
-      "value": "DNS 监听由系统管理"
-    },
-    {
-      "name": "rule_field_unread",
-      "value": "字段版本未读取，请重新打开"
-    },
-    {
-      "name": "rule_provider_type_invalid",
-      "value": "请检查规则源类型"
-    },
-    {
-      "name": "rule_interval_invalid",
-      "value": "更新间隔应为 0–604800 秒"
-    },
-    {
-      "name": "rule_http_required",
-      "value": "请输入 HTTP 或 HTTPS 地址"
-    },
-    {
-      "name": "rule_path_required",
-      "value": "请输入私有目录内的相对路径"
-    },
-    {
-      "name": "rule_dns_invalid",
-      "value": "请检查 DNS 服务器"
-    },
-    {
-      "name": "rule_dns_delete",
-      "value": "DNS 不能整段删除"
-    },
-    {
-      "name": "rule_single_required",
-      "value": "请输入单条规则"
-    },
-    {
-      "name": "rule_hosts_address",
-      "value": "请输入 hosts 地址"
-    },
-    {
-      "name": "rule_json_object",
-      "value": "高级字段必须是 JSON 对象"
-    },
-    {
-      "name": "rule_apply_unknown",
-      "value": "应用未确认，请重连恢复"
-    },
-    {
-      "name": "rule_busy",
-      "value": "已有配置操作正在进行，请稍后重试"
-    },
-    {
-      "name": "rule_expanded",
-      "value": "已展开"
-    },
-    {
-      "name": "rule_collapsed",
-      "value": "已收起"
-    },
-    {
-      "name": "rule_remove_named",
-      "value": "删除 %s"
-    },
-    {
-      "name": "proxy_editor_smart_type_change",
-      "value": "Smart：%s → %s"
-    },
-    {
-      "name": "merge_committed_recovery",
-      "value": "配置已保存。请到连接页断开后重新连接，恢复地区选择。"
-    },
-    {
-      "name": "merge_open_connection",
-      "value": "前往连接页恢复"
-    },
-    {
-      "name": "rule_discard_confirm_title",
-      "value": "撤销全部未应用修改？"
-    },
-    {
-      "name": "rule_discard_confirm_body",
-      "value": "将撤销此订阅全部未应用修改及待更新来源。"
-    },
-    {
-      "name": "profile_update_pending",
-      "value": "请先应用或撤销当前更新草稿"
-    },
-    {
-      "name": "conflict_text_0",
-      "value": "分流规则"
-    },
-    {
-      "name": "conflict_text_1",
-      "value": "策略组"
-    },
-    {
-      "name": "conflict_text_2",
-      "value": "节点"
-    },
-    {
-      "name": "conflict_text_3",
-      "value": "节点来源"
-    },
-    {
-      "name": "conflict_text_4",
-      "value": "规则来源"
-    },
-    {
-      "name": "conflict_text_5",
-      "value": "域名映射"
-    },
-    {
-      "name": "conflict_text_6",
-      "value": "名称"
-    },
-    {
-      "name": "conflict_text_7",
-      "value": "类型"
-    },
-    {
-      "name": "conflict_text_8",
-      "value": "成员"
-    },
-    {
-      "name": "conflict_text_9",
-      "value": "来源"
-    },
-    {
-      "name": "conflict_text_10",
-      "value": "检测间隔"
-    },
-    {
-      "name": "conflict_text_11",
-      "value": "容差"
-    },
-    {
-      "name": "conflict_text_12",
-      "value": "策略"
-    },
-    {
-      "name": "conflict_text_13",
-      "value": "端口"
-    },
-    {
-      "name": "conflict_text_14",
-      "value": "服务器"
-    },
-    {
-      "name": "conflict_text_15",
-      "value": "地址"
-    },
-    {
-      "name": "conflict_text_16",
-      "value": "密码凭据"
-    },
-    {
-      "name": "conflict_text_17",
-      "value": "身份凭据"
-    },
-    {
-      "name": "conflict_text_18",
-      "value": "请求头"
-    },
-    {
-      "name": "conflict_text_19",
-      "value": "访问凭据"
-    },
-    {
-      "name": "conflict_text_20",
-      "value": "指定出口"
-    },
-    {
-      "name": "conflict_text_21",
-      "value": "高级规则（内容隐藏）"
-    },
-    {
-      "name": "conflict_text_22",
-      "value": "规则内容已隐藏"
-    },
-    {
-      "name": "conflict_text_23",
-      "value": "（不解析域名）"
-    },
-    {
-      "name": "conflict_text_24",
-      "value": "删除此项"
-    },
-    {
-      "name": "conflict_text_25",
-      "value": "空值"
-    },
-    {
-      "name": "conflict_text_26",
-      "value": "内容隐藏"
-    },
-    {
-      "name": "conflict_text_27",
-      "value": "包含："
-    },
-    {
-      "name": "conflict_text_28",
-      "value": "无此类项目"
-    },
-    {
-      "name": "conflict_text_29",
-      "value": "排列顺序"
-    },
-    {
-      "name": "conflict_text_30",
-      "value": "内容"
-    },
-    {
-      "name": "conflict_text_31",
-      "value": "个人修改"
-    },
-    {
-      "name": "conflict_text_32",
-      "value": "我"
-    },
-    {
-      "name": "conflict_text_33",
-      "value": "新模板"
-    },
-    {
-      "name": "conflict_dns",
-      "value": "DNS"
-    },
-    {
-      "name": "conflict_udp",
-      "value": "UDP"
-    },
-    {
-      "name": "conflict_remaining",
-      "value": "其余流量 → %s"
-    },
-    {
-      "name": "conflict_hidden_change",
-      "value": "%s的修改（内容隐藏）"
-    },
-    {
-      "name": "conflict_hidden_items",
-      "value": "%s 项（内容隐藏）"
-    },
-    {
-      "name": "conflict_from_item",
-      "value": "第 %s 项起："
-    },
-    {
-      "name": "conflict_item_count",
-      "value": " 等 %s 项"
-    },
-    {
-      "name": "conflict_field_changes",
-      "value": "%s的字段修改"
-    },
-    {
-      "name": "conflict_advanced_field",
-      "value": "高级字段 %s"
-    },
-    {
-      "name": "proxy_form_transport",
-      "value": "传输方式"
-    },
-    {
-      "name": "proxy_form_type",
-      "value": "类型"
-    },
-    {
-      "name": "template_dependents",
-      "value": "有 %d 项修改使用此模板"
-    },
-    {
-      "name": "template_edit_dependents",
-      "value": "返回编辑"
-    },
-    {
-      "name": "template_pause_dependents",
-      "value": "一并停用"
-    },
-    {
-      "name": "template_published",
-      "value": "当前方案"
-    },
-    {
-      "name": "template_view_changes",
-      "value": "查看改动"
     },
     {
       "name": "home_panel_actions",
@@ -3959,258 +1171,6 @@
     {
       "name": "diag_offline",
       "value": "未连接"
-    },
-    {
-      "name": "diag_repair_resources",
-      "value": "修复资源"
-    },
-    {
-      "name": "template_region_scope",
-      "value": "保留订阅规则，按节点名称生成地区选项，供控制面板选择。"
-    },
-    {
-      "name": "template_region_advanced",
-      "value": "地区调整"
-    },
-    {
-      "name": "routing_managed",
-      "value": "策星管理"
-    },
-    {
-      "name": "routing_one_click_smart",
-      "value": "一键 Smart"
-    },
-    {
-      "name": "routing_recommended",
-      "value": "策星推荐"
-    },
-    {
-      "name": "routing_except",
-      "value": "除外："
-    },
-    {
-      "name": "routing_all_nodes",
-      "value": "全部节点"
-    },
-    {
-      "name": "routing_nodes",
-      "value": "个节点"
-    },
-    {
-      "name": "routing_exit",
-      "value": "出口"
-    },
-    {
-      "name": "routing_default_exit",
-      "value": "默认出口"
-    },
-    {
-      "name": "routing_algorithm",
-      "value": "选点方式"
-    },
-    {
-      "name": "routing_services",
-      "value": "专用分流"
-    },
-    {
-      "name": "routing_add",
-      "value": "添加"
-    },
-    {
-      "name": "routing_add_service",
-      "value": "添加服务"
-    },
-    {
-      "name": "routing_countries",
-      "value": "国家/地区 · 留空为全部"
-    },
-    {
-      "name": "routing_exclude_countries",
-      "value": "排除国家/地区"
-    },
-    {
-      "name": "routing_unknown",
-      "value": "其他/未识别"
-    },
-    {
-      "name": "routing_region_hint",
-      "value": "地区按节点名称推测，可在此纠正。"
-    },
-    {
-      "name": "routing_order",
-      "value": "回退候选顺序"
-    },
-    {
-      "name": "routing_advanced",
-      "value": "高级"
-    },
-    {
-      "name": "routing_node_scope",
-      "value": "节点范围 · 留空为全部"
-    },
-    {
-      "name": "routing_exclude_nodes",
-      "value": "排除节点"
-    },
-    {
-      "name": "routing_provider_scope",
-      "value": "来源范围 · 留空为全部"
-    },
-    {
-      "name": "routing_correct_regions",
-      "value": "纠正地区"
-    },
-    {
-      "name": "routing_expected_status",
-      "value": "预期 HTTP 状态"
-    },
-    {
-      "name": "routing_max_failed",
-      "value": "最大失败次数"
-    },
-    {
-      "name": "routing_lazy",
-      "value": "按需健康检查"
-    },
-    {
-      "name": "routing_tolerance",
-      "value": "延迟容差（毫秒）"
-    },
-    {
-      "name": "routing_policy_priority",
-      "value": "策略权重 · 匹配式:系数"
-    },
-    {
-      "name": "routing_lightgbm",
-      "value": "使用离线模型"
-    },
-    {
-      "name": "routing_prefer_asn",
-      "value": "偏好 ASN"
-    },
-    {
-      "name": "routing_collectdata",
-      "value": "采集训练样本"
-    },
-    {
-      "name": "routing_sample_rate",
-      "value": "采样率（大于 0 且不超过 1）"
-    },
-    {
-      "name": "routing_raw_options",
-      "value": "原始组参数"
-    },
-    {
-      "name": "routing_invalid_options",
-      "value": "请检查组参数及数值"
-    },
-    {
-      "name": "routing_share_exit",
-      "value": "共用出口"
-    },
-    {
-      "name": "routing_shared_hint",
-      "value": "修改将影响共用此出口的服务。"
-    },
-    {
-      "name": "routing_separate",
-      "value": "独立出口"
-    },
-    {
-      "name": "routing_custom_rules",
-      "value": "自定义规则 / 规则集"
-    },
-    {
-      "name": "routing_legacy_preserved",
-      "value": "已保留原方案与个人修改。"
-    },
-    {
-      "name": "routing_legacy_edit",
-      "value": "编辑原方案"
-    },
-    {
-      "name": "routing_dependencies",
-      "value": "部分个人修改依赖原方案。"
-    },
-    {
-      "name": "routing_apply_title",
-      "value": "应用策星管理"
-    },
-    {
-      "name": "routing_replace_confirmation",
-      "value": "策星将接管规则，原规则可恢复。"
-    },
-    {
-      "name": "routing_include_all",
-      "value": "纳入全部节点和来源"
-    },
-    {
-      "name": "routing_include_proxies",
-      "value": "纳入全部节点"
-    },
-    {
-      "name": "routing_include_providers",
-      "value": "纳入全部来源"
-    },
-    {
-      "name": "routing_filter",
-      "value": "筛选表达式"
-    },
-    {
-      "name": "routing_exclude_filter",
-      "value": "排除表达式"
-    },
-    {
-      "name": "routing_exclude_type",
-      "value": "排除节点类型"
-    },
-    {
-      "name": "routing_draft_saved",
-      "value": "草稿已保存"
-    },
-    {
-      "name": "routing_create_smart",
-      "value": "创建 Smart 入口"
-    },
-    {
-      "name": "routing_region_create_confirmation",
-      "value": "请先确认节点范围。仅创建保留当前选项；创建并启用会在就绪后切换一次。订阅规则保持不变。"
-    },
-    {
-      "name": "routing_scope_unavailable",
-      "value": "节点范围暂不可用，请检查订阅来源后重试"
-    },
-    {
-      "name": "routing_no_smart",
-      "value": "没有可转换的自动组，可创建 Smart 入口或使用策星推荐。"
-    },
-    {
-      "name": "routing_restore_edits",
-      "value": "请先在高级编辑中恢复已停用的个人修改。"
-    },
-    {
-      "name": "routing_validation_failed",
-      "value": "请检查节点范围、回退顺序和订阅资源。"
-    },
-    {
-      "name": "routing_urltest",
-      "value": "自动测速"
-    },
-    {
-      "name": "routing_fallback",
-      "value": "顺序回退"
-    },
-    {
-      "name": "routing_select",
-      "value": "手动选择"
-    },
-    {
-      "name": "routing_except_hk",
-      "value": "除香港外"
-    },
-    {
-      "name": "routing_shared_prefix",
-      "value": "共用："
     },
     {
       "name": "import_error_network",
@@ -4343,6 +1303,266 @@
     {
       "name": "network_direct_dns_save",
       "value": "保存 DNS"
+    },
+    {
+      "name": "traffic_reset_title",
+      "value": "清空流量记录"
+    },
+    {
+      "name": "traffic_reset_message",
+      "value": "将清空本地保存的本次、今日与本月流量统计，不影响当前网络连接。"
+    },
+    {
+      "name": "traffic_reset_confirm",
+      "value": "清空"
+    },
+    {
+      "name": "traffic_reset_done",
+      "value": "流量记录已清空"
+    },
+    {
+      "name": "traffic_reset_failed",
+      "value": "清空失败，请重试"
+    },
+    {
+      "name": "traffic_no_records",
+      "value": "尚无统计记录"
+    },
+    {
+      "name": "traffic_updated_at",
+      "value": "最近记录 %s"
+    },
+    {
+      "name": "traffic_upload",
+      "value": "上传"
+    },
+    {
+      "name": "traffic_download",
+      "value": "下载"
+    },
+    {
+      "name": "traffic_realtime_upload",
+      "value": "实时上传"
+    },
+    {
+      "name": "traffic_realtime_download",
+      "value": "实时下载"
+    },
+    {
+      "name": "traffic_offline_notice",
+      "value": "当前未连接 · 仅展示本地累计记录"
+    },
+    {
+      "name": "traffic_session_current",
+      "value": "本次连接"
+    },
+    {
+      "name": "traffic_session_previous",
+      "value": "上次连接"
+    },
+    {
+      "name": "traffic_session_current_desc",
+      "value": "当前会话累计"
+    },
+    {
+      "name": "traffic_session_previous_desc",
+      "value": "最近一次会话累计"
+    },
+    {
+      "name": "traffic_today",
+      "value": "今日累计"
+    },
+    {
+      "name": "traffic_month",
+      "value": "本月累计"
+    },
+    {
+      "name": "traffic_privacy_note",
+      "value": "仅记录本地整体上传与下载字节数，不记录访问域名、目标地址或单条连接明细；后台被系统冻结期间可能存在少量统计缺口。"
+    },
+    {
+      "name": "traffic_reset_button",
+      "value": "清空记录"
+    },
+    {
+      "name": "ai_picker_default_title",
+      "value": "指定默认 AI 节点"
+    },
+    {
+      "name": "ai_inherit_default",
+      "value": "继承默认"
+    },
+    {
+      "name": "ai_auto",
+      "value": "自动优选"
+    },
+    {
+      "name": "ai_paused",
+      "value": "已暂停"
+    },
+    {
+      "name": "ai_title",
+      "value": "AI 出口"
+    },
+    {
+      "name": "ai_no_recommended",
+      "value": "当前订阅无推荐的非香港地区节点，请指定信任节点或暂停 AI 出口。"
+    },
+    {
+      "name": "ai_default_section",
+      "value": "默认 AI 出口"
+    },
+    {
+      "name": "ai_fixed_node",
+      "value": "固定节点"
+    },
+    {
+      "name": "ai_choose_node",
+      "value": "选择节点"
+    },
+    {
+      "name": "ai_pause",
+      "value": "暂停 AI 出口"
+    },
+    {
+      "name": "ai_per_service",
+      "value": "按服务单独指定"
+    },
+    {
+      "name": "action_done",
+      "value": "完成"
+    },
+    {
+      "name": "action_back",
+      "value": "返回"
+    },
+    {
+      "name": "ai_override_inherit",
+      "value": "继承默认 AI 出口"
+    },
+    {
+      "name": "ai_pause_service",
+      "value": "暂停此服务"
+    },
+    {
+      "name": "ai_no_nodes_connected",
+      "value": "未获取到可选节点。"
+    },
+    {
+      "name": "ai_no_nodes_offline",
+      "value": "未从当前订阅解析到可选节点；若使用远程节点集（proxy-providers），连接后可查看全部节点。"
+    },
+    {
+      "name": "home_ai_bar_unavailable",
+      "value": "AI 出口 · 当前模式不适用"
+    },
+    {
+      "name": "home_ai_bar_paused",
+      "value": "AI 出口 · 已暂停"
+    },
+    {
+      "name": "home_ai_bar_fixed",
+      "value": "AI 出口 · 已固定 · %s"
+    },
+    {
+      "name": "home_ai_bar_needs_selection",
+      "value": "AI 出口 · 需选择"
+    },
+    {
+      "name": "home_ai_bar_auto",
+      "value": "AI 出口 · 自动优选"
+    },
+    {
+      "name": "home_ai_applied",
+      "value": "AI 出口策略已应用"
+    },
+    {
+      "name": "home_ai_reload_failed_error",
+      "value": "AI 策略热重载失败，已保持当前运行配置，请检查节点是否仍可用"
+    },
+    {
+      "name": "home_ai_reload_reverted",
+      "value": "未能热重载，已恢复原策略"
+    },
+    {
+      "name": "home_ai_saved_offline",
+      "value": "AI 出口策略已保存，连接后生效"
+    },
+    {
+      "name": "home_traffic_today",
+      "value": "今日流量 %s · 查看统计"
+    },
+    {
+      "name": "home_traffic_disconnected",
+      "value": "未连接 · 查看流量统计"
+    },
+    {
+      "name": "home_reselect",
+      "value": "重新选择"
+    },
+    {
+      "name": "home_open_diagnostics",
+      "value": "打开诊断"
+    },
+    {
+      "name": "home_import_description",
+      "value": "导入自己的订阅后即可连接，自动启用 Smart 智能分流与独立 AI 出口。"
+    },
+    {
+      "name": "entry_operation_failed",
+      "value": "操作未完成，请检查连接后重试"
+    },
+    {
+      "name": "entry_checking",
+      "value": "正在核对连接"
+    },
+    {
+      "name": "entry_disconnect_incomplete",
+      "value": "断开未完成"
+    },
+    {
+      "name": "entry_disconnect_unconfirmed",
+      "value": "断开未确认，请检查系统 VPN 后重试"
+    },
+    {
+      "name": "entry_disconnecting_wait",
+      "value": "正在断开，请稍后连接"
+    },
+    {
+      "name": "entry_retry_disconnect",
+      "value": "请先重试断开，确认当前连接已结束"
+    },
+    {
+      "name": "entry_add_profile",
+      "value": "请先添加并启用订阅"
+    },
+    {
+      "name": "entry_start_failed",
+      "value": "连接未开始，请查看当前状态后重试"
+    },
+    {
+      "name": "profile_switch_reload_failed",
+      "value": "切换订阅热重载失败，已保持当前运行配置"
+    },
+    {
+      "name": "profile_reload_failed_check",
+      "value": "热重载失败，已保持当前运行配置，请检查配置或断开后重试"
+    },
+    {
+      "name": "profile_reload_failed_kept",
+      "value": "热重载失败，已保持原运行配置"
+    },
+    {
+      "name": "profile_update_reload_failed",
+      "value": "订阅更新后未能应用（可能移除了已固定 AI 节点），已保持当前运行配置"
+    },
+    {
+      "name": "profile_update_downloaded_reload_failed",
+      "value": "已下载但热重载失败，已保持当前配置"
+    },
+    {
+      "name": "profile_url_auto_update",
+      "value": "每 24 小时自动更新"
     }
   ]
 }

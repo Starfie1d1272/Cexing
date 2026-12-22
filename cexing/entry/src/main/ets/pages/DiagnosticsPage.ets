@@ -1,6 +1,5 @@
 import { UiText } from '../lib/UiText';
 import { BackgroundNotice } from './BackgroundNotice';
-import { CoreApi } from '../lib/CoreApi';
 import { VpnController, VpnStatus } from '../lib/VpnController';
 import { NativeTheme as UI } from './NativeTheme';
 import { ConnectionFailures } from '../lib/ConnectionFailure';
@@ -25,8 +24,6 @@ export struct DiagnosticsPage {
   @State checkLines: string[] = [];
   @State bundleFacts: string[] = [];
   @State exportMessage: string = '';
-  @State proxyNames: string[] = [];
-  @State proxyName: string = '';
   private results: DiagnosticCheckResult[] = [];
   private visible: boolean = false;
   private generation: number = 0;
@@ -40,7 +37,7 @@ export struct DiagnosticsPage {
     this.checkedAt = '';
     this.control = UiText.get($r('app.string.diag_not_checked'));
     this.generation++;
-    this.results = []; this.checkLines = []; this.proxyNames = []; this.proxyName = '';
+    this.results = []; this.checkLines = [];
     this.cancelOperation();
   };
 
@@ -54,7 +51,7 @@ export struct DiagnosticsPage {
     this.visible = false;
     this.exportEpoch++;
     this.generation++;
-    this.results = []; this.checkLines = []; this.proxyNames = []; this.proxyName = '';
+    this.results = []; this.checkLines = [];
     this.cancelOperation();
     this.control = UiText.get($r('app.string.diag_not_checked'));
     this.checkedAt = '';
@@ -95,7 +92,7 @@ export struct DiagnosticsPage {
     const fallback: DiagnosticCheckResult = { kind: kind, stage: 'host_deadline', outcome: 'unknown',
       at: new Date().toISOString(), durationMs: 15000, reason: 'page_check_timeout' };
     const result = await Promise.race<DiagnosticCheckResult>([
-      DiagnosticsService.check(context, kind, this.proxyName).catch(() => {
+      DiagnosticsService.check(context, kind).catch(() => {
         return { kind: kind, stage: 'host_check', outcome: 'failed', at: new Date().toISOString(), durationMs: 0 } as DiagnosticCheckResult;
       }),
       new Promise<DiagnosticCheckResult>((resolve) => { timeoutId = setTimeout(() => resolve(fallback), 15000); })
@@ -118,21 +115,6 @@ export struct DiagnosticsPage {
     if (result.details?.['evidencePersisted'] === false) { this.exportMessage = UiText.get($r('app.string.diag_evidence_failed')); }
     this.finishOperation(operation);
     promptAction.showToast({ message: label });
-  }
-
-  private async chooseProxy(): Promise<void> {
-    if (this.busy || !this.visible || this.status !== VpnStatus.Connected) { return; }
-    const epoch = VpnController.configurationEpoch();
-    const session = VpnController.trafficSession();
-    const attempt = this.generation;
-    const operation = this.beginOperation();
-    const proxies = await CoreApi.getProxies().catch(() => null);
-    if (!this.visible || attempt !== this.generation || !this.ownsOperation(operation)) { return; }
-    if (epoch !== VpnController.configurationEpoch() || session !== VpnController.trafficSession() ||
-      this.status !== VpnStatus.Connected) { this.finishOperation(operation); return; }
-    this.proxyNames = proxies === null ? [] : Object.keys(proxies);
-    this.finishOperation(operation);
-    if (this.proxyNames.length === 0) { this.exportMessage = UiText.get($r('app.string.diag_proxy_unavailable')); }
   }
 
   private async exportSupport(share: boolean): Promise<void> {
@@ -292,7 +274,7 @@ export struct DiagnosticsPage {
             Text(this.exportMessage).fontSize(13).fontColor(UI.muted).width('100%')
           }
 
-          Button(this.detailsOpen ? '收起更多工具' : '更多工具')
+          Button(this.detailsOpen ? UiText.get($r('app.string.diag_tools_less')) : UiText.get($r('app.string.diag_tools_more')))
             .width('100%').constraintSize({ minHeight: 46 })
             .backgroundColor(UI.surface).fontColor(UI.muted)
             .accessibilityDescription(this.detailsOpen ? UiText.get($r('app.string.a11y_expanded')) : UiText.get($r('app.string.a11y_collapsed')))

@@ -1,6 +1,6 @@
 # 构建与回归
 
-所有命令从仓库根目录在 Bash 执行。需要 Go、Node.js、JDK、Python 3，以及官方 HarmonyOS Command Line Tools（hvigor、ohpm、SDK/NDK）。SDK 目标以 `cexing/build-profile.json5` 为准，Go 约束以 `core/go.mod` 为准；具体工具组合的通过记录放在 evidence，避免把一次测试版本当成永久下限。
+所有命令从仓库根目录在 Bash 执行。需要 Go、Node.js、JDK、Python 3，以及官方 HarmonyOS Command Line Tools（hvigor、ohpm、SDK/NDK）。SDK 目标以 `cexing/build-profile.json5` 为准，Go 约束以 `core/go.mod` 为准；具体工具组合的通过记录放在对应 PR/Issue 或本地忽略目录，避免把一次测试版本当成永久下限。
 
 ## 工具链
 
@@ -36,13 +36,11 @@ GeoData 准备脚本验证固定输入和转换源码，构建 GeoIP（`geoip.me
 ## 回归与产物检查
 
 ```bash
-source scripts/env.sh
-node scripts/test-profile-name.cjs
-node scripts/test-vpn-startup.cjs
-node scripts/test-app-runtime.cjs
-node scripts/test-background-lifecycle.cjs
-git diff --check
+npm ci --prefix scripts/ci --ignore-scripts --no-audit --no-fund
+bash scripts/ci/quick.sh
 ```
+
+完整 Quick 入口包含 Python 脚本回归、`source-check`、C ABI 契约、全部 `scripts/test-*.cjs`、Go 格式/模块校验、Smart 补丁与 Go 测试；单项调试可运行对应的 `node scripts/test-*.cjs` 或 `python3 scripts/test-*.py`，交付前仍需执行整体检查和 `git diff --check`。
 
 用 ZIP 工具检查 HAP CRC，确认包含 `libmihomo.so`、`libentry.so`、`libc++_shared.so`、`override.yaml` 和 `geodata/geoip.metadb`；读取包内库的 ELF 架构及摘要。跨编译与 mock 测试只证明各自覆盖的构建/状态机行为，网络与后台运行用 [设备指南](device.md) 验收。
 

@@ -18,6 +18,19 @@ import (
 	D "github.com/miekg/dns"
 )
 
+func readTestJournal(t *testing.T, root, name string) diagnosticJournal {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var journal diagnosticJournal
+	if err := json.Unmarshal(data, &journal); err != nil {
+		t.Fatal(err)
+	}
+	return journal
+}
+
 func TestDiagnosticRestartPreservesFailureAndCorrelation(t *testing.T) {
 	home := t.TempDir()
 	s, err := newDiagnosticStore(home, "kernel")
@@ -36,33 +49,33 @@ func TestDiagnosticRestartPreservesFailureAndCorrelation(t *testing.T) {
 	if id != next.object("private-node") {
 		t.Fatal("object identity lost across restart")
 	}
-	bundle, err := diagnosticBundle(home)
+	bundle, err := json.Marshal(readTestJournal(t, s.root, "kernel-previous"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(bundle, "proxy_dial") || !strings.Contains(bundle, fmt.Sprintf("errno:%d", syscall.ECONNREFUSED)) || !strings.Contains(bundle, "kernel-previous") {
-		t.Fatal("prior failure absent", bundle)
+	if !strings.Contains(string(bundle), "proxy_dial") || !strings.Contains(string(bundle), fmt.Sprintf("errno:%d", syscall.ECONNREFUSED)) {
+		t.Fatal("prior failure absent", string(bundle))
 	}
-	previous := readDiagnosticSource(s.root, "kernel-previous")
-	if previous.Status != "available" || previous.Journal.Session == next.journal.Session {
+	previous := readTestJournal(t, s.root, "kernel-previous")
+	if previous.Session == next.journal.Session {
 		t.Fatal("session rotation invalid")
 	}
-	if len(next.journal.Events) != 0 || strings.Contains(bundle, "private-node") {
+	if len(next.journal.Events) != 0 || strings.Contains(string(bundle), "private-node") {
 		t.Fatal("empty boot or redaction invalid")
 	}
 	// Three retained process generations, oldest explicitly absent at next boot.
 	if _, err = newDiagnosticStore(home, "kernel"); err != nil {
 		t.Fatal(err)
 	}
-	older := readDiagnosticSource(s.root, "kernel-older")
-	if older.Journal.Session != s.journal.Session {
+	older := readTestJournal(t, s.root, "kernel-older")
+	if older.Session != s.journal.Session {
 		t.Fatal("older retention invalid")
 	}
 	if _, err = newDiagnosticStore(home, "kernel"); err != nil {
 		t.Fatal(err)
 	}
-	older = readDiagnosticSource(s.root, "kernel-older")
-	if older.Journal.Session == s.journal.Session {
+	older = readTestJournal(t, s.root, "kernel-older")
+	if older.Session == s.journal.Session {
 		t.Fatal("oldest not evicted")
 	}
 }
@@ -93,7 +106,7 @@ func TestDiagnosticRedactsBeforePersistenceAndKeepsErrorStructure(t *testing.T) 
 		t.Fatal("invented error code")
 	}
 }
-func TestDiagnosticRotationCapacityMissingCorruptionAndExportBound(t *testing.T) {
+func TestDiagnosticRotationCapacityBound(t *testing.T) {
 	home := t.TempDir()
 	for _, lane := range []string{"host", "kernel"} {
 		for boot := 0; boot < 3; boot++ {
@@ -114,31 +127,6 @@ func TestDiagnosticRotationCapacityMissingCorruptionAndExportBound(t *testing.T)
 				t.Fatal("missing truncation count")
 			}
 		}
-	}
-	bundle, err := diagnosticBundle(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bundle) > diagnosticBundleLimit {
-		t.Fatal("bundle exceeded bound")
-	}
-	if !strings.Contains(bundle, "exportOmitted") {
-		t.Fatal("export omission unmarked")
-	}
-	var parsed map[string]any
-	if json.Unmarshal([]byte(bundle), &parsed) != nil {
-		t.Fatal("invalid bundle")
-	}
-	missing := readDiagnosticSource(t.TempDir(), "host-current")
-	if missing.Status != "missing" {
-		t.Fatal(missing)
-	}
-	if err = os.WriteFile(filepath.Join(home, "diagnostics", "host-current.json"), []byte("corrupt"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	invalid := readDiagnosticSource(filepath.Join(home, "diagnostics"), "host-current")
-	if invalid.Status != "invalid" {
-		t.Fatal(invalid)
 	}
 }
 
@@ -330,45 +318,11 @@ func TestDiagnosticFailedWriteIsVisibleWithoutReplacingPriorEvidence(t *testing.
 	if err = os.Rename(s.root+"-fixture-offline", s.root); err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := diagnosticBundle(home)
-	if err != nil {
-		t.Fatal(err)
+	if s.journal.WriteFailures != 1 || len(s.journal.Events) != 2 {
+		t.Fatal("write failure or pending event missing", s.journal)
 	}
-	if !strings.Contains(bundle, `"liveWriteFailures": 1`) || !strings.Contains(bundle, `"unpersistedEvents": 1`) || !strings.Contains(bundle, "system_authorization") {
-		t.Fatal("write failure/prior evidence missing", bundle)
-	}
-}
-func TestDiagnosticExportSaltingAndSymlinkExclusion(t *testing.T) {
-	home := t.TempDir()
-	s, err := getDiagnosticStore(home, "host")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.record(diagnosticEvent{Operation: "vpn", Stage: "test", Outcome: "failed", Object: "synthetic-node"}); err != nil {
-		t.Fatal(err)
-	}
-	one, err := diagnosticBundle(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	two, err := diagnosticBundle(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(one, s.object("synthetic-node")) || one == two {
-		t.Fatal("export did not salt identities")
-	}
-	secret := filepath.Join(home, "not-diagnostic.json")
-	_ = os.WriteFile(secret, []byte(`{"schema":1,"events":[{"details":{"secret":"synthetic-leak"}}]}`), 0600)
-	if err = os.Symlink(secret, filepath.Join(s.root, "kernel-current.json")); err != nil {
-		t.Fatal(err)
-	}
-	bundle, err := diagnosticBundle(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(bundle, "synthetic-leak") || !strings.Contains(bundle, "not_regular_file") {
-		t.Fatal("unrelated symlink exported", bundle)
+	if onDisk := readTestJournal(t, s.root, "host-current"); len(onDisk.Events) != 1 || onDisk.Events[0].Stage != "system_authorization" {
+		t.Fatal("prior evidence replaced", onDisk)
 	}
 }
 

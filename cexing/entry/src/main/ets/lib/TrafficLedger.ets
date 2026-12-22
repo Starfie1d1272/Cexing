@@ -1,6 +1,6 @@
 /*
  * TrafficLedger.ets - 轻量原生整体流量账本（仅记录本地总字节数，不记录域名或连接明细）
- * 数据源：CoreApi.getTraffic()（/connections 的 uploadTotal / downloadTotal 累计值）。
+ * 数据源：CoreApi.getTraffic()（/ohos/traffic-total 的内核原子累计值）。
  * 统计维度：本次（或上次）会话、今日、本月；按本地日期自然切日/切月并持久化到私有 Preferences。
  */
 import { preferences } from '@kit.ArkData';

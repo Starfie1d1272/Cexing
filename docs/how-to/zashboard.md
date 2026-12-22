@@ -1,6 +1,6 @@
 # 构建离线 Zashboard
 
-上游源码身份由 [source.json](../../third_party/zashboard/source.json) 的提交 SHA 固定；本仓库仅维护必要的 [宿主补丁](../../third_party/zashboard/host.patch)，包括依赖安全修复。package.json、pnpm-lock.yaml 及 source.json 中对应摘要固定应用补丁后的实际构建依赖，构建前核对完整补丁与这两个文件。变更源码、锁或补丁后应审查资源清单和许可。保留独立上游 checkout，不复用用户工作目录，不通过 reset 清理修改。
+上游源码身份由 [source.json](../../third_party/zashboard/source.json) 的提交 SHA 固定；宿主适配与依赖安全修复已并入 `Starfie1d1272/zashboard` 的 `cexing-host` 分支，本仓库的 [host.patch](../../third_party/zashboard/host.patch) 目前为空占位。`package.json`、`pnpm-lock.yaml` 及 `source.json` 中对应摘要固定锁定构建依赖；构建前核对固定 SHA、锁文件、补丁（空占位时要求源码与锁定提交零差异）和资源清单。变更源码、锁或补丁后应审查资源清单和许可。保留独立上游 checkout，不复用用户工作目录，不通过 reset 清理修改。
 
 ```bash
 git clone --depth 1 --branch cexing-host https://github.com/Starfie1d1272/zashboard.git /tmp/zashboard-source
@@ -21,9 +21,10 @@ bash scripts/build-zashboard.sh /tmp/zashboard-source
 ```bash
 source scripts/env.sh
 node scripts/test-zashboard-assets.cjs
-python3 scripts/test-zashboard-source.py /tmp/zashboard-source
 bash scripts/build-hap.sh
 ```
+
+可选运行 `python3 scripts/test-zashboard-source.py /tmp/zashboard-source` 验证构建门禁对暂存源码改动的拒绝逻辑；该脚本依赖本地上游 checkout 的历史提交，不是构建前置。
 
 HAP 脚本在构建前检查 rawfile 缓存；缓存缺失或过期时，从当前声明的源码重新构建资源。首次准备或刷新缓存需要网络和 `scripts/ci` 中的构建依赖，可先执行 `npm ci --prefix scripts/ci --ignore-scripts --no-audit --no-fund`。有效缓存直接复用；刷新在 staging 完成内容、许可证和 reviewed manifest/Pin 校验后提交，失败保留原缓存与身份文件。资源准备完成后由 HAP 入口统一执行一次 Hvigor clean，再打包。构建后检查 ZIP CRC、包内全集及逐项摘要。构建不包含运行时联网下载。实际铺盘由宿主调用 [宿主接口](../reference/zashboard-host.md)，不由页面启动 VPN。资源使用固定私有 ui 根和 versions 子目录，原子替换 ui/index.html 切换或回退版本。第一次使用失败时返回无目录的可恢复错误；有已校验版本则回退。文件锁竞争直接返回可重试错误，调用方应保留现有 UI 配置并继续 VPN 流程。
 
@@ -36,4 +37,4 @@ HAP 脚本在构建前检查 rawfile 缓存；缓存缺失或过期时，从当�
 python3 scripts/test-zashboard-browser.py
 ```
 
-用独立临时沙箱启动真实 Go Controller 与构建后的前端，不创建系统 TUN、代理监听或 DNS 服务。使用临时测试凭据、合成 DIRECT/REJECT 策略组；原生 bootstrap 由实际 SDK 转译代码生成。结果只打印脱敏断言，不能保存带 token 的浏览器网络追踪。此测试证明 Chromium 行为，ArkWeb 导航、文档开始注入、控制台拦截、旧缓存及手机系统生命周期另按设备指南验收。
+用独立临时沙箱启动真实 Go Controller 与构建后的前端，不创建系统 TUN、代理监听或 DNS 服务。使用临时测试凭据与合成 socks5 节点，经 Smart 渲染生成托管策略组；原生 bootstrap 由实际 SDK 转译代码生成。结果只打印脱敏断言，不能保存带 token 的浏览器网络追踪。此测试证明 Chromium 行为，ArkWeb 导航、文档开始注入、控制台拦截、旧缓存及手机系统生命周期另按设备指南验收。

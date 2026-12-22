@@ -309,18 +309,18 @@ export struct HomePage {
 
   private aiBarText(): string {
     if (this.mode !== 'rule') {
-      return 'AI 出口 · 当前模式不适用';
+      return UiText.get($r('app.string.home_ai_bar_unavailable'));
     }
     if (this.aiPolicyMode === 'paused') {
-      return 'AI 出口 · 已暂停';
+      return UiText.get($r('app.string.home_ai_bar_paused'));
     }
     if (this.aiPolicyMode === 'fixed' && this.aiFixedProxy.length > 0) {
-      return `AI 出口 · 已固定 · ${this.aiFixedProxy}`;
+      return UiText.get($r('app.string.home_ai_bar_fixed'), this.aiFixedProxy);
     }
     if (this.status === VpnStatus.Connected && this.managedStatus?.aiStatus === 'needs_selection') {
-      return 'AI 出口 · 需选择';
+      return UiText.get($r('app.string.home_ai_bar_needs_selection'));
     }
-    return 'AI 出口 · 自动优选';
+    return UiText.get($r('app.string.home_ai_bar_auto'));
   }
 
   private openAiSheet(): void {
@@ -401,18 +401,18 @@ export struct HomePage {
         if (ok) {
           this.managedReloadError = '';
           this.refreshManagedStatus();
-          promptAction.showToast({ message: 'AI 出口策略已应用', duration: 1500 });
+          promptAction.showToast({ message: UiText.get($r('app.string.home_ai_applied')), duration: 1500 });
         } else {
           const reverted = ProfileStore.updateProfileRouting(ctx, file, { aiPolicy: prevRouting.aiPolicy });
           this.aiPolicyMode = reverted.aiPolicy.mode;
           this.aiFixedProxy = reverted.aiPolicy.fixedProxy ?? '';
           this.aiServiceOverrides = reverted.aiPolicy.serviceOverrides ?? {};
           this.profileRevision++;
-          this.managedReloadError = 'AI 策略热重载失败，已保持当前运行配置，请检查节点是否仍可用';
-          promptAction.showToast({ message: '未能热重载，已恢复原策略', duration: 2500 });
+          this.managedReloadError = UiText.get($r('app.string.home_ai_reload_failed_error'));
+          promptAction.showToast({ message: UiText.get($r('app.string.home_ai_reload_reverted')), duration: 2500 });
         }
       } else {
-        promptAction.showToast({ message: 'AI 出口策略已保存，连接后生效', duration: 1500 });
+        promptAction.showToast({ message: UiText.get($r('app.string.home_ai_saved_offline')), duration: 1500 });
       }
     } catch (_) {
       promptAction.showToast({ message: UiText.get($r('app.string.failure_save')), duration: 2000 });
@@ -524,7 +524,8 @@ export struct HomePage {
           .onClick(() => { this.navStack.pushPath({ name: 'traffic' }); })
       } else {
         Row({ space: 8 }) {
-          Text(this.todayTotalText.length > 0 ? `今日流量 ${this.todayTotalText} · 查看统计` : '未连接 · 查看流量统计')
+          Text(this.todayTotalText.length > 0 ? UiText.get($r('app.string.home_traffic_today'), this.todayTotalText) :
+            UiText.get($r('app.string.home_traffic_disconnected')))
             .fontSize(12).fontColor('#C9D3D9').layoutWeight(1)
           SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor(['#9FB0BA']).accessibilityLevel('no')
         }.width('100%').padding({ top: 17, bottom: 17, left: 24, right: 20 }).backgroundColor(UI.stage)
@@ -641,11 +642,11 @@ export struct HomePage {
           Text(this.managedReloadError).fontSize(13).fontColor(UI.error).width('100%')
           Row({ space: 8 }) {
             if (this.hasProfile) {
-              Button('重新选择').constraintSize({ minHeight: 40 }).fontSize(13)
+              Button(UiText.get($r('app.string.home_reselect'))).constraintSize({ minHeight: 40 }).fontSize(13)
                 .backgroundColor(UI.soft).fontColor(UI.accentText)
                 .onClick(() => { this.openAiSheet(); })
             }
-            Button('打开诊断').constraintSize({ minHeight: 40 }).fontSize(13)
+            Button(UiText.get($r('app.string.home_open_diagnostics'))).constraintSize({ minHeight: 40 }).fontSize(13)
               .backgroundColor(UI.soft).fontColor(UI.ink)
               .onClick(() => { this.navStack.pushPath({ name: 'diagnostics' }); })
           }
@@ -674,7 +675,7 @@ export struct HomePage {
           if (!this.hasProfile) {
             Column({ space: 18 }) {
               Text(UiText.get($r('app.string.home_import_profile'))).fontSize(36).fontWeight(FontWeight.Bold).fontColor(UI.ink)
-              Text('导入自己的订阅后即可连接，自动启用 Smart 智能分流与独立 AI 出口。').fontSize(14).fontColor(UI.muted).width('100%')
+              Text(UiText.get($r('app.string.home_import_description'))).fontSize(14).fontColor(UI.muted).width('100%')
             }.padding(24).width('100%').borderRadius(28).backgroundColor(UI.surface)
           } else {
             if (this.status === VpnStatus.Connected) { this.PanelEntry() }
@@ -685,7 +686,7 @@ export struct HomePage {
             }.width('100%')
             if (this.startFailed && this.status === VpnStatus.Disconnected) {
               Row({ space: 10 }) {
-                Button('打开诊断').layoutWeight(1).constraintSize({ minHeight: 44 })
+                Button(UiText.get($r('app.string.home_open_diagnostics'))).layoutWeight(1).constraintSize({ minHeight: 44 })
                   .backgroundColor(UI.soft).fontColor(UI.ink)
                   .onClick(() => { this.navStack.pushPath({ name: 'diagnostics' }); })
               }.width('100%')

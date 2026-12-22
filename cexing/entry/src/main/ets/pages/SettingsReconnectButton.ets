@@ -2,7 +2,7 @@ import { Settings } from '../lib/Settings';
 import { UiText } from '../lib/UiText';
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
-import { VpnController, VpnStatus } from '../lib/VpnController';
+import { VpnController } from '../lib/VpnController';
 import { ProfileRecovery } from '../lib/ProfileRecovery';
 import { ProfileStore } from '../lib/ProfileStore';
 import { NativeTheme as UI } from './NativeTheme';
@@ -13,7 +13,6 @@ export struct SettingsReconnectButton {
   @Consume('nav') navStack: NavPathStack;
   @Consume('tab') @Watch('onVisibilityChanged') currentVisibleTab: number = 2;
   @Consume('rootVisible') @Watch('onVisibilityChanged') rootVisible: boolean = true;
-  @State connected: boolean = false;
   @State pending: boolean = false;
   @State working: boolean = false;
   @State confirming: boolean = false;
@@ -22,7 +21,6 @@ export struct SettingsReconnectButton {
   private listener: (() => void) | null = null;
 
   private refreshPending(): void {
-    this.connected = VpnController.status === VpnStatus.Connected;
     try { this.pending = VpnController.settingsNeedReconnect(getContext(this) as common.UIAbilityContext); }
     catch (_) { this.pending = false; }
   }

@@ -229,7 +229,7 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
                 sha(stripped.read_bytes()) == sha(data),
                 "packaged core is not the freshly built/stripped ELF",
             )
-    # Every rawfile is checked, including future offline panel/model assets.
+    # Every rawfile is checked, including offline panel/assets.
     raw = root / "cexing/entry/src/main/resources/rawfile"
     for file in sorted(raw.rglob("*")):
         if file.is_file():

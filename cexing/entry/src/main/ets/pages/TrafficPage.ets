@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
+import { UiText } from '../lib/UiText';
 import { CoreApi, TrafficMsg, formatRate } from '../lib/CoreApi';
 import { VpnController, VpnStatus } from '../lib/VpnController';
 import { TrafficLedger, TrafficSnapshot, formatBytes, toSnapshot, emptyLedgerState } from '../lib/TrafficLedger';
@@ -82,14 +83,14 @@ export struct TrafficPage {
       return;
     }
     AlertDialog.show({
-      title: '清空流量记录',
-      message: '将清空本地保存的本次、今日与本月流量统计，不影响当前网络连接。',
+      title: UiText.get($r('app.string.traffic_reset_title')),
+      message: UiText.get($r('app.string.traffic_reset_message')),
       primaryButton: {
-        value: '取消',
+        value: UiText.get($r('app.string.action_cancel')),
         action: () => {}
       },
       secondaryButton: {
-        value: '清空',
+        value: UiText.get($r('app.string.traffic_reset_confirm')),
         fontColor: UI.error,
         action: () => {
           this.doReset();
@@ -106,9 +107,9 @@ export struct TrafficPage {
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
       this.snapshot = await TrafficLedger.reset(ctx);
-      promptAction.showToast({ message: '流量记录已清空', duration: 1500 });
+      promptAction.showToast({ message: UiText.get($r('app.string.traffic_reset_done')), duration: 1500 });
     } catch (_) {
-      promptAction.showToast({ message: '清空失败，请重试', duration: 1500 });
+      promptAction.showToast({ message: UiText.get($r('app.string.traffic_reset_failed')), duration: 1500 });
     } finally {
       this.resetting = false;
     }
@@ -116,11 +117,12 @@ export struct TrafficPage {
 
   private updatedLabel(): string {
     if (this.snapshot.updatedAt <= 0) {
-      return '尚无统计记录';
+      return UiText.get($r('app.string.traffic_no_records'));
     }
     const d = new Date(this.snapshot.updatedAt);
     const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
-    return `最近记录 ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return UiText.get($r('app.string.traffic_updated_at'), stamp);
   }
 
   @Builder
@@ -150,11 +152,11 @@ export struct TrafficPage {
 
       Row({ space: 16 }) {
         Row({ space: 6 }) {
-          Text('上传').fontSize(12).fontColor(UI.muted)
+          Text(UiText.get($r('app.string.traffic_upload'))).fontSize(12).fontColor(UI.muted)
           Text(formatBytes(up)).fontSize(13).fontWeight(FontWeight.Medium).fontColor(UI.ink).fontFeature('tnum')
         }.layoutWeight(1)
         Row({ space: 6 }) {
-          Text('下载').fontSize(12).fontColor(UI.muted)
+          Text(UiText.get($r('app.string.traffic_download'))).fontSize(12).fontColor(UI.muted)
           Text(formatBytes(down)).fontSize(13).fontWeight(FontWeight.Medium).fontColor(UI.ink).fontFeature('tnum')
         }.layoutWeight(1)
       }.width('100%')
@@ -171,9 +173,9 @@ export struct TrafficPage {
         Column({ space: 16 }) {
           if (this.status === VpnStatus.Connected) {
             Row({ space: 20 }) {
-              this.RateBlock('实时上传', this.upRate)
+              this.RateBlock(UiText.get($r('app.string.traffic_realtime_upload')), this.upRate)
               Divider().vertical(true).height(44).color('#52616A')
-              this.RateBlock('实时下载', this.downRate)
+              this.RateBlock(UiText.get($r('app.string.traffic_realtime_download')), this.downRate)
             }
             .width('100%')
             .padding({ left: 22, right: 22, top: 20, bottom: 20 })
@@ -181,7 +183,7 @@ export struct TrafficPage {
             .backgroundColor(UI.stage)
           } else {
             Row() {
-              Text('当前未连接 · 仅展示本地累计记录').fontSize(13).fontColor('#C9D3D9').layoutWeight(1)
+              Text(UiText.get($r('app.string.traffic_offline_notice'))).fontSize(13).fontColor('#C9D3D9').layoutWeight(1)
             }
             .width('100%')
             .padding({ left: 22, right: 22, top: 18, bottom: 18 })
@@ -190,24 +192,26 @@ export struct TrafficPage {
           }
 
           this.BucketCard(
-            this.status === VpnStatus.Connected ? '本次连接' : '上次连接',
-            this.status === VpnStatus.Connected ? '当前会话累计' : '最近一次会话累计',
+            this.status === VpnStatus.Connected ? UiText.get($r('app.string.traffic_session_current')) :
+              UiText.get($r('app.string.traffic_session_previous')),
+            this.status === VpnStatus.Connected ? UiText.get($r('app.string.traffic_session_current_desc')) :
+              UiText.get($r('app.string.traffic_session_previous_desc')),
             this.snapshot.sessionUp,
             this.snapshot.sessionDown
           )
-          this.BucketCard('今日累计', this.snapshot.dayKey, this.snapshot.todayUp, this.snapshot.todayDown)
-          this.BucketCard('本月累计', this.snapshot.monthKey, this.snapshot.monthUp, this.snapshot.monthDown)
+          this.BucketCard(UiText.get($r('app.string.traffic_today')), this.snapshot.dayKey, this.snapshot.todayUp, this.snapshot.todayDown)
+          this.BucketCard(UiText.get($r('app.string.traffic_month')), this.snapshot.monthKey, this.snapshot.monthUp, this.snapshot.monthDown)
 
           Column({ space: 6 }) {
             Text(this.updatedLabel()).fontSize(12).fontColor(UI.muted).width('100%')
-            Text('仅记录本地整体上传与下载字节数，不记录访问域名、目标地址或单条连接明细；后台被系统冻结期间可能存在少量统计缺口。')
+            Text(UiText.get($r('app.string.traffic_privacy_note')))
               .fontSize(12)
               .fontColor(UI.muted)
               .lineHeight(18)
               .width('100%')
           }.width('100%').padding({ left: 6, right: 6 })
 
-          Button('清空记录')
+          Button(UiText.get($r('app.string.traffic_reset_button')))
             .width('100%')
             .constraintSize({ minHeight: 48 })
             .fontSize(15)

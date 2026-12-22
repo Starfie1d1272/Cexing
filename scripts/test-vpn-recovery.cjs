@@ -12,7 +12,7 @@ function load(options = {}) {
   let resolveAuth;
   const auth = options.delayedAuth ? new Promise(r => { resolveAuth = r; }) : Promise.resolve();
   const settings = { accessMode: 'all', accessList: [], ipv6: false, vpnWasConnected: false,
-    mixedPort: 7890, logLevel: 'info', allowLan: false, mode: 'rule', logToFile: false };
+    mixedPort: 7890, logLevel: 'warning', allowLan: false, mode: 'rule', logToFile: false };
   const remote = { sendMessageRequest: async () => { throw Error('HostBinding carries no IPC'); } };
   const phaseModule = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(
@@ -54,7 +54,7 @@ function load(options = {}) {
     './ProfileStore': {
       ProfileStore: {
         getActiveFile: () => '',
-        getProfileRouting: () => ({ strategy: 'original', aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
+        getProfileRouting: () => ({ aiPolicy: { mode: 'auto' }, manualOnlyProxies: [] })
       }
     },
     './ManagedRouting': {

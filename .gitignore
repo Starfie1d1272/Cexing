@@ -4,8 +4,6 @@ cexing/entry/src/main/resources/rawfile/geodata/
 cexing/entry/src/main/resources/rawfile/geodata-notices/
 /reference/
 cexing/entry/src/main/resources/rawfile/zashboard/
-cexing/entry/src/main/resources/rawfile/zashboard-staging/
-cexing/entry/src/main/resources/rawfile/smart/
 cexing/entry/src/main/resources/rawfile/routing-rules/
 core/third_party/
 
@@ -33,3 +31,4 @@ RETENTION_RESEARCH.md
 
 # Local agent working files
 .agent-tmp/
+.codegraph/

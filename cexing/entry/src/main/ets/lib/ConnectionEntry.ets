@@ -4,11 +4,11 @@ import { VpnController, VpnStatus } from './VpnController';
 import { ProfileStore } from './ProfileStore';
 import { AppRuntime } from './AppRuntime';
 import { ConnectionCards } from './ConnectionCards';
+import { UiText } from './UiText';
 
 export namespace ConnectionEntry {
   export let action: string = '';
   export let request: number = 0;
-  export let revision: number = 0;
   export let ready: boolean = false;
   let context: common.UIAbilityContext | null = null;
   let registered: boolean = false;
@@ -24,8 +24,6 @@ export namespace ConnectionEntry {
         VpnController.getKernelReadyReported()) { stopUnknown = false; }
       ConnectionCards.publish(context, label(), stopUnknown);
     }
-    revision++;
-    AppStorage.setOrCreate('connectionStateRevision', revision);
   }
 
   export function bind(ctx: common.UIAbilityContext): void {
@@ -84,7 +82,7 @@ export namespace ConnectionEntry {
     running = true;
     let message = '';
     try { message = await execute(ctx, expected); }
-    catch (_) { message = '操作未完成，请检查连接后重试'; }
+    catch (_) { message = UiText.get($r('app.string.entry_operation_failed')); }
     finally {
       if (context !== ctx) { return; }
       running = false;
@@ -96,13 +94,13 @@ export namespace ConnectionEntry {
   }
 
   export function label(): string {
-    if (!ready) { return '正在核对连接'; }
-    if (VpnController.status === VpnStatus.Disconnecting) { return '断开中'; }
-    if (VpnController.status === VpnStatus.Connecting) { return '连接中'; }
-    if (VpnController.status === VpnStatus.Connected) { return '已连接'; }
-    if (stopUnknown || VpnController.getLastStopCompleted() === false) { return '断开未完成'; }
-    if (VpnController.getLastStartFailure() !== null) { return '连接失败'; }
-    return '未连接';
+    if (!ready) { return UiText.get($r('app.string.entry_checking')); }
+    if (VpnController.status === VpnStatus.Disconnecting) { return UiText.get($r('app.string.state_disconnecting')); }
+    if (VpnController.status === VpnStatus.Connecting) { return UiText.get($r('app.string.state_connecting')); }
+    if (VpnController.status === VpnStatus.Connected) { return UiText.get($r('app.string.state_connected')); }
+    if (stopUnknown || VpnController.getLastStopCompleted() === false) { return UiText.get($r('app.string.entry_disconnect_incomplete')); }
+    if (VpnController.getLastStartFailure() !== null) { return UiText.get($r('app.string.state_connect_failed')); }
+    return UiText.get($r('app.string.state_disconnected'));
   }
 
   async function execute(ctx: common.UIAbilityContext, expected: number): Promise<string> {
@@ -116,25 +114,25 @@ export namespace ConnectionEntry {
       if (context !== ctx || request !== expected) { return ''; }
       stopUnknown = !completed;
       changed();
-      return completed ? '' : '断开未确认，请检查系统 VPN 后重试';
+      return completed ? '' : UiText.get($r('app.string.entry_disconnect_unconfirmed'));
     }
     if (VpnController.status === VpnStatus.Connected) {
       await VpnController.verify(ctx);
       if (context !== ctx || request !== expected || !ready) { return ''; }
     }
     if (VpnController.status === VpnStatus.Connected || VpnController.status === VpnStatus.Connecting) { return ''; }
-    if (VpnController.status === VpnStatus.Disconnecting) { return '正在断开，请稍后连接'; }
+    if (VpnController.status === VpnStatus.Disconnecting) { return UiText.get($r('app.string.entry_disconnecting_wait')); }
     if (stopUnknown || VpnController.needsStop()) {
-      return '请先重试断开，确认当前连接已结束';
+      return UiText.get($r('app.string.entry_retry_disconnect'));
     }
     const file = ProfileStore.getActiveFile(ctx);
-    if (file.length === 0) { return '请先添加并启用订阅'; }
+    if (file.length === 0) { return UiText.get($r('app.string.entry_add_profile')); }
     if (context !== ctx || !ready || request !== expected || action !== 'connect' ||
       VpnController.status !== VpnStatus.Disconnected || stopUnknown ||
       VpnController.needsStop() || ProfileStore.getActiveFile(ctx) !== file) { return ''; }
     const started = VpnController.start(ctx);
     changed();
-    if (!started) { return '连接未开始，请查看当前状态后重试'; }
+    if (!started) { return UiText.get($r('app.string.entry_start_failed')); }
     return '';
   }
 }

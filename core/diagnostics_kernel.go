@@ -13,7 +13,7 @@ import (
 )
 
 // Allowlisted topology, no YAML/headers/URL/credentials. This describes the
-// wrapper input and final platform projection.
+// wrapper raw input with platform projection applied (before Smart rendering).
 func diagnosticConfigSnapshot(home, text, overrides string) map[string]any {
 	s, err := getDiagnosticStore(home, "kernel")
 	if err != nil {

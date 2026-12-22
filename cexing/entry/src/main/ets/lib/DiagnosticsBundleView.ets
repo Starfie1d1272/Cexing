@@ -1,21 +1,12 @@
 import { UiText } from './UiText';
 import { DiagnosticCheckResult } from './DiagnosticsService';
 
-interface BundleJournal { events?: Object[]; dropped?: number; writeFailures?: number; logSuppressed?: number; }
-interface BundleSource {
-  name: string;
-  status: string;
-  journal?: BundleJournal;
-  exportOmitted?: number;
-  liveWriteFailures?: number;
-  unpersistedEvents?: number;
-}
 interface BundlePreview {
   schema: string;
-  sources: BundleSource[];
-  exportContextCollected?: boolean;
-  selectedVersion?: Record<string, Object>;
-  checkCoverage?: Record<string, Object>;
+  exportedAt: string;
+  environment: Record<string, Object>;
+  events: Object[];
+  runtime: Record<string, Object>;
 }
 
 export class DiagnosticsBundleView {
@@ -43,49 +34,34 @@ export class DiagnosticsBundleView {
     return result.outcome === 'failed' ? UiText.get($r('app.string.diag_failed'), suffix) : UiText.get($r('app.string.diag_unknown'));
   }
 
-  private static count(value?: number): number {
-    return value !== undefined && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-  }
-
   static facts(json: string): string[] {
     if (json.length > 1024 * 1024) { throw new Error('invalid bundle'); }
-    const bundle = JSON.parse(json) as BundlePreview;
-    if (bundle.schema !== 'cexing-support-bundle/1' || !Array.isArray(bundle.sources)) {
+    const parsed = JSON.parse(json) as BundlePreview | null;
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('invalid bundle');
     }
-    const facts: string[] = [];
-    for (const lane of ['host', 'kernel']) {
-      for (const age of ['current', 'previous', 'older']) {
-        const name = `${lane}-${age}`;
-        const source = bundle.sources.find((item: BundleSource) => item.name === name);
-        const label = UiText.get($r('app.string.diag_fact_label'), lane === 'host' ? UiText.get($r('app.string.diag_fact_host')) : UiText.get($r('app.string.diag_fact_kernel')), age === 'current' ? UiText.get($r('app.string.diag_fact_current')) : age === 'previous' ? UiText.get($r('app.string.diag_fact_previous')) : UiText.get($r('app.string.diag_fact_older')));
-        if (source === undefined) { facts.push(UiText.get($r('app.string.diag_fact_line'), label, UiText.get($r('app.string.diag_fact_no_evidence')))); continue; }
-        if (source.status === 'missing') { facts.push(UiText.get($r('app.string.diag_fact_line'), label, UiText.get($r('app.string.diag_fact_missing')))); }
-        else if (source.status !== 'available') {
-          facts.push(UiText.get($r('app.string.diag_fact_line'), label, source.status === 'invalid' ? UiText.get($r('app.string.diag_fact_invalid')) : UiText.get($r('app.string.diag_fact_unreadable'))));
-        } else { facts.push(UiText.get($r('app.string.diag_fact_count'), label, source.journal?.events?.length ?? 0)); }
-        const omitted = DiagnosticsBundleView.count(source.exportOmitted);
-        const dropped = DiagnosticsBundleView.count(source.journal?.dropped);
-        const failed = Math.max(DiagnosticsBundleView.count(source.journal?.writeFailures), DiagnosticsBundleView.count(source.liveWriteFailures));
-        const pending = DiagnosticsBundleView.count(source.unpersistedEvents);
-        const suppressed = DiagnosticsBundleView.count(source.journal?.logSuppressed);
-        if (omitted + dropped + failed + pending + suppressed > 0) {
-          facts.push(UiText.get($r('app.string.diag_fact_losses'), label, dropped, omitted, failed, pending, suppressed));
-        }
-      }
+    const bundle = parsed as BundlePreview;
+    if (bundle.schema !== 'cexing-support-bundle/1' ||
+      typeof bundle.exportedAt !== 'string' ||
+      !Array.isArray(bundle.events) ||
+      typeof bundle.environment !== 'object' || bundle.environment === null || Array.isArray(bundle.environment) ||
+      typeof bundle.runtime !== 'object' || bundle.runtime === null || Array.isArray(bundle.runtime)) {
+      throw new Error('invalid bundle');
     }
-    if (bundle.exportContextCollected !== true) { facts.push(UiText.get($r('app.string.diag_fact_environment'))); }
-    if (bundle.selectedVersion?.['effectiveVersion'] === 'unknown') { facts.push(UiText.get($r('app.string.diag_fact_version'))); }
-    for (const kind of ['controller', 'dns', 'connection', 'delay', 'bandwidth']) {
-      const value = bundle.checkCoverage?.[kind];
-      if (Array.isArray(value) && value.length > 0) {
-        facts.push(UiText.get($r('app.string.diag_fact_checks'), DiagnosticsBundleView.title(kind), value.length));
-      } else {
-        facts.push(UiText.get($r('app.string.diag_fact_no_checks'), DiagnosticsBundleView.title(kind)));
-      }
-    }
-    facts.push(UiText.get($r('app.string.diag_fact_retention')));
-    facts.push(UiText.get($r('app.string.diag_fact_bandwidth')));
-    return facts;
+    const runtimeVersion = bundle.runtime['version'];
+    const appVersion = bundle.environment['appVersion'];
+    const osVersion = bundle.environment['osVersion'];
+    const unknown = UiText.get($r('app.string.diag_fact_unknown'));
+    return [
+      UiText.get($r('app.string.diag_fact_exported_at'), bundle.exportedAt),
+      UiText.get($r('app.string.diag_fact_event_count'), bundle.events.length),
+      UiText.get($r('app.string.diag_fact_runtime'),
+        typeof runtimeVersion === 'string' && runtimeVersion.length > 0 ? runtimeVersion :
+          UiText.get($r('app.string.diag_fact_runtime_offline'))),
+      UiText.get($r('app.string.diag_fact_app_version'),
+        typeof appVersion === 'string' && appVersion.length > 0 ? appVersion : unknown),
+      UiText.get($r('app.string.diag_fact_os_version'),
+        typeof osVersion === 'string' && osVersion.length > 0 ? osVersion : unknown)
+    ];
   }
 }

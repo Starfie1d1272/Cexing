@@ -22,14 +22,12 @@ export interface ControllerAccess {
   secret: string;
 }
 
-export type ControllerCheck = 'reachable' | 'credentials' | 'authorization' | 'failed';
-
 export interface ControllerUiStatus {
   available: boolean;
   error: string;
 }
 
-export type ManagedStrategy = 'original' | 'smart';
+export type ManagedStrategy = 'smart';
 export type ManagedAiStatus = 'auto' | 'fixed' | 'paused' | 'needs_selection' | 'not_applicable';
 
 export interface ManagedStatus {
@@ -153,25 +151,6 @@ export namespace CoreApi {
     } catch (_) { return null; }
   }
 
-  /** User diagnosis retains a safe failure category, never response bodies or credentials. */
-  export async function checkController(): Promise<ControllerCheck> {
-    const access = getControllerAccess();
-    if (access === null) { return 'credentials'; }
-    const req = http.createHttp();
-    try {
-      const response = await req.request(access.httpBase + '/version', {
-        method: http.RequestMethod.GET,
-        header: { 'Authorization': `Bearer ${access.secret}` },
-        connectTimeout: 4000, readTimeout: 4000
-      });
-      if (response.responseCode === 401 || response.responseCode === 403) { return 'authorization'; }
-      if (response.responseCode !== 200) { return 'failed'; }
-      const version = JSON.parse(typeof response.result === 'string' ? response.result : JSON.stringify(response.result)) as Record<string, string>;
-      return typeof version['version'] === 'string' && version['version'].length > 0 ? 'reachable' : 'failed';
-    } catch (_) { return 'failed'; }
-    finally { req.destroy(); }
-  }
-
   export async function isAlive(): Promise<boolean> {
     return (await request(http.RequestMethod.GET, '/version')) !== null;
   }
@@ -212,12 +191,6 @@ export namespace CoreApi {
     }
   }
 
-  export async function selectProxy(group: string, name: string): Promise<boolean> {
-    const s = await request(http.RequestMethod.PUT, `/proxies/${encodeURIComponent(group)}`,
-      JSON.stringify({ name: name }));
-    return s !== null;
-  }
-
   /**
    * 单次 REST 取累计流量。
    * 注意：/traffic 是无限流式端点（mihomo 每 1s tick 持续输出，REST 单次请求永不结束），
@@ -236,30 +209,6 @@ export namespace CoreApi {
       return null;
     }
   }
-
-  /** 出口节点延迟测速：GET /proxies/{name}/delay（gstatic 204 探针）；失败返回 null */
-  export async function delayTest(name: string): Promise<number | null> {
-    const s = await request(http.RequestMethod.GET,
-      `/proxies/${encodeURIComponent(name)}/delay?timeout=3000&url=${encodeURIComponent('http://www.gstatic.com/generate_204')}`);
-    if (s === null) {
-      return null;
-    }
-    try {
-      const r = JSON.parse(s) as Record<string, number>;
-      const d = r['delay'];
-      return typeof d === 'number' ? d : null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /** 热切换配置：PUT /configs?force=true {"path": 绝对路径}（路径须在 mihomo homeDir 下） */
-  export async function reloadConfig(absPath: string, overrides?: string): Promise<boolean> {
-    const s = await request(http.RequestMethod.PUT, '/configs?force=true',
-      JSON.stringify({ path: absPath, overrides: overrides }));
-    return s !== null;
-  }
-
 
   /** A transport failure cannot establish whether the core accepted the request. */
   export async function applyConfigText(content: string, expectedSession?: string, overrides?: string): Promise<ConfigApplyResult> {
@@ -298,7 +247,7 @@ export namespace CoreApi {
       const parsed = JSON.parse(result) as Record<string, Object>;
       const strategy = parsed['strategy'];
       const aiStatus = parsed['aiStatus'];
-      if ((strategy !== 'original' && strategy !== 'smart') ||
+      if (strategy !== 'smart' ||
         (aiStatus !== 'auto' && aiStatus !== 'fixed' && aiStatus !== 'paused' &&
           aiStatus !== 'needs_selection' && aiStatus !== 'not_applicable')) {
         return null;

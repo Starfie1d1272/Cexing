@@ -7,8 +7,7 @@ if(DEFINED PACKAGE_FIND_FILE)
     include(${PACKAGE_FIND_FILE})
 endif()
 
-include_directories(${NATIVERENDER_ROOT_PATH}
-                    ${NATIVERENDER_ROOT_PATH}/include)
+include_directories(${NATIVERENDER_ROOT_PATH})
 
 add_library(entry SHARED
     napi_init.cpp

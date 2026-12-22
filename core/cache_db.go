@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/binary"
-	"errors"
 	"hash/fnv"
 	"io"
 	"os"
@@ -62,9 +61,6 @@ func isCacheDbCorrupt(path string, size int64) (bool, string) {
 
 	// Check non-blocking shared flock so lock contention is never misclassified as corruption.
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return false, ""
-		}
 		return false, ""
 	}
 	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()

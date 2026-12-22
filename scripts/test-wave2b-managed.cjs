@@ -40,6 +40,12 @@ const dirs = new Set();
 const fds = new Map();
 let nextFd = 1;
 let uuid = 0;
+const exactBytes = s => {
+  const b = Buffer.from(s, 'utf8');
+  const out = new Uint8Array(b.length);
+  out.set(b);
+  return out;
+};
 
 const io = {
   OpenMode: { READ_WRITE: 1, CREATE: 2, TRUNC: 4 },
@@ -49,6 +55,10 @@ const io = {
   writeSync: (fd, buf) => { const entry = fds.get(fd); entry.chunks.push(Buffer.from(buf)); return buf.byteLength; },
   fsyncSync: () => {},
   closeSync: f => { const entry = fds.get(f.fd); fds.delete(f.fd); files.set(entry.path, Buffer.concat(entry.chunks)); },
+  open: async p => { const fd = nextFd++; fds.set(fd, { path: p, chunks: [] }); return { fd }; },
+  write: async (fd, buf) => { const entry = fds.get(fd); entry.chunks.push(Buffer.from(buf)); return buf.byteLength; },
+  fsync: async () => {},
+  close: async f => { const entry = fds.get(f.fd); fds.delete(f.fd); files.set(entry.path, Buffer.concat(entry.chunks)); },
   moveFileSync: (from, to) => { files.set(to, files.get(from)); files.delete(from); },
   readTextSync: p => files.get(p).toString('utf8'),
   unlinkSync: p => files.delete(p),
@@ -62,7 +72,7 @@ const storeModules = {
   '@kit.ArkTS': {
     util: {
       generateRandomUUID: () => `uuid-${++uuid}`,
-      TextEncoder: { create: () => ({ encodeInto: s => new Uint8Array(Buffer.from(s, 'utf8')) }) },
+      TextEncoder: { create: () => ({ encodeInto: exactBytes }) },
       TextDecoder: { create: () => ({ decodeToString: b => Buffer.from(b).toString('utf8') }) },
     },
   },
@@ -77,14 +87,15 @@ const storeModules = {
   },
 };
 
-const storeSandbox = { exports: {}, require: id => storeModules[id], console, Buffer, Uint8Array, Date, JSON, Object, Number, Error, Array };
+const storeSandbox = { exports: {}, require: id => storeModules[id], console, Buffer, Uint8Array, Date, JSON, Object, Number, Error, Array, Promise };
 vm.runInNewContext(compile('lib/ProfileStore.ets'), storeSandbox);
 const { ProfileStore } = storeSandbox.exports;
 
+(async () => {
 const ctx = { filesDir: '/wave2b' };
 const sampleYaml = 'proxies:\n  - {name: JP-1, type: direct}\n';
-const fileA = ProfileStore.importContent(ctx, 'subA', sampleYaml);
-const fileB = ProfileStore.importContent(ctx, 'subB', sampleYaml);
+const fileA = await ProfileStore.importContentAsync(ctx, 'subA', sampleYaml);
+const fileB = await ProfileStore.importContentAsync(ctx, 'subB', sampleYaml);
 
 // New imports start with auto AI policy and no strategy field
 assert.equal('strategy' in ProfileStore.getProfileRouting(ctx, fileA), false);
@@ -130,7 +141,6 @@ const settingsSandbox = {
 vm.runInNewContext(compile('lib/Settings.ets'), settingsSandbox);
 const { Settings } = settingsSandbox.exports;
 
-(async () => {
   const s0 = Settings.load(ctx);
   assert.deepEqual(Array.from(s0.directDns), []);
   const keyDefault = Settings.restartKey(s0);

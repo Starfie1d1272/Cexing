@@ -1,6 +1,6 @@
 /*
  * Settings.ets - 应用设置持久化（preferences KV）
- * 覆写类设置在下次 VPN 启动时由 CexingVpnAbility 合并进内核配置。
+ * 连接相关设置在下次 VPN 启动时通过 ManagedRouting 进入内核配置。
  */
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
@@ -18,8 +18,6 @@ export class AppSettings {
   /** 按应用分流: all=全部走VPN, white=仅名单走(trusted), black=名单外走(blocked) */
   accessMode: string = 'all';
   accessList: string[] = [];
-  /** 后台实况窗记忆的 Selector 名 */
-  mainGroup: string = '';
   /** 内核运行模式 rule|global|direct；默认 rule */
   mode: string = 'rule';
   /** 订阅自动更新开关 */
@@ -32,8 +30,6 @@ export class AppSettings {
   vpnWasConnected: boolean = false;
   /** 内核日志是否写入应用沙箱 mihomo.log（默认关，降低 24h 后台写盘开销；开启后下次启动内核生效） */
   logToFile: boolean = false;
-  /** Convert only url-test/load-balance groups in generated runtime versions. */
-  smartAutoConvert: boolean = true;
   /** 可选自定义直连 DoH 列表；空数组表示沿用 Go 内置国内 DoH 默认值。 */
   directDns: string[] = [];
 }
@@ -60,13 +56,11 @@ export namespace Settings {
   let store: preferences.Preferences | null = null;
   let committed: AppSettings | null = null;
   let tail: Promise<void> = Promise.resolve();
-  let recoveryError: boolean = false;
-  let recoveryChecked: boolean = false;
   let lanWriteFailed: boolean = false;
   let lanRevokeFailed: boolean = false;
   let lanNeedsRevocation: boolean = false;
   const SAVE_KEYS: string[] = ['keepAlive', 'ipv6', 'logLevel', 'mixedPort', 'accessMode',
-    'accessList', 'mainGroup', 'mode', 'autoUpdate', 'autoUpdateIntervalHours', 'autoRestore',
+    'accessList', 'mode', 'autoUpdate', 'autoUpdateIntervalHours', 'autoRestore',
     'vpnWasConnected', 'logToFile', 'directDns'];
 
   function getStore(context: common.Context): preferences.Preferences {
@@ -87,7 +81,6 @@ export namespace Settings {
       s.mixedPort = p.getSync('mixedPort', 7890) as number;
       s.accessMode = p.getSync('accessMode', 'all') as string;
       s.accessList = p.getSync('accessList', [] as string[]) as string[];
-      s.mainGroup = p.getSync('mainGroup', '') as string;
       const savedMode = p.getSync('mode', 'rule') as string;
       s.mode = (savedMode === 'rule' || savedMode === 'global' || savedMode === 'direct') ? savedMode : 'rule';
       s.autoUpdate = p.getSync('autoUpdate', false) as boolean;
@@ -95,7 +88,6 @@ export namespace Settings {
       s.autoRestore = p.getSync('autoRestore', true) as boolean;
       s.vpnWasConnected = p.getSync('vpnWasConnected', false) as boolean;
       s.logToFile = p.getSync('logToFile', false) as boolean;
-      s.smartAutoConvert = p.getSync('smartAutoConvert', true) as boolean;
       const rawDirectDns = p.getSync('directDns', [] as string[]);
       s.directDns = Array.isArray(rawDirectDns)
         ? (rawDirectDns as string[]).filter((item: string): boolean => typeof item === 'string' && item.trim().length > 0)
@@ -109,7 +101,6 @@ export namespace Settings {
   function copy(s: AppSettings): AppSettings { return JSON.parse(JSON.stringify(s)) as AppSettings; }
   function current(context: common.Context): AppSettings {
     if (committed === null) { committed = readPreferences(context); }
-    recoveryChecked = true;
     return committed;
   }
   export function load(context: common.Context): AppSettings {
@@ -125,7 +116,7 @@ export namespace Settings {
       ? s.directDns.map((item: string): string => item.trim()).filter((item: string): boolean => item.length > 0)
       : [];
     const result: Record<string, Object> = { 'keepAlive': s.keepAlive, 'ipv6': s.ipv6, 'logLevel': s.logLevel, 'mixedPort': s.mixedPort,
-      'accessMode': s.accessMode, 'accessList': s.accessList.slice(), 'mainGroup': s.mainGroup, 'mode': s.mode,
+      'accessMode': s.accessMode, 'accessList': s.accessList.slice(), 'mode': s.mode,
       'autoUpdate': s.autoUpdate, 'autoUpdateIntervalHours': s.autoUpdateIntervalHours,
       'autoRestore': s.autoRestore, 'vpnWasConnected': s.vpnWasConnected, 'logToFile': s.logToFile,
       'directDns': dnsList };
@@ -140,12 +131,10 @@ export namespace Settings {
   function writeCache(p: preferences.Preferences, s: AppSettings): void {
     const data = values(s);
     for (const key of SAVE_KEYS) { p.putSync(key, data[key] as preferences.ValueType); }
-    p.putSync('smartAutoConvert', s.smartAutoConvert);
   }
   function enqueue(context: common.Context, action: (p: preferences.Preferences) => Promise<void>): Promise<void> {
     current(context);
     const operation = tail.then(async () => {
-      if (recoveryError) { throw new Error('备份恢复未确认，请重新打开应用后重试'); }
       const p = getStore(context);
       // Normalize dirty cache left by any failed put/flush before another writer
       // can persist it. Consent has its own strict repair path below.
@@ -174,7 +163,7 @@ export namespace Settings {
       const merged = values(before);
       for (const key of fields) { merged[key] = desired[key]; }
       const next = JSON.parse(JSON.stringify(merged)) as AppSettings;
-      next.allowLan = before.allowLan; next.smartAutoConvert = before.smartAutoConvert;
+      next.allowLan = before.allowLan;
       validate(next);
       try {
         writeCache(p, next);
@@ -200,17 +189,6 @@ export namespace Settings {
     const s = load(context);
     s.directDns = [];
     await save(context, s, ['directDns']);
-  }
-
-  export async function setSmartAutoConvert(context: common.Context, enabled: boolean): Promise<void> {
-    await enqueue(context, async (p: preferences.Preferences) => {
-      const before = current(context).smartAutoConvert;
-      try { p.putSync('smartAutoConvert', enabled); await p.flush(); current(context).smartAutoConvert = enabled; }
-      catch (_) {
-        try { p.putSync('smartAutoConvert', before); await p.flush(); } catch (_) { Logger.error(TAG, 'smart setting rollback failed'); }
-        throw new Error('保存失败，请重试');
-      }
-    });
   }
 
   /** Only after explicit LAN confirmation, or when revoking consent. All flushes

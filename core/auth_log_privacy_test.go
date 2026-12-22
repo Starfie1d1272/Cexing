@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,12 +56,12 @@ func TestAuthenticationLogPrivacy(t *testing.T) {
 		t.Fatal("authentication redaction consumed the next independent line")
 	}
 	kernelDiagnosticLog("warning", "[TCP] dial failed: Authorization: Basic "+encoded)
-	bundle, err := diagnosticBundle(home)
-	if err != nil || !json.Valid([]byte(bundle)) || !strings.Contains(bundle, "runtime_error") {
-		t.Fatal("structured diagnostic export did not retain the authentication failure event")
+	data, err := os.ReadFile(filepath.Join(home, "diagnostics", "kernel-current.json"))
+	if err != nil || !json.Valid(data) || !strings.Contains(string(data), "runtime_error") {
+		t.Fatal("diagnostic journal did not retain the authentication failure event")
 	}
-	if strings.Contains(bundle, encoded) || strings.Contains(bundle, user) || strings.Contains(bundle, password) {
-		t.Fatal("authentication material survived structured diagnostic export")
+	if strings.Contains(string(data), encoded) || strings.Contains(string(data), user) || strings.Contains(string(data), password) {
+		t.Fatal("authentication material survived diagnostic journal persistence")
 	}
 
 }

@@ -2,8 +2,8 @@ import { UiText } from '../lib/UiText';
 import { SettingsReconnectButton } from './SettingsReconnectButton';
 import { NativeTheme as UI } from './NativeTheme';
 /*
- * 分组卡片列表（运行/连接/自动化/诊断/关于，每组带标题）
- * 二级页导航（Navigation pushPath）+ Toggle（保活/自动恢复/订阅自动更新/内核日志落盘）
+ * 分组卡片列表（运行/订阅/系统连接/诊断，每组带标题）
+ * 二级页导航（Navigation pushPath）+ Toggle（自动恢复/保活/订阅自动更新/内核日志落盘）
  */
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
@@ -40,7 +40,7 @@ export struct SettingsPage {
   @State autoUpdate: boolean = false;
   @State autoRestore: boolean = false;
   @State autoUpdateIntervalHours: number = 24;
-  @State logToFile: boolean = true;
+  @State logToFile: boolean = false;
 
   private groups: SettingGroup[] = [
     {
@@ -76,7 +76,6 @@ export struct SettingsPage {
   private pageActive: boolean = false;
   @State ready: boolean = false;
   @State readFailure: string = '';
-  @State readRestartNeeded: boolean = false;
 
   aboutToDisappear(): void {
     this.pageActive = false;
@@ -92,22 +91,19 @@ export struct SettingsPage {
     this.pageActive = this.currentVisibleTab === 2 && this.rootVisible;
     this.feedbackGeneration++;
     const generation = this.feedbackGeneration;
-    this.ready = false; this.readFailure = ''; this.readRestartNeeded = false;
+    this.ready = false; this.readFailure = '';
     try { this.readSettings(); }
-    catch (error) { this.reportReadFailure(error, generation); return; }
+    catch (_) { this.reportReadFailure(generation); return; }
     Settings.idle().then(() => {
       if (!this.pageActive || generation !== this.feedbackGeneration) { return; }
       this.readSettings(); this.ready = true;
-    }).catch((error: Error) => { this.reportReadFailure(error, generation); });
+    }).catch((_: Error) => { this.reportReadFailure(generation); });
   }
 
-  private reportReadFailure(error: Object, generation: number): void {
+  private reportReadFailure(generation: number): void {
     if (!this.pageActive || generation !== this.feedbackGeneration) { return; }
     this.ready = false;
-    this.readRestartNeeded = error !== null && error !== undefined &&
-      (error as Error).message === '备份恢复未确认，请重新打开应用后重试';
-    this.readFailure = this.readRestartNeeded ? UiText.get($r('app.string.failure_recovery_restart')) :
-      UiText.get($r('app.string.failure_settings_read'));
+    this.readFailure = UiText.get($r('app.string.failure_settings_read'));
   }
 
   private readSettings(): void {
@@ -358,9 +354,7 @@ export struct SettingsPage {
       if (this.readFailure !== '') {
         Column({ space: 8 }) {
           Text(this.readFailure).fontSize(14).fontColor(UI.error).width('100%')
-          if (!this.readRestartNeeded) {
-            Button($r('app.string.action_retry')).backgroundColor(UI.soft).fontColor(UI.ink).constraintSize({ minHeight: 44 }).onClick(() => this.aboutToAppear())
-          }
+          Button($r('app.string.action_retry')).backgroundColor(UI.soft).fontColor(UI.ink).constraintSize({ minHeight: 44 }).onClick(() => this.aboutToAppear())
         }.width('100%')
       }
       List({ space: 12 }) {

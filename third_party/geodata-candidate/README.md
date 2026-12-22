@@ -4,7 +4,7 @@
 
 ## 构建和验证
 
-在干净环境设置 Go 1.27.2、Python 3、`patch`、`tar` 和可写的 Go 缓存，执行：
+在干净环境设置 Go 1.27.x、Python 3、`patch`、`tar` 和可写的 Go 缓存，执行：
 
 ```sh
 bash third_party/geodata-candidate/build.sh /path/to/output
@@ -14,7 +14,6 @@ bash third_party/geodata-candidate/build.sh /path/to/output
 
 原转换器的 `mmdbwriter` 默认使用当前时间作为数据库时间戳；相同输入的两次 `.metadb` 摘要不同。补丁将时间戳固定为 Tor 快照时间 `2026-10-29T19:11:33Z`。实测两次 `.dat` 摘要均为 `02ec4566b23662b3508b481c4a35136fa9d2b56436775dd87a0c11860f89b001`，补丁后两次 `.metadb` 均为 `378a5083bde959a7c487f2c8f2dcd439bad5a48a23142f1f1d4e194d511f67c5`。这是所测工具链和快照的结果，尚不是跨平台逐字节可复现保证。
 
-`IP-DIFF.jsonl` 是每个分类逐 IPv4/IPv6 的地址集合增减数量，由 `compare.py` 计算。参照输入为 [Loyalsoldier release 提交 3382413 的 geoip.dat](https://github.com/Loyalsoldier/geoip/blob/33824131927ddbc19c540f2a301cc4ef4e123478/geoip.dat)，SHA-256 `fbf747a085be25eb61ecac8c27140b4ab0bf8181af6fdb104caa325bd93cf117`；该输入包含 GeoLite，未将参考文件加入此交接包。它不一定是 MetaCubeX 当前 `.metadb` 的确切输入，因此此比较不能替代对最终资产和真实订阅的检查。两份比较输入均无 reverse-match 分类；候选没有增删分类，`PRIVATE`、`TELEGRAM` 和 `CLOUDFRONT` 地址集合相同，其余包括国家、Cloudflare、Google、Tor 存在变化。IPv6 数量是地址个数而非前缀个数，不宜与 IPv4 数量直接比较。
 
 代表查询：使用固定转换器读取候选 `.metadb`，`1.1.1.1` 命中 AU/CLOUDFLARE、`8.8.8.8` 命中 US/GOOGLE、`149.154.167.51` 命中 GB/TELEGRAM、`10.0.0.1` 命中 PRIVATE；未验证真实配置、DNS 或策略出口。
 

@@ -4,7 +4,6 @@ const storage: LocalStorage = new LocalStorage();
 @Component
 struct ConnectionCard {
   @LocalStorageProp('label') label: string = '未连接';
-  @LocalStorageProp('reportedAt') reportedAt: string = '';
   @LocalStorageProp('action') action: string = 'connect';
   @LocalStorageProp('verifiedAt') @Watch('refreshFreshness') verifiedAt: number = 0;
   @State fresh: boolean = false;
