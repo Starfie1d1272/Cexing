@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix='smart-source-gate-') as tmp:
    for optimize in ['0','1']:
     (report/'build-identity.json').write_text('old success test marker')
     run=subprocess.run([sys.executable,'scripts/ci/verify-hap.py',str(hap),str(report)],env={**os.environ,'PYTHONOPTIMIZE':optimize},capture_output=True,text=True)
-    expected='Smart build inputs changed' if case=='changed' else 'Smart production Go source set changed'
+    expected='Core build inputs changed' if case=='changed' else 'Core production Go source set changed'
     if run.returncode==0 or expected not in run.stdout+run.stderr or (report/'build-identity.json').exists():raise SystemExit('source gate failure: '+case+run.stdout+run.stderr)
     print('PASS reject source '+case+' optimize='+optimize,flush=True)
   finally:

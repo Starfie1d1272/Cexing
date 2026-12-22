@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 
 from abi_contract import PROTOTYPES, check_header, check_source
+from go_identity import gvisor_identity, mihomo_identity
 
 hap, report = map(pathlib.Path, sys.argv[1:3])
 (report / "build-identity.json").unlink(missing_ok=True)
@@ -36,17 +37,17 @@ def metadata(file):
     )
 
 
+mihomo_pin = mihomo_identity(root / "core")
+gvisor_pin = gvisor_identity(root / "core")
+
+
 def selected(dep):
     replacement = dep.get("Replace")
     if replacement:
         require(
             dep["Path"] == "github.com/metacubex/mihomo"
             and (replacement["Path"], replacement["Version"], replacement.get("Sum"))
-            == (
-                "github.com/vernesong/mihomo",
-                "v1.19.10-0.20261012020909-daf3ad03021c",
-                "h1:23XrQ5vZacJbpvuIadl9FNjak2VXIQbzwXx+xU/OtME=",
-            ),
+            == (mihomo_pin["path"], mihomo_pin["version"], mihomo_pin["sum"]),
             "unexpected Go replacement",
         )
         return (replacement["Path"], replacement["Version"], replacement.get("Sum"))
@@ -110,33 +111,50 @@ require(
     == {"netgo", "ohos", "cmfa", "with_gvisor"},
     "platform tags",
 )
-smart_record = json.loads(
-    (root / "cexing/entry/libs/arm64-v8a/smart-build.json").read_text()
+core_record = json.loads(
+    (root / "cexing/entry/libs/arm64-v8a/core-build.json").read_text()
 )
+require(core_record.get("schemaVersion") == 2, "core build record schema")
+require(core_record.get("mihomo") == mihomo_pin, "core build upstream identity")
+expected_patches = {
+    "alphaCompat": (
+        mihomo_pin,
+        "core/patches/mihomo-alpha-compat.patch",
+        {"adapter/adapter.go"},
+    ),
+    "inboundPolicy": (
+        mihomo_pin,
+        "core/patches/inbound-policy-race.patch",
+        {"adapter/inbound/auth.go", "adapter/inbound/ipfilter.go"},
+    ),
+    "gvisorFstat": (
+        gvisor_pin,
+        "core/patches/gvisor-fstat-eperm.patch",
+        {"pkg/tcpip/link/fdbased/endpoint.go"},
+    ),
+}
 require(
-    smart_record["patchSha256"]
-    == sha((root / "core/patches/smart-offline.patch").read_bytes()),
-    "reviewed Smart patch identity",
+    set(core_record.get("patches", {})) == set(expected_patches),
+    "core build patch set",
 )
+for name, (upstream, patch, files) in expected_patches.items():
+    record = core_record["patches"][name]
+    require(record.get("upstream") == upstream, name + " upstream identity")
+    require(record.get("patch") == patch, name + " patch path")
+    require(
+        record.get("patchSha256") == sha((root / patch).read_bytes()),
+        name + " patch identity",
+    )
+    require(set(record.get("files", {})) == files, name + " source set")
 require(
-    smart_record["inboundPolicy"]["patchSha256"]
-    == sha((root / "core/patches/inbound-policy-race.patch").read_bytes()),
-    "reviewed inbound snapshot patch identity",
-)
-require(
-    set(smart_record["inboundPolicy"]["files"])
-    == {"adapter/inbound/auth.go", "adapter/inbound/ipfilter.go"},
-    "inbound snapshot source set",
-)
-require(
-    smart_record["librarySha256"]
+    core_record["librarySha256"]
     == sha((root / "cexing/entry/libs/arm64-v8a/libmihomo.so").read_bytes()),
-    "Smart build record fresh library identity",
+    "core build record fresh library identity",
 )
 require(
-    smart_record["headerSha256"]
+    core_record["headerSha256"]
     == sha((root / "cexing/entry/libs/arm64-v8a/libmihomo.h").read_bytes()),
-    "Smart build record ABI header identity",
+    "core build record ABI header identity",
 )
 go_inputs = {
     file.relative_to(root).as_posix()
@@ -148,17 +166,17 @@ require(
     go_inputs
     == {
         name
-        for name in smart_record["inputs"]
+        for name in core_record["inputs"]
         if name.startswith("core/") and name.endswith(".go")
     },
-    "Smart production Go source set changed; rebuild core",
+    "Core production Go source set changed; rebuild core",
 )
 require(
     all(
         digest == sha((root / name).read_bytes())
-        for name, digest in smart_record["inputs"].items()
+        for name, digest in core_record["inputs"].items()
     ),
-    "Smart build inputs changed; rebuild core",
+    "Core build inputs changed; rebuild core",
 )
 entries = []
 with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory:
@@ -298,7 +316,7 @@ identity = {
         (root / "cexing/entry/libs/arm64-v8a/libmihomo.so").read_bytes()
     ),
     "core": source,
-    "smartSource": smart_record,
+    "coreBuild": core_record,
     "geodata": geodata,
     "inputs": {
         file: sha((root / file).read_bytes())
@@ -308,12 +326,13 @@ identity = {
         + [
             "core/go.mod",
             "core/go.sum",
-            "core/patches/smart-offline.patch",
-            "scripts/ci/patch-smart.py",
-            "scripts/build-core.sh",
-            "scripts/ci/patch-gvisor.py",
+            "core/patches/mihomo-alpha-compat.patch",
             "core/patches/inbound-policy-race.patch",
-            "scripts/ci/patch-inbound-race.py",
+            "core/patches/gvisor-fstat-eperm.patch",
+            "scripts/build-core.sh",
+            "scripts/ci/prepare-core-patches.py",
+            "scripts/ci/go_identity.py",
+            "scripts/ci/check-controller-contract.py",
             "scripts/prepare-geodata.sh",
             "scripts/build-hap.sh",
             "scripts/env.sh",

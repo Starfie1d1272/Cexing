@@ -10,17 +10,17 @@
 #            变 no-op），绕开 ohos 沙箱里不存在的 android PackageManager binder
 #   - android_stub: GOOS=android 链接隐式依赖 -llog，用空 liblog.a 打桩；
 #                   android/log.h 映射到 hilog（日志进 hilog，hdc hilog 可 grep）
-# 补丁:   构建专用模块缓存补丁 绕开 gVisor fdbased 对 tun fd 的 Fstat
-#         （鸿蒙沙箱 EPERM），回退到 readv 非 socket 路径
+# 补丁:   构建专用模块缓存补丁（gVisor EPERM Fstat 回退、Alpha 兼容、
+#         inbound 快照），统一由 scripts/ci/prepare-core-patches.py 准备与恢复
 #
 # 用法: bash scripts/build-core.sh
 # 产物: cexing/entry/libs/arm64-v8a/libmihomo.so（+ libmihomo.h）
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SMART_OUTPUT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/cexing/entry/libs/arm64-v8a"
+CORE_OUTPUT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/cexing/entry/libs/arm64-v8a"
 # Clear before environment/toolchain preflight, so an early failure cannot retain success.
-rm -f "$SMART_OUTPUT_DIR/smart-build.json" "$SMART_OUTPUT_DIR/smart-build.pending.json"
+rm -f "$CORE_OUTPUT_DIR/core-build.json" "$CORE_OUTPUT_DIR/core-build.pending.json"
 source "$SCRIPT_DIR/env.sh"
 python3 "$REPO_ROOT/scripts/update-routing-rules.py" --verify --prepare-notices
 
@@ -88,19 +88,17 @@ fi
   "$LLVM_BIN/llvm-ar" rcs "$STUB_LIB/liblog.a" "$STUB_LIB/stub.o"
 }
 
-# ---- 2. gVisor fdbased 补丁（仅构建专用模块缓存，不改共享模块缓存）----
+# ---- 2. 补丁准备（仅构建专用模块缓存，不改共享模块缓存）----
 # 独立临时模块缓存使补丁不影响开发者缓存，Go 1.27 不允许 overlay 覆盖模块缓存。
 PRIVATE_MODCACHE="$(mktemp -d)"
-trap 'SMART_BUILD_EXIT=$?; if [ "$SMART_BUILD_EXIT" -ne 0 ]; then rm -f "$OUT_DIR/smart-build.json" "$OUT_DIR/smart-build.pending.json"; fi; chmod -R u+w "$PRIVATE_MODCACHE"; rm -rf "$PRIVATE_MODCACHE"' EXIT
+trap 'CORE_BUILD_EXIT=$?; if [ "$CORE_BUILD_EXIT" -ne 0 ]; then rm -f "$OUT_DIR/core-build.json" "$OUT_DIR/core-build.pending.json"; fi; chmod -R u+w "$PRIVATE_MODCACHE"; rm -rf "$PRIVATE_MODCACHE"' EXIT
 export GOMODCACHE="$PRIVATE_MODCACHE"
 source "$SCRIPT_DIR/ci/go-download-cache.sh"
 ci_seed_go_download_cache
 (cd "$CORE_DIR" && go mod download && go mod verify)
 ci_save_go_download_cache
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-gvisor.py" "$PRIVATE_MODCACHE")
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-smart.py" "$PRIVATE_MODCACHE")
+(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/prepare-core-patches.py" "$PRIVATE_MODCACHE")
 (cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/check-controller-contract.py")
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-inbound-race.py" "$PRIVATE_MODCACHE")
 
 # ---- 3. 交叉编译 ----
 echo "[build-core] compiling libmihomo.so (GOOS=android GOARCH=arm64, tags: netgo ohos cmfa with_gvisor)"
@@ -120,12 +118,10 @@ mkdir -p "$OUT_DIR"
   -buildmode=c-shared \
   -o "$OUT_DIR/libmihomo.so" .)
 
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-smart.py" "$PRIVATE_MODCACHE" record "$OUT_DIR/libmihomo.so")
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-inbound-race.py" "$PRIVATE_MODCACHE" record "$OUT_DIR/libmihomo.so")
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-smart.py" "$PRIVATE_MODCACHE" restore)
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-inbound-race.py" "$PRIVATE_MODCACHE" restore)
-(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/patch-gvisor.py" "$PRIVATE_MODCACHE" verify)
-mv "$OUT_DIR/smart-build.pending.json" "$OUT_DIR/smart-build.json"
+(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/prepare-core-patches.py" "$PRIVATE_MODCACHE" record "$OUT_DIR/libmihomo.so")
+(cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/prepare-core-patches.py" "$PRIVATE_MODCACHE" restore)
+(cd "$CORE_DIR" && go mod verify)
+mv "$OUT_DIR/core-build.pending.json" "$OUT_DIR/core-build.json"
 
 echo "[build-core] done:"
 ls -lh "$OUT_DIR"/libmihomo.so "$OUT_DIR"/libmihomo.h

@@ -3,21 +3,49 @@
 
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
 
+from go_identity import mihomo_identity
+
+mihomo_pin = mihomo_identity("core")
 text = subprocess.check_output(
     ["go", "list", "-m", "-json", "all"], cwd="core", text=True
 )
+linking_env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="1")
+linked = set()
+for line in subprocess.check_output(
+    [
+        "go",
+        "list",
+        "-deps",
+        "-tags",
+        "netgo ohos cmfa with_gvisor",
+        "-f",
+        "{{if not .Standard}}{{with .Module}}{{.Path}}|{{.Version}}|{{with .Replace}}{{.Path}}|{{.Version}}{{end}}{{end}}{{end}}",
+        "./...",
+    ],
+    cwd="core",
+    text=True,
+    env=linking_env,
+).splitlines():
+    fields = line.strip().split("|")
+    if len(fields) >= 2 and fields[0]:
+        linked.add((fields[0], fields[1]))
+        if len(fields) >= 4 and fields[2]:
+            linked.add((fields[2], fields[3]))
 decoder = json.JSONDecoder()
 modules, missing, not_downloaded, nested_only = [], [], [], []
+graph_without_notice = []
 notice_texts = []
 while text.strip():
     obj, end = decoder.raw_decode(text.lstrip())
     text = text.lstrip()[end:]
     if obj.get("Main"):
         continue
+    selected_key = (obj["Path"], obj.get("Version"))
     if obj.get("Replace"):
         replacement = obj["Replace"]
         if (
@@ -27,12 +55,13 @@ while text.strip():
             replacement.get("Sum"),
         ) != (
             "github.com/metacubex/mihomo",
-            "github.com/vernesong/mihomo",
-            "v1.19.10-0.20261012020909-daf3ad03021c",
-            "h1:23XrQ5vZacJbpvuIadl9FNjak2VXIQbzwXx+xU/OtME=",
+            mihomo_pin["path"],
+            mihomo_pin["version"],
+            mihomo_pin["sum"],
         ):
             raise SystemExit("Unreviewed module replacement: " + obj["Path"])
         obj = replacement
+    is_linked = selected_key in linked or (obj["Path"], obj.get("Version")) in linked
     if not obj.get("Dir"):
         not_downloaded.append({"path": obj["Path"], "version": obj["Version"]})
         continue
@@ -54,7 +83,10 @@ while text.strip():
                     + file.read_text(errors="replace")
                 )
     if not notices:
-        missing.append(obj["Path"])
+        if is_linked:
+            missing.append(obj["Path"])
+        else:
+            graph_without_notice.append({"path": obj["Path"], "version": obj["Version"]})
     elif all("/" in n["name"] for n in notices):
         nested_only.append(obj["Path"])
     modules.append(
@@ -62,6 +94,7 @@ while text.strip():
             "path": obj["Path"],
             "version": obj["Version"],
             "sum": obj.get("Sum"),
+            "linked": is_linked,
             "notices": notices,
         }
     )
@@ -72,6 +105,7 @@ print(
             "missingNotice": missing,
             "nestedNoticesOnly": nested_only,
             "graphModulesNotDownloaded": not_downloaded,
+            "graphModulesWithoutNotice": graph_without_notice,
             "distributionApproval": False,
         },
         indent=2,
