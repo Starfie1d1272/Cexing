@@ -108,9 +108,8 @@ def generate(revision):
     }
     categories = {}
     for category in CATEGORIES:
-        entries = expand(files, category)
         rules = sorted(
-            set(types[kind] + "," + value for kind, value, _ in entries)
+            set(types[kind] + "," + value for kind, value, _ in expand(files, category))
         )
         if not rules or len(rules) > 100000:
             raise ValueError("Unexpected category size: " + category)
