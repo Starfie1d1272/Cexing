@@ -28,17 +28,28 @@
 
 策星是为 HarmonyOS 打造的开源原生智能分流客户端。导入自己的 Clash / Mihomo 订阅，即可开启日常连接与独立 AI 出口。
 
-- **智能分流与自动选线**：Mihomo Smart 自动选择日常线路，内置离线规则；支持链接、文件、剪贴板与扫码导入订阅。
-- **独立 AI 出口**：在连接页为 OpenAI、Claude、Gemini 单独固定节点，也可以交给 Smart 自动选择。
-- **内置 Zashboard**：查看实时流量、连接和节点延迟，切换节点、管理策略。面板随应用安装（[Zashboard v3.31.0](https://github.com/Starfie1d1272/zashboard)，`cexing-host` 分支）。
-- **原生连接体验**：在连接、订阅、设置三个入口完成日常操作；后台任务支持锁屏和退到后台时的连接，异常中断时可按你的设置尝试恢复。
-- **资料留在本机**：订阅与偏好保存在设备上，无遥测。需要排查时，可在「设置 → 诊断」导出脱敏记录。详见[隐私声明](docs/privacy.md)。
+- **适合日常连接**：针对 Wi-Fi 与蜂窝网络切换、锁屏和订阅更新做了优化。支持系统后台任务；连接意外中断时，可按设置尝试恢复。主动断开后则保持断开。
+- **Smart 自动分流**：支持链接、文件、剪贴板与扫码导入 Clash / Mihomo 订阅，保留可用节点与代理提供者（`proxy-providers`）。Mihomo Smart 搭配内置离线域名与中国大陆 IPv4/IPv6 规则自动分流，无需维护复杂的 YAML 或在运行时下载分流规则。分流策略为应走代理的流量设有兜底，避免线路异常时自动改成直连。
+- **AI 服务独立出口**：通用 AI 出口组覆盖 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务，默认自动选线，也可固定节点或暂停。OpenAI、Claude、Gemini 还能分别设置；如果固定节点失效，策星会提示重新选择，不会悄悄换地区或改用直连。
+- **原生 ArkUI 与离线面板**：连接、订阅、设置三个核心入口，支持系统后台通知与桌面卡片。通过随包内置的离线 Zashboard，可以查看实时连接、流量、节点延迟、规则命中与日志，也能切换节点和管理策略。面板基于 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard) 的 `cexing-host` 分支，版本 v3.31.0。
+- **本地存储与脱敏诊断**：订阅、节点和偏好都保存在本机，无遥测。在「设置 → 诊断」中可按需导出结构化脱敏支持包。详见[隐私声明](docs/privacy.md)。
 
 ## 三步上手
 
-1. **下载**：打开 [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest)，优先选择默认包 `entry-default-unsigned.hap`；若签名工具提示缺少计算任务权限，改用兼容包 `entry-no-acl-unsigned.hap`。可下载 `SHA256SUMS` 校验文件。
+> 策星是客户端，不内置或提供代理节点和订阅服务。请使用你自己的 Clash / Mihomo 订阅。
+
+1. **下载**：打开 [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest)，优先选择默认包 `entry-default-unsigned.hap`；若签名工具或 Profile 提示缺少计算任务权限，改用兼容包 `entry-no-acl-unsigned.hap`。可下载 `SHA256SUMS` 校验文件，或按[构建指南](docs/how-to/build.md)从源码编译。
 2. **签装**：两个包都需要本地签名，可使用轻启·安装器、HoKit 或官方调试签名工具。两包选其一，覆盖升级使用与原安装相同的签名身份。详见[签名与安装指南](docs/how-to/device.md)。
-3. **连接**：在「订阅」中导入自己使用的订阅，返回「连接」并确认系统 VPN 授权。需要时可在连接页设置独立 AI 出口。
+3. **连接**：在「订阅」中导入自己的订阅，返回「连接」并确认系统 VPN 授权。需要时可在连接页展开 AI 出口面板，设置通用或单项服务的节点。
+
+## 支持范围
+
+| 项目 | 说明 |
+|---|---|
+| **设备与安装** | HarmonyOS ARM64 真机，下载包需本地签名；系统版本要求见[安装指南](docs/how-to/device.md) |
+| **应用包名** | `com.starfie1d.cexing` |
+| **内核与规则** | [Mihomo Smart](https://github.com/vernesong/mihomo) 统计选线，使用随包分发的离线规则，不需要额外下载模型 |
+| **对应源码与校验** | [正式发行](https://github.com/Starfie1d1272/Cexing/releases)附带 `cexing-sources.tar.gz`、依赖许可声明和 `SHA256SUMS` |
 
 ## 文档导航
 
@@ -62,13 +73,14 @@
 <details>
 <summary><strong>English Summary</strong></summary>
 
-**Cexing (策星)** is an open-source, native HarmonyOS client for smart routing. Bring your own Clash or Mihomo subscription.
+**Cexing (策星)** is an open-source, native HarmonyOS client for smart routing. Bring your own Clash or Mihomo subscription; Cexing does not provide subscriptions or proxy nodes.
 
-- **Smart routing:** Mihomo Smart selects routes for everyday traffic using built-in offline rules. Import a subscription by link, file, clipboard, or QR code.
-- **Separate routes for AI:** Pin a node for OpenAI, Claude, or Gemini, or let Smart pick one.
-- **Built-in Zashboard:** See live traffic, connections, and node latency. Switch nodes or manage routing policies from the panel.
-- **Background support:** Enable background operation and choose whether Cexing tries to reconnect after an unexpected interruption. Subscription data and preferences stay on your device. See the [privacy notice](docs/privacy.md).
+- **For everyday connections:** Designed for Wi-Fi and mobile-data changes, screen lock, and subscription updates. System background tasks help keep the VPN running. Cexing can try to reconnect after an unexpected interruption if enabled, and stays disconnected when you turn it off yourself.
+- **Smart routing by default:** Import by link, file, clipboard, or QR code. Cexing keeps the usable nodes and proxy providers from your subscription. Mihomo Smart uses bundled domain and mainland China IPv4/IPv6 rules without manual YAML editing or runtime rule downloads. Routing rules guard against silently sending proxied traffic direct if a route fails.
+- **Separate routes for AI:** The shared AI group covers ChatGPT/OpenAI, Claude, Gemini, Copilot, and other services. It selects a node automatically by default, or you can pin a node or pause the group. OpenAI, Claude, and Gemini can each have a separate setting. If a pinned node is no longer available, Cexing prompts you to choose another rather than silently changing regions or sending traffic direct.
+- **Native ArkUI and bundled Zashboard:** Connect, manage subscriptions, or change settings from three main tabs. Cexing supports system background notifications and home-screen widgets. The bundled offline panel shows live connections, traffic, node latency, rule matches, and logs, and lets you switch nodes and manage policies. It uses [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard) v3.31.0 from the `cexing-host` branch.
+- **Local data and diagnostics:** Subscription details, nodes, and preferences stay on your device. There is no telemetry. Export a structured, redacted support bundle from Settings → Diagnostics when needed. See the [privacy notice](docs/privacy.md).
 
-**Get started:** Download the recommended default HAP from [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest). If your signing tool reports that the required background-task permission is missing, choose the no-ACL HAP instead. Sign and install locally, then import your subscription and connect. Use the same signing identity for upgrades. See the [installation guide](docs/how-to/device.md).
+**Get started:** Download the recommended default ARM64 HAP from [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest). If your signing tool or profile reports that the required background-task permission is missing, choose the no-ACL HAP instead. Sign and install locally, then import your subscription and connect. Use the same signing identity for upgrades. Each release includes the corresponding source archive, license notices, and checksums. See the [installation guide](docs/how-to/device.md) for device requirements.
 
 </details>
