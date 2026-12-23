@@ -218,7 +218,7 @@
     },
     {
       "name": "settings_background_hint",
-      "value": "Keep the session after leaving the page"
+      "value": "Helps keep the VPN connected when the app is in the background or the screen is locked."
     },
     {
       "name": "settings_system_connection",
@@ -334,11 +334,11 @@
     },
     {
       "name": "background_notification_guide_title",
-      "value": "Enable notifications"
+      "value": "Enable background notifications"
     },
     {
       "name": "background_notification_guide_message",
-      "value": "Notifications show when the VPN is active and help it keep running in the background. You can keep using the VPN and enable notifications later in Settings."
+      "value": "Notifications help the VPN keep running when the screen is locked or the app is in the background. You can also enable them later in Settings."
     },
     {
       "name": "background_notification_later",

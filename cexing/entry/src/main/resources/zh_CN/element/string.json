@@ -198,7 +198,7 @@
     },
     {
       "name": "settings_background_hint",
-      "value": "关闭页面后保持会话"
+      "value": "退到后台或锁屏时，帮助保持 VPN 连接"
     },
     {
       "name": "settings_system_connection",
@@ -314,11 +314,11 @@
     },
     {
       "name": "background_notification_guide_title",
-      "value": "开启通知"
+      "value": "开启后台通知"
     },
     {
       "name": "background_notification_guide_message",
-      "value": "通知可以显示 VPN 运行状态，也有助于它在后台持续运行。你可以先继续使用，之后再到设置里开启。"
+      "value": "开启通知有助于 VPN 在锁屏和后台继续运行。你也可以稍后在设置中开启。"
     },
     {
       "name": "background_notification_later",

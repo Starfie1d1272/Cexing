@@ -701,7 +701,29 @@ def package():
 - `{HAP_NO_ACL}`：兼容包，不需要此受限 ACL；普通签名仍须满足平台要求，深睡或低流量时实况窗可能被系统撤销。SHA-256：`{hap_hashes[HAP_NO_ACL]}`
 
 两包包名相同，不可并存。覆盖升级前须确保应用签名身份一致。"""
-    (target / "release-notes.md").write_text(f"""策星 Cexing {tag}
+    if fixed_mrs:
+        notes = f"""策星是为 HarmonyOS 打造的原生智能分流客户端。导入自己的订阅，即可开启日常连接与独立 AI 出口。
+
+### 主要功能
+
+- **智能分流与自动选线**：Mihomo Smart 为日常流量选择线路，分流规则随应用提供。
+- **独立 AI 出口**：可为 OpenAI、Claude、Gemini 分别指定节点，也可交给 Smart 自动选择。
+- **内置 Zashboard**：查看流量、连接和节点延迟，切换节点、管理策略。
+- **后台运行与恢复**：支持系统后台任务；遇到异常断开时，可按设置尝试恢复连接。
+
+### 下载与安装
+
+- **优先下载 `{HAP}`**：签名 Profile 获得计算任务权限后，可使用计算任务模式。
+- **兼容包 `{HAP_NO_ACL}`**：若签名工具提示缺少 `KEEP_BACKGROUND_RUNNING_SYSTEM` 权限，改用此包。深睡或低流量时，实况窗可能被系统撤销。
+
+两种 HAP 均需在本地签名后安装，选其一即可。覆盖升级请使用原安装的签名身份。
+
+- [签名与安装指南](https://github.com/{REPO}/blob/{sha}/docs/how-to/device.md) · [文件校验（SHA256SUMS）](https://github.com/{REPO}/releases/download/{tag}/SHA256SUMS)
+- [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz) · [分流规则来源与许可](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)
+- [构建记录](https://github.com/{REPO}/actions/runs/{expected["runId"]})
+"""
+    else:
+        notes = f"""策星 Cexing {tag}
 
 ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identity["app"]["versionCode"]}。
 
@@ -712,7 +734,8 @@ ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identi
 [GeoIP 来源与许可声明](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
 [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz)。
 源码提交 [{sha}](https://github.com/{REPO}/tree/{sha})，构建记录 [CI {expected["runId"]}](https://github.com/{REPO}/actions/runs/{expected["runId"]})。
-""")
+"""
+    (target / "release-notes.md").write_text(notes)
     checksums(target, FILES | hap_hashes.keys())
     verify(target, expected)
     print("PASS: source/notice release bundle matches the clean tag build")
@@ -801,7 +824,8 @@ def publish(folder):
     os.environ["CONTROLLER_SHA"] = os.environ["GITHUB_WORKFLOW_SHA"]
     expected = expected_identity(tag, sha, tree)
     hashes = verify(folder, expected)
-    app = json.loads((folder / "build-identity.json").read_text())["app"]
+    identity = json.loads((folder / "build-identity.json").read_text())
+    app = identity["app"]
     require(
         str(app["versionCode"]) == os.environ["VERSION_CODE"],
         "Wrong preflight versionCode",
@@ -816,6 +840,11 @@ def publish(folder):
             and tuple(map(int, prior.groups())) <= tuple(map(int, current.groups())),
             "A newer or unrecognized latest Release exists; refusing to downgrade",
         )
+    release_title = (
+        "Cexing " + tag[1:]
+        if identity["geodata"].get("policy") == "fixed-mrs"
+        else "策星 Cexing " + tag
+    )
     remote = find_release(tag)
     if remote is not None:
         require(remote["tag_name"] == tag, "Wrong existing release")
@@ -828,7 +857,7 @@ def publish(folder):
             {
                 "tag_name": tag,
                 "target_commitish": sha,
-                "name": "策星 Cexing " + tag,
+                "name": release_title,
                 "draft": True,
                 "prerelease": False,
                 "body": (folder / "release-notes.md").read_text(),
@@ -849,7 +878,7 @@ def publish(folder):
                 "draft": False,
                 "prerelease": False,
                 "make_latest": "true",
-                "name": "策星 Cexing " + tag,
+                "name": release_title,
                 "body": (folder / "release-notes.md").read_text(),
             },
         )

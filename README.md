@@ -5,7 +5,7 @@
   <p>导入你自己的订阅，日常连接交给 Smart 自动选线，AI 服务按需单独锁出口。</p>
 
   <p>
-    <img src="design/brand/badges/harmonyos.svg" alt="HarmonyOS 6.0.2+ (API 22+)" />
+    <img src="design/brand/badges/harmonyos.svg" alt="HarmonyOS 原生" />
     <img src="design/brand/badges/arch.svg" alt="ARM64" />
     <img src="design/brand/badges/core.svg" alt="Mihomo Smart" />
     <img src="design/brand/badges/panel.svg" alt="Zashboard v3.31.0" />
@@ -26,31 +26,19 @@
 
 ## 简介
 
-策星是一款面向 HarmonyOS 6（API 22+）的原生代理客户端，围绕全天后台常驻、准确分流与原生体验设计。导入自己的 Clash / Mihomo 订阅即可启用：
+策星是为 HarmonyOS 打造的开源原生智能分流客户端。导入自己的 Clash / Mihomo 订阅，即可开启日常连接与独立 AI 出口。
 
-- **适合全天常驻**：针对 Wi-Fi 与蜂窝切换、长时间息屏与订阅更新等日常场景优化，减少切网后手动重连或假在线的困扰；异常中断时按策略恢复，用户主动断开则保持断开。
-- **Smart 自动分流，避免流量误走直连**：支持 URL、本地文件、剪贴板与扫码导入订阅，导入时仅保留可用节点与 `proxy-providers`，由内置 Mihomo Smart 统计策略搭配内置离线 `.mrs` 域名与 CN 双栈 IP 规则 统一接管国内外分流，无需维护复杂 YAML 或联网拉取规则；代理规则兜底拦截，防止异常时静默回落直连。
-- **AI 服务独立出口**：通用 AI 出口组覆盖 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务，默认自动选线，也支持固定节点或暂停；OpenAI、Claude、Gemini 可按服务单独固定节点。订阅更新后若固定节点失效，对应 AI 组会降级为 `REJECT` 并提示重新选择，避免静默切换地区或回落直连。
-- **原生鸿蒙体验与离线面板**：纯 ArkUI 实现，保留连接、订阅、设置三个核心入口，支持后台常驻通知与桌面卡片；需要查看实时连接、节点延迟、规则命中或日志时，可直接打开随包内置的离线 Zashboard 面板（基于 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard) `cexing-host` 分支，同步上游 v3.31.0）。
-- **本地存储与脱敏诊断**：订阅、节点与偏好均保存在本机私有沙箱，无遥测上报；「设置 → 诊断」可按需导出结构化支持包，自动脱敏订阅 URL、节点凭据、认证头与控制面令牌，详见 [隐私声明](docs/privacy.md)。
+- **智能分流与自动选线**：Mihomo Smart 自动选择日常线路，内置离线规则；支持链接、文件、剪贴板与扫码导入订阅。
+- **独立 AI 出口**：在连接页为 OpenAI、Claude、Gemini 单独固定节点，也可以交给 Smart 自动选择。
+- **内置 Zashboard**：查看实时流量、连接和节点延迟，切换节点、管理策略。面板随应用安装（[Zashboard v3.31.0](https://github.com/Starfie1d1272/zashboard)，`cexing-host` 分支）。
+- **原生连接体验**：在连接、订阅、设置三个入口完成日常操作；后台任务支持锁屏和退到后台时的连接，异常中断时可按你的设置尝试恢复。
+- **资料留在本机**：订阅与偏好保存在设备上，无遥测。需要排查时，可在「设置 → 诊断」导出脱敏记录。详见[隐私声明](docs/privacy.md)。
 
 ## 三步上手
 
-> **使用前须知**：策星仅提供开源代理客户端本体，**不内置、不提供也不推荐任何代理节点或订阅服务**，请自备合规的 Clash / Mihomo 订阅。当前阶段在 GitHub Releases 分发**未签名 ARM64 HAP**，需在本地签名后安装。
-
-1. **获取安装包**：前往本仓库右侧 **Releases** 页面下载最新 `entry-default-unsigned.hap` 与 `SHA256SUMS` 并核对摘要（或按 [构建指南](docs/how-to/build.md) 从源码自行编译）。
-2. **本地签名安装**：使用 HoKit 或华为官方调试签名工具签名后通过 HDC 安装至 HarmonyOS 6.0.2+（API 22+）ARM64 设备，详细步骤见 [签名与设备验证](docs/how-to/device.md)。
-3. **导入订阅并连接**：打开策星 → 在「订阅」页导入你自己的订阅链接 → 返回「连接」页开启系统 VPN 授权；如需为 AI 服务指定固定地区节点，直接在首页展开 AI 出口面板即可。
-
-## 支持范围与透明边界
-
-| 项目 | 说明 |
-|---|---|
-| **系统要求** | HarmonyOS 6.0.2+（API 22+），目标 API 26，ARM64 真机 |
-| **应用身份** | 包名 `com.starfie1d.cexing`，VPN 扩展 `CexingVpnAbility` |
-| **内核与策略** | 锁定 `vernesong/mihomo` Smart 统计模式（Smart 组禁用 LightGBM 与联网模型下载，不分发 `Model.bin`） |
-| **构建与开源合规** | 每个正式 Release 均附带完整 `cexing-sources.tar.gz` 对应源码包、依赖许可清单与 `SHA256SUMS` |
-| **诚实边界** | 不做“永不掉线、零泄漏、防封号、零耗电”等绝对化承诺；后台常驻表现受系统电池与网络策略影响，以真机实测为准 |
+1. **下载**：打开 [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest)，优先选择默认包 `entry-default-unsigned.hap`；若签名工具提示缺少计算任务权限，改用兼容包 `entry-no-acl-unsigned.hap`。可下载 `SHA256SUMS` 校验文件。
+2. **签装**：两个包都需要本地签名，可使用轻启·安装器、HoKit 或官方调试签名工具。两包选其一，覆盖升级使用与原安装相同的签名身份。详见[签名与安装指南](docs/how-to/device.md)。
+3. **连接**：在「订阅」中导入自己使用的订阅，返回「连接」并确认系统 VPN 授权。需要时可在连接页设置独立 AI 出口。
 
 ## 文档导航
 
@@ -68,16 +56,19 @@
 
 - 基于 [tom-cat-mao/clash-OpenHarmony](https://github.com/tom-cat-mao/clash-OpenHarmony) 演进，项目沿用 **[GPL-3.0](LICENSE)** 开源协议。
 - 核心数据面与面板生态感谢 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)、[vernesong/mihomo](https://github.com/vernesong/mihomo)、[Zashboard](https://github.com/Starfie1d1272/zashboard) 与 [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community)。
+- 分流基线与 AI 固定出口的处理参考了 [Mihomo Native](https://github.com/Starfie1d1272/mihomo-native)。
 - 全部第三方组件来源、固定提交与许可证全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 <details>
 <summary><strong>English Summary</strong></summary>
 
-**Cexing (策星)** is an open-source, native HarmonyOS (6.0.2+ / API 22+, ARM64) smart-routing proxy client built with ArkTS, a single-thread C++ NAPI worker (4 minimal C ABIs), and a Mihomo Smart core.
+**Cexing (策星)** is an open-source, native HarmonyOS client for smart routing. Bring your own Clash or Mihomo subscription.
 
-- **Bring-your-own subscription, Smart by default**: Keeps `proxies` and `proxy-providers` from standard Clash/Mihomo subscriptions and renders a unified statistical Smart routing profile with compiled-in offline `.mrs` domain and CN IPv4/IPv6 rules (no LightGBM model or runtime rule downloads).
-- **Dedicated AI egress**: A shared AI group covers ChatGPT/OpenAI, Claude, Gemini, and Copilot; OpenAI, Claude, and Gemini can also be pinned per service, with fail-safe `REJECT` degradation if a pinned node disappears.
-- **Offline Zashboard panel**: Bundled from `Starfie1d1272/zashboard` (`cexing-host`, based on v3.31.0) behind a loopback random Bearer Secret controller.
-- **Local-only & GPL-3.0**: No bundled nodes, no telemetry, structured redacted local diagnostics ([Privacy Notice](docs/privacy.md)). Unsigned ARM64 HAP builds and corresponding source archives are published in GitHub Releases.
+- **Smart routing:** Mihomo Smart selects routes for everyday traffic using built-in offline rules. Import a subscription by link, file, clipboard, or QR code.
+- **Separate routes for AI:** Pin a node for OpenAI, Claude, or Gemini, or let Smart pick one.
+- **Built-in Zashboard:** See live traffic, connections, and node latency. Switch nodes or manage routing policies from the panel.
+- **Background support:** Enable background operation and choose whether Cexing tries to reconnect after an unexpected interruption. Subscription data and preferences stay on your device. See the [privacy notice](docs/privacy.md).
+
+**Get started:** Download the recommended default HAP from [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest). If your signing tool reports that the required background-task permission is missing, choose the no-ACL HAP instead. Sign and install locally, then import your subscription and connect. Use the same signing identity for upgrades. See the [installation guide](docs/how-to/device.md).
 
 </details>

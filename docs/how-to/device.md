@@ -1,11 +1,11 @@
 # 签名与设备验证
 
-1.0 起提供同包名的两种未签名 HAP。签名 Profile 已获 `ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM` 授权时可选默认包；工具或 Profile 无法提供授权时选 `entry-no-acl-unsigned.hap`。同一设备不可同时安装两个变体，覆盖升级需使用同一签名身份。兼容包不保证深睡下通知或 VPN 存活，计算任务也不保证进程不被内存回收。
+策星支持 **HarmonyOS 6.0.2（API 22）及以上的 ARM64 设备**，应用包名为 `com.starfie1d.cexing`。
 
+1. 在 [GitHub Releases](https://github.com/Starfie1d1272/Cexing/releases/latest) 下载 `entry-default-unsigned.hap` 和 `SHA256SUMS`。默认包使用已获 `ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM` 授权的签名 Profile，可申请计算任务。若签名工具或 Profile 不支持这项受限权限，改用 `entry-no-acl-unsigned.hap` 兼容包。
+2. 核对下载摘要，在本地用轻启·安装器、HoKit 或华为调试签名工具签装。两种变体使用同一个包名，选装一种即可；覆盖升级要使用与原安装相同的签名身份。后台表现由系统调度，兼容包的实况窗在深睡或低流量时可能被系统撤销。
 
-先核对源码 SHA、HAP 摘要、包名和设备范围。正式应用身份为 `com.starfie1d.cexing`，最低支持 HarmonyOS 6.0.2 / API 22。
-
-使用官方工具链构建未签名包，再由本地匹配包名的 AGC Profile 签名。`scripts/sign-agc.sh` 默认读取工程内 `.signing/cexing-debug.{p12,cer,p7b}` 与 `CEXING_STORE_PW`（或私有 `store_pw`），私钥别名为 `cexing-debug`。签名材料不得入库；旧包名的 Profile 不能直接用于策星。也可使用用户已有 HoKit 签名流程。
+从源码构建的未签名包也需要用匹配包名的 AGC Profile 在本地签名。`scripts/sign-agc.sh` 默认读取工程内 `.signing/cexing-debug.{p12,cer,p7b}` 与 `CEXING_STORE_PW`（或私有 `store_pw`），私钥别名为 `cexing-debug`。签名材料不得入库；旧包名的 Profile 不能直接用于策星。
 
 通过 HDC 核对目标设备后，运行 `scripts/install.sh` 覆盖安装并启动。手机调试与 VPN 首次授权由用户确认。包名变更会使用独立沙箱，先保留旧应用并通过其导出功能迁移配置；禁止卸载或清除用户数据来绕过问题。
 
