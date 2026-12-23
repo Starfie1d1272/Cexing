@@ -14,7 +14,7 @@ import { ProxyNameParser } from '../lib/ProxyNameParser';
 import { Settings } from '../lib/Settings';
 import { TrafficLedger, TrafficSnapshot, formatBytes } from '../lib/TrafficLedger';
 import { AiEgressSheet } from './AiEgressSheet';
-import { BackgroundNotice } from './BackgroundNotice';
+import { LiveViewKeeper } from '../lib/LiveViewKeeper';
 import { AppRuntime } from '../lib/AppRuntime';
 import { NativeTheme as UI } from './NativeTheme';
 import { ProfileDetailBus } from './ProfilePage';
@@ -25,6 +25,7 @@ const MODE_LABELS: string[] = [
   UiText.get($r('app.string.mode_direct'))
 ];
 const MODE_VALUES: string[] = ['rule', 'global', 'direct'];
+let notificationGuideShown = false;
 
 
 @Component
@@ -69,6 +70,7 @@ export struct HomePage {
   private watcher: CoreApi.TrafficWatcher = new CoreApi.TrafficWatcher();
   private offTrafficLedger: (() => void) | null = null;
   private visible: boolean = false;
+  private notificationGuideChecked: boolean = false;
 
   private listener: (status: VpnStatus) => void = (status: VpnStatus) => {
     if ((status === VpnStatus.Connecting || status === VpnStatus.Connected) &&
@@ -83,6 +85,7 @@ export struct HomePage {
       this.refreshTraffic();
       if (status === VpnStatus.Connected) {
         this.refreshManagedStatus();
+        this.maybeShowNotificationGuide();
       }
       this.showStartFailure();
     }
@@ -113,6 +116,7 @@ export struct HomePage {
     this.refreshProfile();
     this.refreshTrafficSummary();
     this.refreshTraffic();
+    this.maybeShowNotificationGuide();
   }
 
   aboutToDisappear(): void {
@@ -158,6 +162,7 @@ export struct HomePage {
       this.refreshTrafficSummary();
     }
     this.refreshTraffic();
+    this.maybeShowNotificationGuide();
   }
 
   private onTabVisible(): void {
@@ -168,6 +173,45 @@ export struct HomePage {
       this.refreshTrafficSummary();
     }
     this.refreshTraffic();
+    this.maybeShowNotificationGuide();
+  }
+
+  private notificationGuideAvailable(): boolean {
+    return this.isPageActive() && VpnController.status === VpnStatus.Connected;
+  }
+
+  private async maybeShowNotificationGuide(): Promise<void> {
+    if (!this.notificationGuideAvailable() || this.notificationGuideChecked || notificationGuideShown) { return; }
+    this.notificationGuideChecked = true;
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      const settings = Settings.load(context);
+      if (!settings.keepAlive || settings.notificationGuideSeen) { return; }
+      const enabled = await LiveViewKeeper.notificationEnabled();
+      if (enabled === true) { return; }
+      if (enabled === null || !this.notificationGuideAvailable()) {
+        this.notificationGuideChecked = false;
+        return;
+      }
+      const latest = Settings.load(context);
+      if (!latest.keepAlive || latest.notificationGuideSeen || notificationGuideShown) { return; }
+      this.getUIContext().showAlertDialog({
+        title: UiText.get($r('app.string.background_notification_guide_title')),
+        message: UiText.get($r('app.string.background_notification_guide_message')),
+        primaryButton: { value: UiText.get($r('app.string.background_notification_later')), action: () => {} },
+        secondaryButton: {
+          value: UiText.get($r('app.string.background_notification_enable')),
+          action: () => {
+            if (this.notificationGuideAvailable() && Settings.load(context).keepAlive) {
+              LiveViewKeeper.requestNotificationPermission(context).catch(() => {});
+            }
+          }
+        }
+      });
+      notificationGuideShown = true;
+      latest.notificationGuideSeen = true;
+      Settings.save(context, latest, ['notificationGuideSeen']).catch(() => {});
+    } catch (_) { this.notificationGuideChecked = false; }
   }
 
   private refreshProfile(): void {
@@ -656,7 +700,6 @@ export struct HomePage {
         .width('100%').margin({ top: 16, bottom: 12 })
       Scroll() {
         Column({ space: 20 }) {
-          BackgroundNotice({ status: this.status, visible: this.rootVisible && this.currentVisibleTab === 0 })
           if (!this.hasProfile) {
             Column({ space: 18 }) {
               Text(UiText.get($r('app.string.home_import_profile'))).fontSize(36).fontWeight(FontWeight.Bold).fontColor(UI.ink)

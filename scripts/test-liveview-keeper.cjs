@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '../cexing/entry/src/main/et
 function fixture(options = {}) {
   const timers = new Map();
   let nextTimer = 1;
-  const calls = { start: 0, stop: 0, publish: 0, cancelNotification: 0, updateBackgroundRunning: 0 };
+  const calls = { start: 0, stop: 0, publish: 0, cancelNotification: 0, updateBackgroundRunning: 0, requestPermission: 0, notificationSettings: 0 };
   const requests = [];
   const events = {};
   const diagnostics = [];
@@ -47,7 +47,15 @@ function fixture(options = {}) {
       ContentType: { NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW: 1 },
       SlotType: { LIVE_VIEW: 2 },
       isNotificationEnabled: async () => options.notifications !== false,
-      openNotificationSettings: async () => { options.notifications = true; },
+      requestEnableNotification: async () => {
+        calls.requestPermission++;
+        if (options.denyPermission) throw { code: 1600004 };
+        options.notifications = true;
+      },
+      openNotificationSettingsWithResult: async () => {
+        calls.notificationSettings++;
+        options.notifications = true;
+      },
       publish: async request => { calls.publish++; requests.push(request); },
       cancel: async () => { calls.cancelNotification++; }
     } },
@@ -149,10 +157,18 @@ function fixture(options = {}) {
   assert.equal(await silent.keeper.start(silent.uiCtx), true);
   assert.equal(silent.keeper.state().mode, 'taskKeeping');
   assert.equal(silent.keeper.state().notification, 'disabled');
-  assert.equal(await silent.keeper.openNotificationSettings(silent.uiCtx), true);
-  assert.equal(silent.keeper.state().notification, 'ready');
+  assert.equal(await silent.keeper.requestNotificationPermission(silent.uiCtx), true);
+  assert.equal(silent.keeper.state().notification, 'ready', 'Re-read system permission immediately after first grant');
   assert.equal(silent.calls.start, 1);
   assert.equal(silent.calls.publish, 0);
+  const refused = fixture({ acl: true, notifications: false, denyPermission: true });
+  assert.equal(await refused.keeper.start(refused.uiCtx), true);
+  assert.equal(await refused.keeper.requestNotificationPermission(refused.uiCtx), false);
+  assert.equal(refused.keeper.state().notification, 'disabled');
+  assert.equal(refused.calls.notificationSettings, 0, 'Denial never sends user to system settings');
+  assert.equal(await refused.keeper.openNotificationSettings(refused.uiCtx), true);
+  assert.equal(refused.calls.notificationSettings, 1);
+  assert.equal(refused.keeper.state().notification, 'ready', 'Re-read after the settings window closes');
   const denied = fixture({ acl: true });
   denied.failNextStart({ code: 201 });
   assert.equal(await denied.keeper.start(denied.uiCtx), true);

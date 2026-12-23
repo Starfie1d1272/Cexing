@@ -333,6 +333,22 @@
       "value": "App notifications are turned off"
     },
     {
+      "name": "background_notification_guide_title",
+      "value": "Enable notifications"
+    },
+    {
+      "name": "background_notification_guide_message",
+      "value": "Notifications show when the VPN is active and help it keep running in the background. You can keep using the VPN and enable notifications later in Settings."
+    },
+    {
+      "name": "background_notification_later",
+      "value": "Later"
+    },
+    {
+      "name": "background_notification_enable",
+      "value": "Enable"
+    },
+    {
       "name": "background_notification_settings",
       "value": "Notification settings"
     },

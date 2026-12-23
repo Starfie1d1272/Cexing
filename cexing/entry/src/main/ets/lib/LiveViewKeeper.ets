@@ -178,28 +178,50 @@ export namespace LiveViewKeeper {
     });
   }
 
-  async function refreshSystemNotification(): Promise<void> {
-    const generation = workGeneration;
-    if (!taskKeeping || !isActive(generation)) { return; }
-    let observed: BackgroundNotificationState = 'unknown';
-    try {
-      const enabled = await notificationManager.isNotificationEnabled();
-      observed = !enabled ? 'disabled' : (notificationId >= 0 ? 'ready' : 'unknown');
-    } catch (_) {} // 系统通知不可读不等于未创建或授权被拒。
-    if (isActive(generation)) { report('active', observed); }
+  export async function notificationEnabled(): Promise<boolean | null> {
+    try { return await notificationManager.isNotificationEnabled(); }
+    catch (_) { return null; } // Unavailable is not a denial.
   }
 
-  /** Only called from the explicit settings action. Never reapply a running system task. */
+  async function refreshNotification(): Promise<boolean | null> {
+    const generation = workGeneration;
+    const enabled = await notificationEnabled();
+    if (!isActive(generation)) { return enabled; }
+    if (enabled === false) {
+      report('active', 'disabled');
+    } else if (taskKeeping) {
+      report('active', enabled === true && notificationId >= 0 ? 'ready' : 'unknown');
+    } else if (enabled === true && (notificationState === 'disabled' || notificationState === 'failed')) {
+      await publishNow(generation);
+    }
+    return enabled;
+  }
+
+  export async function requestNotificationPermission(context: common.UIAbilityContext): Promise<boolean> {
+    if (!foreground) { return false; }
+    if (await notificationEnabled() === false && foreground) {
+      try { await notificationManager.requestEnableNotification(context); }
+      catch (_) {} // Denial never opens settings on the user's behalf.
+    }
+    return await enqueue(refreshNotification) === true;
+  }
+
+  /** Only called from an explicit settings action; opening settings is not a grant. */
   export async function openNotificationSettings(context: common.UIAbilityContext): Promise<boolean> {
-    if (!foreground || notificationState !== 'disabled') { return false; }
+    if (!foreground) { return false; }
+    let opened = false;
     try {
-      await notificationManager.openNotificationSettings(context);
-      await enqueue(refreshSystemNotification);
-      return true;
+      if (typeof notificationManager.openNotificationSettingsWithResult === 'function') {
+        await notificationManager.openNotificationSettingsWithResult(context);
+      } else {
+        await notificationManager.openNotificationSettings(context);
+      }
+      opened = true;
     } catch (_) {
       Logger.warn(TAG, 'cannot open notification settings');
-      return false;
     }
+    await enqueue(refreshNotification);
+    return opened;
   }
 
   /** Explicit retry clears a user dismissal or authorization denial and retries the task. */
@@ -209,7 +231,7 @@ export namespace LiveViewKeeper {
     if (taskState === 'active') {
       await enqueue(async (): Promise<void> => {
         if (taskState !== 'active') { return; }
-        if (taskKeeping) { await refreshSystemNotification(); }
+        if (taskKeeping) { await refreshNotification(); }
         else { await publishNow(workGeneration); }
       });
       return notificationState === 'ready';
@@ -296,7 +318,7 @@ export namespace LiveViewKeeper {
         ' notificationId=' + notificationId + ' continuousTaskId=' + continuousTaskId);
       recordDiagnostic(ctx, 'task_start', 'success', taskKeeping ? 'taskKeeping' : 'dataTransfer');
       if (taskKeeping) {
-        await refreshSystemNotification();
+        await refreshNotification();
         return isActive(generation);
       }
       await publishNow(generation);
@@ -331,7 +353,7 @@ export namespace LiveViewKeeper {
       return;
     }
     if (taskState === 'active') {
-      if (taskKeeping) { enqueue(refreshSystemNotification).catch(() => {}); }
+      enqueue(refreshNotification).catch(() => {});
       return;
     }
     if (taskState === 'requesting') { return; }
@@ -473,7 +495,7 @@ export namespace LiveViewKeeper {
     Logger.info(TAG, 'task active id=' + info.id);
     recordDiagnostic(lastContext, 'task_resume', 'success', 'system_resumed');
     startUpdateTimer(workGeneration);
-    if (taskKeeping) { await refreshSystemNotification(); }
+    if (taskKeeping) { await refreshNotification(); }
     else { updateTick(workGeneration).catch(() => {}); }
   }
 
