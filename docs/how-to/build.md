@@ -32,6 +32,15 @@ bash scripts/build-hap.sh
 
 当前构建用锁定的 Mihomo 转换器复算并核对离线域名与 CN IPv4/IPv6 MRS（`core/rulecatalog`）；不打包旧 GeoIP 或 GeoSite 数据库。来源与许可见 `third_party/routing-rules/NOTICE.md`。
 
+仅在审查并更新固定规则输入后，从仓库根目录执行：
+
+```sh
+(cd core && go run ./rulecatalog/cmd/buildmrs .. --generate)
+(cd core && go run ./rulecatalog/cmd/buildmrs .. --verify)
+```
+
+一并审查源版本、许可、规则优先顺序和生成的 MRS 清单，再提交固定源与产物。日常构建会使用已锁定的 Go/Mihomo 重新核验，不自动从公网同步规则。旧 `scripts/prepare-geodata.sh` 仅保留给历史版本与旧发行复建。
+
 ## 回归与产物检查
 
 ```bash

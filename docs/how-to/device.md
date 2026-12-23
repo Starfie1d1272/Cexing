@@ -13,7 +13,7 @@
 
 策星采用纯 Smart 托管分流架构：导入任何 Clash/Mihomo 订阅（无论原配置是否包含规则或策略组）时，宿主仅保留可用代理节点（`proxies`）与 `proxy-providers`，由内核渲染器统一生成：
 
-- **日常代理组（Smart）**：使用 Mihomo `type: smart` 统计权重策略（Smart 组固定 `uselightgbm: false`、`collectdata: false`、`lgbm-auto-update: false`，不分发或加载 `Model.bin`），结合内置离线 `.mrs` 规则与 `geoip.metadb` 自动完成国内外分流与选线。
+- **日常代理组（Smart）**：使用 Mihomo `type: smart` 统计权重策略（Smart 组固定 `uselightgbm: false`、`collectdata: false`、`lgbm-auto-update: false`，不分发或加载 `Model.bin`），结合内置离线 `.mrs` 域名与 CN 双栈 IP 规则 自动完成国内外分流与选线。
 - **独立 AI 出口**：通用 AI 出口组覆盖 ChatGPT/OpenAI、Claude、Gemini、Copilot 等主流 AI 服务，支持默认自动选线、固定节点或暂停；OpenAI、Claude、Gemini 还可按服务单独固定节点，并通过规则兜底防止因节点失效而静默回落到直连。
 
 若订阅更新后原本固定的 AI 节点被移除，受影响的 AI 组会安全降级为 `REJECT` 并提示重新选择，不会阻断 VPN 冷启动或日常连接。

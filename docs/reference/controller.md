@@ -90,7 +90,7 @@ Controller 使用宿主同步 `net.Listen(tcp4,127.0.0.1:9090)` 和自有 Server
 
 首次默认分离概览，面板根路径进入概览；用户已关闭分离概览时保留原代理组入口。全球连接视图默认星空。沿上游 `useStorage` 默认值与路由实现，已有分离概览/星空偏好不覆盖。
 
-城市定位使用独立固定版本的 2026-10 DB-IP City Lite 数据，固定来源与摘要见 `third_party/city-geoip/source.json`，不替代内核路由用的 `geoip.metadb`。面板不内置城市库，也不自动下载：概览页在确认弹窗中由用户显式点击“下载数据库”后，才通过原生 `/ohos/geoip/download`（`confirmDownload: true`）下载并原子落盘；此前可“稍后下载”继续使用全球视图。已有数据时 `/ohos/geoip/status` 返回 `ready`，公网 IP 归属地只通过本机 `/ohos/geoip/lookup` 查询，不向外部接口上报访问记录。下载连接 DB-IP 会暴露当前出口 IP，由用户主动触发。确认弹窗提供中英文与不同根字号自适应布局；离线、下载失败或数据缺失时保持全球连接视图背景与其他连接功能可用，不把失败显示为已就绪。
+城市定位使用独立固定版本的 2026-10 DB-IP City Lite 数据，固定来源与摘要见 `third_party/city-geoip/source.json`，与内核路由使用的 CN IPv4/IPv6 `.mrs` 无关。面板不内置城市库，也不自动下载：概览页在确认弹窗中由用户显式点击“下载数据库”后，才通过原生 `/ohos/geoip/download`（`confirmDownload: true`）下载并原子落盘；此前可“稍后下载”继续使用全球视图。已有数据时 `/ohos/geoip/status` 返回 `ready`，公网 IP 归属地只通过本机 `/ohos/geoip/lookup` 查询，不向外部接口上报访问记录。下载连接 DB-IP 会暴露当前出口 IP，由用户主动触发。确认弹窗提供中英文与不同根字号自适应布局；离线、下载失败或数据缺失时保持全球连接视图背景与其他连接功能可用，不把失败显示为已就绪。
 
 [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) 使用 CC BY 4.0，要求数据来源署名及使用结果页面链接；许可与固定身份随包声明。
 
