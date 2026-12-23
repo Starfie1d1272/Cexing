@@ -39,7 +39,7 @@ function runtimeFixture() {
     './DiagnosticsService': { DiagnosticsService: diagnostics },
     './TrafficLedger': { TrafficLedger: { sample: async () => null } },
     './ConnectionCards': { ConnectionCards: { publish() {} } },
-    './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, start: async () => true, stop: async () => {}, ensure() {} } },
+    './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, setForeground() {}, start: async () => true, stop: async () => {}, ensure() {} } },
     './AutoUpdater': { AutoUpdater: { rebindContext() {}, start() {}, stop() {}, checkAndRun: async () => {} } },
     './Settings': { Settings: { load: () => ({ autoRestore: false, vpnWasConnected: false }) } },
     './ProfileStore': { ProfileStore: { getActiveFile: () => '' } },

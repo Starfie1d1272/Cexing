@@ -91,8 +91,7 @@ function fixture(options = {}) {
     },
     './Settings': { Settings: { load: () => settings } },
     './Logger': logger,
-    './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, ensure() {},
-      start: async () => { calls.backgroundStart++; return true; }, stop: async () => { calls.backgroundStop++; } } },
+    './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, setForeground() {}, ensure: () => { calls.backgroundStart++; }, stop: async () => { calls.backgroundStop++; } } },
     './AutoUpdater': { AutoUpdater: { rebindContext() {}, checkAndRun: async () => {},
       start: () => { calls.updatesStart++; }, stop: () => { calls.updatesStop++; } } }
   }, timers);
@@ -132,7 +131,9 @@ function fixture(options = {}) {
     await flush();
     assert.equal(f.VpnController.status, f.VpnStatus.Connected, 'Old Ability destruction must preserve fresh probe');
     assert.equal(ready, 1, 'Connected recovery must still complete runtime initialization');
-    assert.equal(f.calls.backgroundStart, 1);
+    assert.equal(f.calls.backgroundStart, 0, 'VPN recovery before onForeground cannot start a long task');
+    f.runtime.foreground();
+    assert.equal(f.calls.backgroundStart, 1, 'onForeground applies the long task for a recovered VPN');
     assert.equal(f.calls.updatesStart, 1);
     f.runtime.abilityDestroyed(fresh);
     assert.equal(f.VpnController.status, f.VpnStatus.Connected, 'Cancel recovery must not stop established VPN');
@@ -186,7 +187,7 @@ function fixture(options = {}) {
       './ManagedRouting': { ManagedRouting: { bindVpnState() {}, bindReconnect() {} } },
       './Settings': { Settings: { load: () => settings } },
       './Logger': { Logger: { info() {}, warn() {}, error() {} } },
-      './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, ensure() {}, start: async () => true, stop: async () => {} } },
+      './LiveViewKeeper': { LiveViewKeeper: { rebindContext() {}, setForeground() {}, ensure() {}, start: async () => true, stop: async () => {} } },
       './AutoUpdater': { AutoUpdater: { rebindContext() {}, checkAndRun: async () => {}, start() {}, stop() {} } }
     }, timers);
     runtime.AppRuntime.initialize({});

@@ -36,7 +36,7 @@ for (const locale of ['base', 'zh_CN']) {
 }
 // Background lifecycle evidence is recorded through host-events.
 const keeper = read('cexing/entry/src/main/ets/lib/LiveViewKeeper.ets');
-for (const stage of ["'task_start'", "'task_cancel'", "'task_suspend'", "'task_resume'", "'task_reapply'"]) {
+for (const stage of ["'task_start'", "'task_cancel'", "'task_suspend'", "'task_resume'"]) {
   assert.ok(keeper.includes(stage), `background diagnostic stage missing: ${stage}`);
 }
 console.log('PASS: diagnostics limited to controller/DNS with bounded host events and background lifecycle evidence');

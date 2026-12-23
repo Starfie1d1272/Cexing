@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # 构建 HAP(未签名) — 用法: bash scripts/build-hap.sh [release]
 set -e
+VARIANT="${VARIANT:-default}"
+case "$VARIANT" in
+  default|no-acl) export VARIANT ;;
+  *) echo "[build-hap] Unsupported variant: $VARIANT" >&2; exit 2 ;;
+esac
 source "$(dirname "$0")/env.sh"
 python3 "$REPO_ROOT/scripts/update-routing-rules.py" --verify --prepare-notices
 bash "$REPO_ROOT/scripts/ci/prepare-zashboard.sh"
@@ -22,6 +27,10 @@ if [ "$MODE" = "release" ]; then
 else
   hvigorw assembleHap --no-daemon
 fi
-echo "--- 产物 ---"
-ls -lh "$PROJECT_ROOT"/entry/build/default/outputs/default/*.hap
-python3 "$REPO_ROOT/scripts/zashboard-assets.py" verify "$PROJECT_ROOT/entry/build/default/outputs/default/entry-default-unsigned.hap"
+HAP="$PROJECT_ROOT/entry/build/default/outputs/default/entry-default-unsigned.hap"
+python3 "$REPO_ROOT/scripts/zashboard-assets.py" verify "$HAP"
+if [ "$VARIANT" = no-acl ]; then
+  mv "$HAP" "${HAP%entry-default-unsigned.hap}entry-no-acl-unsigned.hap"
+  HAP="${HAP%entry-default-unsigned.hap}entry-no-acl-unsigned.hap"
+fi
+ls -lh "$HAP"

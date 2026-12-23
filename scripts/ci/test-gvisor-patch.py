@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gVisor Fstat patch boundary: EPERM-only fallback and fail on drift."""
+"""gVisor Fstat patch boundary: EPERM/EACCES fallback and fail on drift."""
 
 from pathlib import Path
 import json
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as directory:
     expected = padding + original.replace(
         '\tif err := unix.Fstat(fd, &stat); err != nil {\n',
         '\tif err := unix.Fstat(fd, &stat); err != nil {\n'
-        "\t\tif err == unix.EPERM {\n"
+        "\t\tif err == unix.EPERM || err == unix.EACCES {\n"
         "\t\t\treturn false, nil // OHOS: VPN tun fd is not Fstat-able (musl/SELinux); treat as non-socket\n"
         "\t\t}\n",
     )
@@ -69,4 +69,4 @@ with tempfile.TemporaryDirectory() as directory:
     assert drift.returncode != 0, "unexpected patch drift was accepted"
 assert "core-patches.json" in prepare
 assert any(item["patch"] == "core/patches/gvisor-fstat-eperm.patch" for item in manifest["patches"])
-print("PASS: gVisor Fstat patch narrows fallback to EPERM and rejects drift")
+print("PASS: gVisor Fstat patch allows EPERM/EACCES and rejects drift")

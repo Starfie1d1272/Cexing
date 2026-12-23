@@ -362,8 +362,10 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
         return;
       }
       const msg = (e as Error).message ?? JSON.stringify(e);
-      const encoded = ConnectionFailures.encode(session, ConnectionFailures.classify(this.startupPhase, msg));
-      Logger.error(TAG, `startCore failed: ${this.startupPhase}`);
+      const failure = ConnectionFailures.classify(this.startupPhase, msg);
+      const encoded = ConnectionFailures.encode(session, failure);
+      const errno = msg.match(/\b(?:EPERM|EACCES|ENOENT|EBADF|EADDRINUSE|EINVAL)\b/)?.[0] ?? 'none';
+      Logger.error(TAG, `startCore failed: phase=${failure.phase} category=${failure.category} errno=${errno}`);
       this.writeLastError(encoded);
       await this.releaseCurrentInstance();
       if (!this.stopping) {

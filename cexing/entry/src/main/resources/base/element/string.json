@@ -321,6 +321,22 @@
       "value": "Background task unconfirmed"
     },
     {
+      "name": "background_task_keeping",
+      "value": "System computing task granted"
+    },
+    {
+      "name": "background_system_notification",
+      "value": "System notification assigned"
+    },
+    {
+      "name": "background_notification_disabled",
+      "value": "App notifications are turned off"
+    },
+    {
+      "name": "background_notification_settings",
+      "value": "Notification settings"
+    },
+    {
       "name": "background_notification_ready",
       "value": "Background notification published"
     },

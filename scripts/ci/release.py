@@ -20,6 +20,7 @@ API = "repos/" + REPO
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 HAP = "entry-default-unsigned.hap"
+HAP_NO_ACL = "entry-no-acl-unsigned.hap"
 
 BASE = {
     HAP,
@@ -265,15 +266,38 @@ def verify_geodata_materials(folder, identity):
             )
 
 
+def hap_assets(tag):
+    # The release controller can rebuild immutable pre-1.0 tags.
+    match = TAG.fullmatch(tag)
+    require(match is not None, "Invalid release tag")
+    return {HAP, HAP_NO_ACL} if int(match[1]) >= 1 else {HAP}
+
+
+def verify_haps(folder, tag, identity):
+    names = hap_assets(tag)
+    reported = identity.get("hapArtifacts", {HAP: identity["hapSha256"]})
+    require(
+        set(reported) == names and reported[HAP] == identity["hapSha256"],
+        "Wrong HAP variant identities",
+    )
+    for name in names:
+        require(
+            digest(folder / name) == reported[name],
+            "HAP differs from build report: " + name,
+        )
+    return reported
+
+
 def verify(folder, expected):
     require(folder.is_dir() and not folder.is_symlink(), "Missing release directory")
+    files = FILES | hap_assets(expected["tag"])
     paths = list(folder.iterdir())
     require(
         all(p.is_file() and not p.is_symlink() for p in paths),
         "Unexpected directory or symlink",
     )
     require(
-        {p.name for p in paths} == FILES | {"SHA256SUMS"}, "Unexpected release file set"
+        {p.name for p in paths} == files | {"SHA256SUMS"}, "Unexpected release file set"
     )
     hashes = {}
     for line in (folder / "SHA256SUMS").read_text().splitlines():
@@ -281,12 +305,12 @@ def verify(folder, expected):
         require(match is not None, "Malformed checksum line")
         sha, name = match.groups()
         require(
-            name in FILES and name not in hashes,
+            name in files and name not in hashes,
             "Unexpected or duplicate checksum filename",
         )
         require(digest(folder / name) == sha, "Asset digest mismatch: " + name)
         hashes[name] = sha
-    require(set(hashes) == FILES, "Incomplete checksums")
+    require(set(hashes) == files, "Incomplete checksums")
     identity = json.loads((folder / "build-identity.json").read_text())
     provenance = json.loads((folder / "release-provenance.json").read_text())
     version(expected["tag"], identity["app"])
@@ -296,7 +320,7 @@ def verify(folder, expected):
         identity["signed"] is False and identity["deviceValidated"] is False,
         "Expected unsigned unvalidated build",
     )
-    require(identity["hapSha256"] == hashes[HAP], "HAP differs from build report")
+    verify_haps(folder, expected["tag"], identity)
     require(
         provenance == {**expected, "signed": False, "deviceValidated": False},
         "Wrong controller/run/source identity",
@@ -477,11 +501,11 @@ def package():
         identity["signed"] is False and identity["deviceValidated"] is False,
         "Wrong Full signing/device state",
     )
-    require(digest(report / HAP) == identity["hapSha256"], "Wrong Full HAP bytes")
+    hap_hashes = verify_haps(report, tag, identity)
     target = pathlib.Path("cexing/dist/release")
     require(not target.exists(), "Release staging already exists")
     target.mkdir()
-    for name in BASE:
+    for name in BASE | hap_hashes.keys():
         shutil.copyfile(report / name, target / name)
     for name in ["GEOIP-CC-BY-SA-4.0.txt", "CHACHA20-LICENSE.txt"]:
         (target / name).write_bytes(
@@ -570,19 +594,25 @@ def package():
             target / "cexing-sources.tar.gz", "w:gz", compresslevel=1
         ) as archive:
             archive.add(sources, arcname="sources")
+    hap_notes = f"HAP SHA-256：`{identity['hapSha256']}`"
+    if HAP_NO_ACL in hap_hashes:
+        hap_notes = f"""- `{HAP}`：适用于签名 Profile 已获 `KEEP_BACKGROUND_RUNNING_SYSTEM` 授权的设备，可尝试计算任务模式；不保证深睡不断线或免于系统回收。SHA-256：`{hap_hashes[HAP]}`
+- `{HAP_NO_ACL}`：兼容包，不需要此受限 ACL；普通签名仍须满足平台要求，深睡或低流量时实况窗可能被系统撤销。SHA-256：`{hap_hashes[HAP_NO_ACL]}`
+
+两包包名相同，不可并存。覆盖升级前须确保应用签名身份一致。"""
     (target / "release-notes.md").write_text(f"""策星 Cexing {tag}
 
 ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identity["app"]["versionCode"]}。
 
-下载 `{HAP}` 与 `SHA256SUMS`，核对摘要后使用本地 HoKit 或官方工具签名安装。
+选择适用的 HAP 并下载 `SHA256SUMS`，核对摘要后使用本地签名工具安装。
 
-HAP SHA-256：`{identity["hapSha256"]}`
+{hap_notes}
 
 [GeoIP 来源与许可声明](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
 [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz)。
 源码提交 [{sha}](https://github.com/{REPO}/tree/{sha})，构建记录 [CI {expected["runId"]}](https://github.com/{REPO}/actions/runs/{expected["runId"]})。
 """)
-    checksums(target, FILES)
+    checksums(target, FILES | hap_hashes.keys())
     verify(target, expected)
     print("PASS: source/notice release bundle matches the clean tag build")
 

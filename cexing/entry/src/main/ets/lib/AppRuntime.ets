@@ -24,7 +24,7 @@ export namespace AppRuntime {
   let restoreGeneration: number = 0;
   let recoveryGeneration: number = -1;
   let healthTimer: number = -1;
-  let isForeground: boolean = true;
+  let isForeground: boolean = false;
   let checking: boolean = false;
   let contextDestroyed: boolean = false;
 
@@ -140,6 +140,9 @@ export namespace AppRuntime {
     releaseDiagnostics();
     context = ctx;
     contextDestroyed = false;
+    isForeground = false;
+    LiveViewKeeper.setForeground(false);
+    stopHealthTimer();
     try { DiagnosticsService.initialize(ctx).catch(() => {}); } catch (_) {}
     try { diagnosticsObserverOff = DiagnosticsService.observe(ctx); } catch (_) {}
     diagnosticsPhaseOff = VpnController.onPhase((event: VpnPhase) => {
@@ -228,7 +231,7 @@ export namespace AppRuntime {
       const session = VpnController.trafficSession();
       TrafficLedger.sample(ctx, session,
         (): boolean => VpnController.status === VpnStatus.Connected && VpnController.trafficSession() === session).catch(() => {});
-      LiveViewKeeper.start(ctx).catch(() => Logger.warn('runtime', 'background task start failed'));
+      if (isForeground) { LiveViewKeeper.ensure(ctx); }
       AutoUpdater.start(ctx);
       AutoUpdater.checkAndRun(ctx).catch(() => Logger.warn('runtime', 'subscription check failed'));
     } else if (status === VpnStatus.Disconnected && servicesStarted) {
@@ -274,11 +277,13 @@ export namespace AppRuntime {
 
   export function background(): void {
     isForeground = false;
+    LiveViewKeeper.setForeground(false);
     stopHealthTimer();
   }
 
   export function foreground(): void {
     isForeground = true;
+    LiveViewKeeper.setForeground(true);
     const ctx = context;
     if (ctx === null) { return; }
     LiveViewKeeper.ensure(ctx);
@@ -287,6 +292,10 @@ export namespace AppRuntime {
       checkSession();
     } else if (VpnController.status === VpnStatus.Disconnected && canAutoRecover(ctx)) {
       // 冻结期间错过定时回调时，回前台立即核实并恢复
+      if (restoreTimer >= 0) {
+        clearTimeout(restoreTimer);
+        restoreTimer = -1;
+      }
       const generation = restoreGeneration;
       VpnController.recover((alive: boolean) => {
         if (generation !== restoreGeneration || alive) { return; }
@@ -299,6 +308,7 @@ export namespace AppRuntime {
     // 旧 Ability 的迟到销毁不能撤销新 Ability 已安排的恢复。
     if (context === ctx) {
       contextDestroyed = true;
+      background();
       cancelRestore();
       if (VpnController.status === VpnStatus.Disconnected) {
         releaseDiagnostics();

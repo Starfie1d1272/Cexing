@@ -113,6 +113,18 @@ dns:
 	if code, _ := request("GET", "/ohos/session", "", ""); code != 401 {
 		t.Fatal("session endpoint bypassed authentication")
 	}
+	if code, _ := request("GET", "/ohos/probes/latency/github", "", ""); code != 401 {
+		t.Fatal("overview probe bypassed authentication")
+	}
+	if code, _ := request("GET", "/ohos/probes/latency/github", bearer, ""); code != 503 {
+		t.Fatal("overview probe must not run without an active session")
+	}
+	if code, _ := request("GET", "/ohos/probes/latency/github?url=http%3A%2F%2F127.0.0.1", bearer, ""); code != 400 {
+		t.Fatal("overview probe accepted caller-supplied URL")
+	}
+	if code, _ := request("GET", "/ohos/probes/ip/unknown", bearer, ""); code != 400 {
+		t.Fatal("overview probe accepted an unknown service")
+	}
 	if code, body := request("GET", "/ohos/session", bearer, ""); code != 200 || !strings.Contains(body, `"active":false`) || strings.Contains(body, `"session"`) {
 		t.Fatalf("session must be inactive before readiness: %s", body)
 	}

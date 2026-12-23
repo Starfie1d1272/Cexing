@@ -301,6 +301,22 @@
       "value": "后台任务尚未确认"
     },
     {
+      "name": "background_task_keeping",
+      "value": "已获系统计算任务"
+    },
+    {
+      "name": "background_system_notification",
+      "value": "已获系统普通通知"
+    },
+    {
+      "name": "background_notification_disabled",
+      "value": "应用通知已关闭"
+    },
+    {
+      "name": "background_notification_settings",
+      "value": "通知设置"
+    },
+    {
       "name": "background_notification_ready",
       "value": "后台通知已发布"
     },

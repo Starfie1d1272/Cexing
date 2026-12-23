@@ -23,6 +23,9 @@
       },
       {
         "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
+      },
+      {
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM"
       }
     ],
     "abilities": [
@@ -32,7 +35,7 @@
         "metadata": [{ "name": "ohos.ability.shortcuts", "resource": "$profile:shortcuts" }],
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "backgroundModes": ["dataTransfer"],
+        "backgroundModes": ["dataTransfer", "taskKeeping"],
         "icon": "$media:app_icon_layered",
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:app_icon_foreground",
