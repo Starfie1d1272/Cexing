@@ -1,5 +1,4 @@
 import { ZashboardAssets } from '../lib/ZashboardAssets';
-import { GeoDataAssets } from '../lib/GeoDataAssets';
 /*
  * CexingVpnAbility.ets - VPN 扩展能力（独立进程 :vpn）
  *
@@ -266,7 +265,6 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
 
       const filesDir = this.context.filesDir;
       this.startupPhase = 'assets';
-      await this.seedGeoData();
       // Static resource failure is recoverable; Controller credentials still fail closed.
       await ZashboardAssets.prepare(this.context);
       if (this.isCancelled(session)) {
@@ -374,12 +372,6 @@ export default class CexingVpnAbility extends VpnExtensionAbility {
           abilityName: 'CexingVpnAbility'
         }).catch(() => {});
       }
-    }
-  }
-
-  private async seedGeoData(): Promise<void> {
-    if (await GeoDataAssets.inspect(this.context) !== 'ready') {
-      await GeoDataAssets.restore(this.context, { cancelled: false });
     }
   }
 

@@ -46,7 +46,6 @@ for test in scripts/test-*.cjs; do node "$test"; done
 python3 scripts/ci/timed.py ohpm bash -c 'cd cexing && "$CLT_ROOT/ohpm/bin/ohpm" install'
 python3 scripts/ci/timed.py mihomo-smart bash scripts/build-core.sh
 (cd core && go mod verify)
-python3 scripts/ci/timed.py geoip bash scripts/prepare-geodata.sh
 python3 scripts/ci/timed.py napi-arkts-hap env VARIANT=default bash scripts/build-hap.sh
 HAP=cexing/entry/build/default/outputs/default/entry-default-unsigned.hap
 REPORT=cexing/dist/ci

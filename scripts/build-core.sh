@@ -99,6 +99,7 @@ ci_seed_go_download_cache
 ci_save_go_download_cache
 (cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/prepare-core-patches.py" "$PRIVATE_MODCACHE")
 (cd "$CORE_DIR" && python3 "$SCRIPT_DIR/ci/check-controller-contract.py")
+(cd "$CORE_DIR" && go run ./rulecatalog/cmd/buildmrs "$REPO_ROOT" --verify)
 
 # ---- 3. 交叉编译 ----
 echo "[build-core] compiling libmihomo.so (GOOS=android GOARCH=arm64, tags: netgo ohos cmfa with_gvisor)"

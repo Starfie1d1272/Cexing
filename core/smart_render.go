@@ -3,8 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -569,6 +567,20 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 			dnsEnabled: true,
 		},
 		{
+			id:         "google-cn",
+			ruleSet:    "cexing-google-cn",
+			target:     "DIRECT",
+			udpGuard:   false,
+			dnsEnabled: true,
+		},
+		{
+			id:         "youtube",
+			ruleSet:    "cexing-youtube",
+			target:     managedNormalGroup,
+			udpGuard:   true,
+			dnsEnabled: true,
+		},
+		{
 			id:         "claude",
 			ruleSet:    "cexing-anthropic",
 			classical:  ruleSpecs["cexing-anthropic"].Classical,
@@ -592,20 +604,7 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 			udpGuard:   true,
 			dnsEnabled: true,
 		},
-		{
-			id:         "google-cn",
-			ruleSet:    "cexing-google-cn",
-			target:     "DIRECT",
-			udpGuard:   false,
-			dnsEnabled: true,
-		},
-		{
-			id:         "youtube",
-			ruleSet:    "cexing-youtube",
-			target:     managedNormalGroup,
-			udpGuard:   true,
-			dnsEnabled: true,
-		},
+
 		{
 			id:         "cn",
 			ruleSet:    "cexing-cn",
@@ -655,11 +654,8 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 		}
 	}
 
-	// Only append GEOIP,CN when an offline GeoIP DB is present to avoid failing offline startup.
-	// Keep no-resolve so uncategorized overseas domains do not pay a synchronous proxy DoH RTT before MATCH.
-	if hasOfflineGeoIP(home) {
-		rules = append(rules, "GEOIP,CN,DIRECT,no-resolve")
-	}
+	// Fixed offline CN-only MRS mirrors the Native client rule without forcing a DNS lookup.
+	rules = append(rules, "RULE-SET,cexing-cn-ip,DIRECT,no-resolve")
 
 	// Final normal catch-all + non-bypassable UDP reject guard (prevents TCP-only nodes
 	// from causing Mihomo's rule loop to fall through to DIRECT).
@@ -701,10 +697,7 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 			"default-nameserver":      []string{"223.5.5.5", "119.29.29.29"},
 			"proxy-server-nameserver": directDoHPlain,
 			"direct-nameserver":       directDoH,
-			"nameserver": []string{
-				"https://1.1.1.1/dns-query#" + managedNormalGroup,
-				"https://1.0.0.1/dns-query#" + managedNormalGroup,
-			},
+			"nameserver":              directDoH,
 			"fake-ip-filter": []string{
 				"*.lan",
 				"*.local",
@@ -738,14 +731,6 @@ func renderSmartConfig(overlay map[string]any, opts ManagedOptions, home string)
 
 	status := ManagedStatus{Proxies: []string{}}
 	return rendered, dnsEntries, status, nil
-}
-
-func hasOfflineGeoIP(home string) bool {
-	if home == "" {
-		return false
-	}
-	info, err := os.Lstat(filepath.Join(home, "geoip.metadb"))
-	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
 func groupMemberNames(cfg *config.Config, name string) []string {

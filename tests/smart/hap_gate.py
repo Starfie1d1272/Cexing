@@ -23,7 +23,6 @@ with tempfile.TemporaryDirectory(prefix='smart-hap-negative-') as temporary:
                 elif case == 'fake112-empty' and name in [
                     'libs/arm64-v8a/libentry.so',
                     'libs/arm64-v8a/libc++_shared.so',
-                    'resources/rawfile/geodata/geoip.metadb',
                 ]:
                     data = b''
                 elif case == 'missing-export' and name == 'libs/arm64-v8a/libmihomo.so':
@@ -32,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='smart-hap-negative-') as temporary:
             if case == 'model':
                 out.writestr('resources/rawfile/Model.bin', b'invalid forbidden test fixture')
             elif case == 'extra-residue':
-                out.writestr('resources/rawfile/geodata-notices/COMPARISON.md', b'legacy GeoSite comparison residue')
+                out.writestr('resources/rawfile/geodata/geoip.metadb', b'legacy GeoIP database residue')
                 out.writestr('resources/rawfile/geodata-notices/categories.json', b'{"legacy": []}')
         for optimize in ['0', '1']:
             report = d / 'report'

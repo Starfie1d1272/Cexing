@@ -1,0 +1,11 @@
+[
+  "core/rulecatalog/cmd/buildmrs/main.go",
+  "core/rulecatalog/sources.go",
+  "core/rulecatalog/data/domains.json",
+  "third_party/routing-rules/LICENSE",
+  "third_party/routing-rules/source.json",
+  "third_party/routing-rules/NOTICE.md",
+  "third_party/geodata-candidate/inputs/cn4.txt.gz",
+  "third_party/geodata-candidate/inputs/cn6.txt.gz",
+  "third_party/geodata-candidate/inputs/gaoyifan-LICENSE"
+]

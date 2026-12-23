@@ -133,8 +133,97 @@ def checksums(folder, names):
     )
 
 
+def verify_mrs_materials(folder, identity):
+    prefix = "core/rulecatalog/data/mrs/"
+    metadata = identity["geodata"]
+    hashes = identity["inputs"]
+    manifest_path = prefix + "manifest.json"
+    source_path = "third_party/routing-rules/mrs-sources.json"
+    files = dict(metadata["rules"])
+    require(
+        set(files)
+        == {
+            "cexing-ai",
+            "cexing-anthropic",
+            "cexing-cn",
+            "cexing-cn-ip",
+            "cexing-gemini",
+            "cexing-google-cn",
+            "cexing-local-ip",
+            "cexing-openai",
+            "cexing-youtube",
+        },
+        "Unexpected offline MRS files",
+    )
+    for name in (HAP, HAP_NO_ACL):
+        with zipfile.ZipFile(folder / name) as hap:
+            manifest = hap.read("resources/rawfile/routing-rules/mrs-manifest.json")
+            inputs = hap.read("resources/rawfile/routing-rules/mrs-sources.json")
+            require(
+                hashlib.sha256(manifest).hexdigest()
+                == metadata["manifestSha256"]
+                == hashes[manifest_path]
+                and json.loads(manifest) == files,
+                "Packaged offline MRS manifest mismatch",
+            )
+            require(
+                hashlib.sha256(inputs).hexdigest() == hashes[source_path],
+                "Packaged offline sources mismatch",
+            )
+            require(
+                "resources/rawfile/geodata/geoip.metadb" not in hap.namelist(),
+                "Unexpected legacy GeoIP",
+            )
+            for name_in_hap, source in (
+                (
+                    "geodata-notices/licenses/gaoyifan-MIT.txt",
+                    "third_party/geodata-candidate/inputs/gaoyifan-LICENSE",
+                ),
+                ("routing-rules/LICENSE", "third_party/routing-rules/LICENSE"),
+                ("geodata-notices/NOTICE.md", "third_party/routing-rules/NOTICE.md"),
+            ):
+                data = hap.read("resources/rawfile/" + name_in_hap)
+                require(
+                    hashlib.sha256(data).hexdigest() == hashes[source],
+                    "Offline data notice differs: " + source,
+                )
+                if name_in_hap.endswith("NOTICE.md"):
+                    require(
+                        data in (folder / "SOURCE-NOTICES.md").read_bytes(),
+                        "Missing offline rules notice",
+                    )
+    with tarfile.open(folder / "cexing-sources.tar.gz", "r:gz") as bundle:
+        source = bundle.extractfile("sources/Cexing.tar.gz")
+        require(source is not None, "Missing core source archive")
+        with tarfile.open(fileobj=source, mode="r:gz") as archive:
+            for path in json.loads(inputs) + [source_path, manifest_path]:
+                require(path in hashes, "Unbound offline source: " + path)
+                stream = archive.extractfile(path)
+                require(
+                    stream is not None
+                    and hashlib.sha256(stream.read()).hexdigest() == hashes[path],
+                    "Wrong offline source bytes: " + path,
+                )
+            for name, binding in files.items():
+                path = prefix + name + ".mrs"
+                stream = archive.extractfile(path)
+                require(stream is not None, "Missing MRS source: " + name)
+                data = stream.read()
+                require(
+                    len(data) == binding["bytes"]
+                    and hashlib.sha256(data).hexdigest()
+                    == binding["sha256"]
+                    == hashes[path]
+                    == identity["coreBuild"]["inputs"][path],
+                    "Unbound MRS source: " + name,
+                )
+
+
 def verify_geodata_materials(folder, identity):
     geo = identity["geodata"]
+    if geo.get("policy") == "fixed-mrs":
+        return verify_mrs_materials(folder, identity)
+
     require(
         geo["expectedSha256"] == geo["downloadedSha256"],
         "GeoData expected and built identities differ",
@@ -528,7 +617,18 @@ def package():
     )
     notices = f"""# 对应源码与补充声明\n\n项目 GPL-3.0，无担保。cexing-sources.tar.gz 在同一 Release 免费提供：\n项目全部受跟踪源码、构建脚本和补丁（{sha}），实际链接 Go 模块的原始\n源码 ZIP/go.mod/版本元数据（Go Sum 与构建身份逐项匹配），以及锁定 Zashboard 源码。\n源码包另含本次固定输入生成的 geoip.dat，摘要与构建身份匹配；\n数据来源快照和转换脚本在 geodata-build 下。\n源码 ZIP 保留各组件许可；Go 标准运行库按本次工具链版本和附带 BSD 正文提供，\n官方下载 https://go.dev/dl/ 。按项目 docs/how-to/build.md、docs/how-to/zashboard.md 重建，\nAlpha 兼容、inbound-policy 与 gVisor 补丁由 prepare-core-patches.py 统一应用并记录身份；不宣称 HAP 逐字节可复现。\n发行控制脚本来自单独的 {controller}，也在源码包内；未改写 tag 或原构建报告。\n\nSmart 统计策略按上游项目 GPL 声明（统计组显式关闭 LightGBM 模型与联网下载，构建不包含 Model.bin）；\n项目补丁与完整 GPL 正文随包。Zashboard MIT、Fira Sans SIL OFL、纹理 CC BY\n归属和离线规则 MIT 正文保留在 HAP、锁定源码及第三方声明中。\nmetacubex/chacha 的 chacha/ 保留 Andreas Auernhammer 版权，补充 aead/chacha20\n的 MIT 正文（CHACHA20-LICENSE.txt）；fork 修改保留在精确模块源码。\nlibc++_shared.so 的 LLVM Apache-2.0 with LLVM Exceptions 与 native notices 随包。\n仅分发声明文本及所需运行库，不分发 SDK/NDK/工具、签名材料或用户配置。\nmodule-notices 中 graph-only 模块不在二进制实际链接列表。CI 的 distributionApproved\n等原值保留；来源清单和构建成功不是许可授权或法律认证。\n"""
     # Reuse the exact notice included in the HAP; preserve unresolved source limits.
-    notices += "\n" + pathlib.Path("third_party/geodata/NOTICE.md").read_text()
+    fixed_mrs = identity["geodata"].get("policy") == "fixed-mrs"
+    if fixed_mrs:
+        notices = notices.replace(
+            "源码包另含本次固定输入生成的 geoip.dat，摘要与构建身份匹配；\n数据来源快照和转换脚本在 geodata-build 下。",
+            "源码包包含固定 MRS、源码生成器、原始快照和各自许可；摘要与构建身份匹配。",
+        )
+    notice = (
+        "third_party/routing-rules/NOTICE.md"
+        if fixed_mrs
+        else "third_party/geodata/NOTICE.md"
+    )
+    notices += "\n" + pathlib.Path(notice).read_text()
     (target / "SOURCE-NOTICES.md").write_text(notices)
     with tempfile.TemporaryDirectory() as temp:
         temp = pathlib.Path(temp)
@@ -550,36 +650,37 @@ def package():
                 ]
             )
         )
-        geo = identity["geodata"]
-        source_inputs = pathlib.Path("cexing/dist/geodata-inputs")
-        geo_sources = sources / "geodata"
-        geo_sources.mkdir()
-        for name, expected_sha in [
-            ("geoip.dat", geo["geoipSource"]["sha256"]),
-        ]:
-            input_path = source_inputs / name
-            require(
-                input_path.is_file() and digest(input_path) == expected_sha,
-                "Wrong GeoData source input: " + name,
-            )
-            shutil.copyfile(input_path, geo_sources / name)
-        (geo_sources / "identity.json").write_text(json.dumps(geo, indent=2) + "\n")
-        for path in json.loads(
-            pathlib.Path("third_party/geodata/source-materials.json").read_text()
-        ):
-            source = pathlib.Path(path)
-            require(
-                not source.is_absolute()
-                and ".." not in source.parts
-                and source.is_file()
-                and digest(source) == identity["inputs"][path],
-                "Wrong GeoData build source: " + path,
-            )
-            destination = sources / "geodata-build" / source
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination)
+        if not fixed_mrs:
+            geo = identity["geodata"]
+            source_inputs = pathlib.Path("cexing/dist/geodata-inputs")
+            geo_sources = sources / "geodata"
+            geo_sources.mkdir()
+            for name, expected_sha in [
+                ("geoip.dat", geo["geoipSource"]["sha256"]),
+            ]:
+                input_path = source_inputs / name
+                require(
+                    input_path.is_file() and digest(input_path) == expected_sha,
+                    "Wrong GeoData source input: " + name,
+                )
+                shutil.copyfile(input_path, geo_sources / name)
+            (geo_sources / "identity.json").write_text(json.dumps(geo, indent=2) + "\n")
+            for path in json.loads(
+                pathlib.Path("third_party/geodata/source-materials.json").read_text()
+            ):
+                source = pathlib.Path(path)
+                require(
+                    not source.is_absolute()
+                    and ".." not in source.parts
+                    and source.is_file()
+                    and digest(source) == identity["inputs"][path],
+                    "Wrong GeoData build source: " + path,
+                )
+                destination = sources / "geodata-build" / source
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, destination)
+            tool_module_sources(temp)
         module_sources(identity, temp)
-        tool_module_sources(temp)
         z = json.loads(pathlib.Path("third_party/zashboard/source.json").read_text())
         require(
             z["repository"] == "https://github.com/Starfie1d1272/zashboard"

@@ -318,19 +318,19 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
             "tracked raw resource",
             file.read_bytes(),
         )
-    geoip_raw = raw / "geodata/geoip.metadb"
-    require(geoip_raw.is_file(), "fixed GeoIP raw resource missing")
+    rule_manifest_path = "core/rulecatalog/data/mrs/manifest.json"
+    rule_manifest_bytes = (root / rule_manifest_path).read_bytes()
+    notice_dir = "resources/rawfile/geodata-notices/"
     expect_raw(
-        "resources/rawfile/geodata/geoip.metadb", "fixed GeoIP", geoip_raw.read_bytes()
+        notice_dir + "NOTICE.md",
+        "offline GeoData notice",
+        (root / "third_party/routing-rules/NOTICE.md").read_bytes(),
     )
-    for file in sorted((root / "third_party/geodata").rglob("*")):
-        if file.is_file():
-            expect_raw(
-                "resources/rawfile/geodata-notices/"
-                + file.relative_to(root / "third_party/geodata").as_posix(),
-                "bundled GeoData notice",
-                file.read_bytes(),
-            )
+    expect_raw(
+        notice_dir + "licenses/gaoyifan-MIT.txt",
+        "CN input license",
+        (root / "third_party/geodata-candidate/inputs/gaoyifan-LICENSE").read_bytes(),
+    )
     for file in sorted((root / "third_party/routing-rules").rglob("*")):
         if file.is_file():
             expect_raw(
@@ -339,6 +339,11 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
                 "bundled routing rule notice",
                 file.read_bytes(),
             )
+    expect_raw(
+        "resources/rawfile/routing-rules/mrs-manifest.json",
+        "offline MRS manifest",
+        rule_manifest_bytes,
+    )
     zashboard_manifest_bytes = (
         root / "third_party/zashboard/manifest.json"
     ).read_bytes()
@@ -393,20 +398,25 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
     )
     for name, (label, data) in sorted(expected_raw.items()):
         require(archive.read(name) == data, label + ": " + name)
-    geodata = json.loads((root / "cexing/dist/geodata-identity.json").read_text())
-    require(geodata["policy"] == "fixed-source", "GeoIP fixed selection policy")
-    digest = sha(archive.read("resources/rawfile/geodata/geoip.metadb"))
-    require(
-        digest == geodata["expectedSha256"] == geodata["downloadedSha256"],
-        "GeoIP upstream/actual/package identity",
-    )
-    inputs = root / "cexing/dist/geodata-inputs"
-    ip_source = (inputs / "geoip.dat").read_bytes()
-    require(
-        len(ip_source) == geodata["geoipSource"]["bytes"]
-        and sha(ip_source) == geodata["geoipSource"]["sha256"],
-        "GeoIP source input identity",
-    )
+    rule_assets = json.loads(rule_manifest_bytes)
+    require(len(rule_assets) == 9, "Incomplete fixed offline rule set")
+    for name, asset in rule_assets.items():
+        path = "core/rulecatalog/data/mrs/" + name + ".mrs"
+        data = (root / path).read_bytes()
+        require(
+            len(data) == asset["bytes"] and sha(data) == asset["sha256"],
+            "Malformed fixed MRS: " + name,
+        )
+        require(
+            core_record["inputs"].get(path) == asset["sha256"],
+            "Unbound offline core input: " + name,
+        )
+    geodata = {
+        "policy": "fixed-mrs",
+        "manifestSha256": sha(rule_manifest_bytes),
+        "rules": rule_assets,
+    }
+
 report.mkdir(parents=True, exist_ok=True)
 identity = {
     "schemaVersion": 1,
@@ -433,14 +443,14 @@ identity = {
     "inputs": {
         file: sha((root / file).read_bytes())
         for file in json.loads(
-            (root / "third_party/geodata/source-materials.json").read_text()
+            (root / "third_party/routing-rules/mrs-sources.json").read_text()
         )
         + patch_manifest["fixedInputs"]
         + [item["patch"] for item in patch_manifest["patches"]]
         + [
             patch_manifest_path,
-            "scripts/prepare-geodata.sh",
             "scripts/build-hap.sh",
+            "scripts/build-core.sh",
             "scripts/env.sh",
             "cexing/entry/oh-package-lock.json5",
             "scripts/ci/package-lock.json",
@@ -448,8 +458,7 @@ identity = {
             "scripts/ci/sdk-download.json",
             "scripts/ci/setup-clt.py",
             "scripts/ci/go-download-cache.sh",
-            "scripts/ci/prepare-geodata.py",
-            "third_party/geodata/source-materials.json",
+            "third_party/routing-rules/mrs-sources.json",
             "scripts/ci/hvigor-wrapper/package-lock.json",
             ".github/workflows/full.yml",
         ]

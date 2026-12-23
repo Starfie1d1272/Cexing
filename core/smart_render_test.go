@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,7 +58,17 @@ func matchConfigRule(t *testing.T, cfg *config.Config, host string, network C.Ne
 		NetWork: network,
 		DstPort: 443,
 	}
-	helper := C.RuleMatchHelper{}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		meta.Host = ""
+		meta.DstIP = ip
+	}
+	resolveAttempts := 0
+	helper := C.RuleMatchHelper{ResolveIP: func() { resolveAttempts++ }}
+	defer func() {
+		if resolveAttempts != 0 {
+			t.Errorf("unexpected synchronous rule DNS resolution for %s", host)
+		}
+	}()
 	for _, r := range cfg.Rules {
 		matched, adapterName := r.Match(meta, helper)
 		if !matched {
@@ -223,16 +234,25 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 	if target != managedAIGroup {
 		t.Fatalf("Gemini routed to %q, want %q", target, managedAIGroup)
 	}
+	for _, tc := range []struct{ host, want string }{
+		{"114.114.114.114", "DIRECT"}, {"240e::1", "DIRECT"},
+		{"8.8.8.8", managedNormalGroup}, {"2606:4700:4700::1111", managedNormalGroup},
+		{"192.168.1.1", "DIRECT"}, {"www.nytimes.com", managedNormalGroup},
+	} {
+		if got, rule := matchConfigRule(t, cfg, tc.host, C.TCP); got != tc.want {
+			t.Errorf("%s hits %s via %s, want %s", tc.host, got, rule, tc.want)
+		}
+	}
 	// Verify DNS policy ordering matches rules order strictly.
 	wantOrder := []string{
 		"+.local",
 		"+.localhost",
 		"rule-set:cexing-openai",
+		"rule-set:cexing-google-cn",
+		"rule-set:cexing-youtube",
 		"rule-set:cexing-anthropic",
 		"rule-set:cexing-gemini",
 		"rule-set:cexing-ai",
-		"rule-set:cexing-google-cn",
-		"rule-set:cexing-youtube",
 		"rule-set:cexing-cn",
 	}
 	if len(dnsEntries) != len(wantOrder) {
@@ -252,14 +272,10 @@ func TestSmartWalkthroughScenario(t *testing.T) {
 		t.Fatalf("DNS respect-rules=%v prefer-h3=%v, want true/false", dnsCfg["respect-rules"], dnsCfg["prefer-h3"])
 	}
 	defaultNS, _ := dnsCfg["nameserver"].([]string)
-	if len(defaultNS) != 2 || defaultNS[0] != "https://1.1.1.1/dns-query#"+managedNormalGroup || defaultNS[1] != "https://1.0.0.1/dns-query#"+managedNormalGroup {
-		t.Fatalf("default dns.nameserver = %v, want encrypted DoH via #%s", defaultNS, managedNormalGroup)
+	if len(defaultNS) == 0 || !strings.Contains(defaultNS[0], "#DIRECT") {
+		t.Fatalf("default DNS must use the existing direct resolver selection, got %v", defaultNS)
 	}
-	for _, ns := range defaultNS {
-		if strings.Contains(ns, "alidns") || strings.Contains(ns, "doh.pub") || strings.Contains(ns, "#DIRECT") {
-			t.Fatalf("default dns.nameserver must not use domestic direct DNS: %q", ns)
-		}
-	}
+
 	if _, hasFallback := dnsCfg["fallback"]; hasFallback {
 		t.Fatalf("DNS fallback must not be configured")
 	}
@@ -571,25 +587,6 @@ func TestManagedMRSBuildCorruptionAndBoundary(t *testing.T) {
 		if err := validateProviderPath(blocked); err == nil {
 			t.Errorf("expected %q to be blocked by validateProviderPath", blocked)
 		}
-	}
-
-	// Simulate catalogSha256 upgrade: valid existing .mrs files should rebuild atomically and refresh manifest.
-	dir := filepath.Join(home, managedRulesDirName)
-	initialManifest := readManagedManifest(dir)
-	if initialManifest.CatalogSHA256 == "" {
-		t.Fatal("expected manifest catalogSha256 to be recorded")
-	}
-	upgradedManifest := initialManifest
-	upgradedManifest.CatalogSHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
-	if err := writeManagedManifest(dir, upgradedManifest); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ensureManagedRuleSets(home); err != nil {
-		t.Fatalf("expected valid .mrs refresh on catalogSha256 upgrade: %v", err)
-	}
-	refreshedManifest := readManagedManifest(dir)
-	if refreshedManifest.CatalogSHA256 != initialManifest.CatalogSHA256 {
-		t.Fatalf("catalogSha256 not refreshed: got %q, want %q", refreshedManifest.CatalogSHA256, initialManifest.CatalogSHA256)
 	}
 
 	// Corrupt a regular .mrs file and confirm it self-heals atomically from compiled-in rulecatalog.

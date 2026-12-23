@@ -9,15 +9,14 @@ esac
 source "$(dirname "$0")/env.sh"
 python3 "$REPO_ROOT/scripts/update-routing-rules.py" --verify --prepare-notices
 bash "$REPO_ROOT/scripts/ci/prepare-zashboard.sh"
-[ -f "$PROJECT_ROOT/entry/src/main/resources/rawfile/geodata/geoip.metadb" ] || {
-  echo '[build-hap] Missing GeoIP snapshot; run bash scripts/prepare-geodata.sh first' >&2
-  exit 1
-}
-# GeoData notices and license texts are part of the HAP; rebuild from current sources each build.
-GEODATA_NOTICES="$PROJECT_ROOT/entry/src/main/resources/rawfile/geodata-notices"
-rm -rf "$GEODATA_NOTICES"
-mkdir -p "$GEODATA_NOTICES"
-cp -R "$REPO_ROOT/third_party/geodata/." "$GEODATA_NOTICES/"
+RAW="$PROJECT_ROOT/entry/src/main/resources/rawfile"
+# Old ignored payload from pre-MRS builds is not an input to this candidate.
+rm -f "$RAW/geodata/geoip.metadb"
+rm -rf "$RAW/geodata-notices"
+mkdir -p "$RAW/geodata-notices/licenses"
+cp "$REPO_ROOT/third_party/geodata-candidate/inputs/gaoyifan-LICENSE" "$RAW/geodata-notices/licenses/gaoyifan-MIT.txt"
+cp "$REPO_ROOT/third_party/routing-rules/NOTICE.md" "$RAW/geodata-notices/NOTICE.md"
+
 cd "$PROJECT_ROOT"
 # This entry owns the single required clean for both direct builds and Full.
 python3 "$REPO_ROOT/scripts/ci/timed.py" hvigor-clean hvigorw clean --no-daemon
