@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"core/rulecatalog"
 
@@ -33,117 +32,8 @@ type managedRuleSetSpec struct {
 }
 
 type managedRuleSetManifest struct {
-	Version       int               `json:"version"`
-	CatalogSHA256 string            `json:"catalogSha256,omitempty"`
-	Files         map[string]string `json:"files"` // fileName -> hex sha256
-}
-
-// Offline minimal LAN/private IPv4 & IPv6 CIDRs compiled to MRS ipcidr.
-var managedLocalIPCIDRs = []string{
-	"0.0.0.0/8",
-	"10.0.0.0/8",
-	"100.64.0.0/10",
-	"127.0.0.0/8",
-	"169.254.0.0/16",
-	"172.16.0.0/12",
-	"192.0.0.0/24",
-	"192.0.2.0/24",
-	"192.88.99.0/24",
-	"192.168.0.0/16",
-	"198.18.0.0/15",
-	"198.51.100.0/24",
-	"203.0.113.0/24",
-	"224.0.0.0/4",
-	"240.0.0.0/4",
-	"255.255.255.255/32",
-	"::1/128",
-	"fc00::/7",
-	"fe80::/10",
-	"ff00::/8",
-}
-
-// Offline minimal Google CN domains so Google CN direct routing works without remote geosite data.
-var managedGoogleCNDomains = []string{
-	"services.googleapis.cn",
-	"xn--ngstr-lra8j.com",
-	"googleapis.cn",
-	"gstatic.cn",
-	"gvt1-cn.com",
-	"gvt2-cn.com",
-	"gvt3-cn.com",
-	"google.cn",
-	"googlecnapps.cn",
-	"googleapps-cn.com",
-	"google-analytics-cn.com",
-	"googletagmanager-cn.com",
-	"recaptcha-cn.net",
-}
-
-// Offline minimal YouTube domains so YouTube stays on normal egress before broad Google rules.
-var managedYouTubeDomains = []string{
-	"youtube.com",
-	"youtu.be",
-	"ytimg.com",
-	"googlevideo.com",
-	"ggpht.com",
-	"youtube-nocookie.com",
-	"youtubei.googleapis.com",
-	"yt3.ggpht.com",
-}
-
-// splitCatalogRules partitions rulecatalog entries into MRS domain expressions
-// and residual classical rules that MRS cannot encode (e.g. DOMAIN-REGEX).
-func splitCatalogRules(entries []string) (mrsDomains []string, classical []string) {
-	seen := map[string]bool{}
-	for _, entry := range entries {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		kind, payload, ok := strings.Cut(entry, ",")
-		if !ok {
-			continue
-		}
-		payload = strings.TrimSpace(payload)
-		if payload == "" {
-			continue
-		}
-		switch kind {
-		case "DOMAIN":
-			if !strings.ContainsRune(payload, '/') && !seen[payload] {
-				seen[payload] = true
-				mrsDomains = append(mrsDomains, payload)
-			}
-		case "DOMAIN-SUFFIX":
-			d := "+." + strings.TrimPrefix(payload, ".")
-			if !strings.ContainsRune(payload, '/') && !seen[d] {
-				seen[d] = true
-				mrsDomains = append(mrsDomains, d)
-			}
-		case "DOMAIN-REGEX", "DOMAIN-KEYWORD":
-			classical = append(classical, entry)
-		default:
-			classical = append(classical, entry)
-		}
-	}
-	return mrsDomains, classical
-}
-
-// compileMRSBytes compiles text domain or ipcidr lines into a native Mihomo MRSv1 binary.
-func compileMRSBytes(lines []string, behavior P.RuleBehavior) ([]byte, error) {
-	if len(lines) == 0 {
-		return nil, errors.New("mrs: empty rule list")
-	}
-	text := strings.Join(lines, "\n") + "\n"
-	var buf bytes.Buffer
-	if err := RP.ConvertToMrs([]byte(text), behavior, P.TextRule, &buf); err != nil {
-		return nil, fmt.Errorf("mrs: compile failed: %w", err)
-	}
-	data := buf.Bytes()
-	if _, err := verifyMRSBytes(data, behavior); err != nil {
-		return nil, err
-	}
-	return data, nil
+	Version int               `json:"version"`
+	Files   map[string]string `json:"files"` // fileName -> hex sha256
 }
 
 // verifyMRSBytes validates the real MRSv1 binary header, behavior byte, entry count,
@@ -283,9 +173,9 @@ func writeManagedManifest(dir string, m managedRuleSetManifest) error {
 	return writeFileAtomic(filepath.Join(dir, managedRulesManifestFile), data, 0o600)
 }
 
-// ensureManagedRuleSets builds missing offline .mrs files from pinned rulecatalog
-// MIT data and verifies existing .mrs files on disk. Regular files with bad
-// checksums/catalog mismatch self-heal atomically; unsafe file types (symlinks,
+// ensureManagedRuleSets installs the fixed upstream offline assets and verifies
+// existing .mrs files on disk. Checksums are compared to the embedded pin;
+// bad regular files self-heal atomically; unsafe file types (symlinks,
 // non-regular files, unreadable paths) fail closed.
 func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 	if home == "" {
@@ -298,153 +188,52 @@ func ensureManagedRuleSets(home string) (map[string]managedRuleSetSpec, error) {
 	manifest := readManagedManifest(dir)
 	manifestDirty := false
 
-	type buildDef struct {
-		name      string
-		fileName  string
-		behavior  P.RuleBehavior
-		lines     []string
-		classical []string
+	artifacts, err := rulecatalog.FixedArtifacts()
+	if err != nil {
+		return nil, errors.New("mrs: invalid offline artifact manifest")
 	}
-
-	openaiMRS, openaiClassical := splitCatalogRules(rulecatalog.Rules("openai"))
-	anthropicMRS, anthropicClassical := splitCatalogRules(rulecatalog.Rules("anthropic"))
-	geminiMRS, geminiClassical := splitCatalogRules(rulecatalog.Rules("google-deepmind"))
-	aiMRS, aiClassical := splitCatalogRules(rulecatalog.Rules("category-ai-!cn"))
-	cnMRS, cnClassical := splitCatalogRules(rulecatalog.Rules("cn"))
-
-	defs := []buildDef{
-		{
-			name:     "cexing-local-ip",
-			fileName: "cexing-local-ip.mrs",
-			behavior: P.IPCIDR,
-			lines:    managedLocalIPCIDRs,
-		},
-		{
-			name:      "cexing-openai",
-			fileName:  "cexing-openai.mrs",
-			behavior:  P.Domain,
-			lines:     openaiMRS,
-			classical: openaiClassical,
-		},
-		{
-			name:      "cexing-anthropic",
-			fileName:  "cexing-anthropic.mrs",
-			behavior:  P.Domain,
-			lines:     anthropicMRS,
-			classical: anthropicClassical,
-		},
-		{
-			name:      "cexing-gemini",
-			fileName:  "cexing-gemini.mrs",
-			behavior:  P.Domain,
-			lines:     geminiMRS,
-			classical: geminiClassical,
-		},
-		{
-			name:      "cexing-ai",
-			fileName:  "cexing-ai.mrs",
-			behavior:  P.Domain,
-			lines:     aiMRS,
-			classical: aiClassical,
-		},
-		{
-			name:     "cexing-google-cn",
-			fileName: "cexing-google-cn.mrs",
-			behavior: P.Domain,
-			lines:    prefixDomains(managedGoogleCNDomains),
-		},
-		{
-			name:     "cexing-youtube",
-			fileName: "cexing-youtube.mrs",
-			behavior: P.Domain,
-			lines:    prefixDomains(managedYouTubeDomains),
-		},
-		{
-			name:      "cexing-cn",
-			fileName:  "cexing-cn.mrs",
-			behavior:  P.Domain,
-			lines:     cnMRS,
-			classical: cnClassical,
-		},
-	}
-
-	catalogHash := sha256.New()
-	for _, def := range defs {
-		_, _ = fmt.Fprintf(catalogHash, "%s\x00%d\x00", def.name, def.behavior.Byte())
-		for _, line := range def.lines {
-			_, _ = io.WriteString(catalogHash, line)
-			_, _ = catalogHash.Write([]byte{'\n'})
+	specs := make(map[string]managedRuleSetSpec, len(artifacts))
+	for name, artifact := range artifacts {
+		behavior := P.Domain
+		if artifact.Behavior == P.IPCIDR.String() {
+			behavior = P.IPCIDR
 		}
-		_, _ = catalogHash.Write([]byte{0})
-		for _, cr := range def.classical {
-			_, _ = io.WriteString(catalogHash, cr)
-			_, _ = catalogHash.Write([]byte{'\n'})
-		}
-		_, _ = catalogHash.Write([]byte{0, 0})
-	}
-	currentCatalogSHA := hex.EncodeToString(catalogHash.Sum(nil))
-	catalogChanged := manifest.CatalogSHA256 != currentCatalogSHA
-
-	specs := make(map[string]managedRuleSetSpec, len(defs))
-	for _, def := range defs {
-		fullPath := filepath.Join(dir, def.fileName)
+		fileName := name + ".mrs"
+		fullPath := filepath.Join(dir, fileName)
 		if info, statErr := os.Lstat(fullPath); statErr == nil {
-			// Refuse symlinks or non-regular files to preserve sandbox filesystem boundary.
-			if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-				return nil, fmt.Errorf("managed ruleset %s unsafe file type", def.name)
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("managed ruleset %s unsafe file type", name)
 			}
-			expectedSHA := manifest.Files[def.fileName]
-			_, verifyErr := verifyMRSFile(fullPath, def.behavior, expectedSHA)
-			if verifyErr != nil || catalogChanged {
-				// Self-heal corrupted/truncated .mrs files or catalog upgrades from trusted compiled-in rulecatalog.
-				data, err := compileMRSBytes(def.lines, def.behavior)
-				if err != nil {
-					return nil, fmt.Errorf("managed ruleset %s rebuild failed: %w", def.name, err)
-				}
-				if err := writeFileAtomic(fullPath, data, 0o600); err != nil {
-					return nil, fmt.Errorf("managed ruleset %s write failed: %w", def.name, err)
-				}
-				manifest.Files[def.fileName] = sha256Hex(data)
-				manifestDirty = true
-			}
-		} else if os.IsNotExist(statErr) {
-			data, err := compileMRSBytes(def.lines, def.behavior)
+		} else if !os.IsNotExist(statErr) {
+			return nil, fmt.Errorf("managed ruleset %s unavailable", name)
+		}
+		if _, err := verifyMRSFile(fullPath, behavior, artifact.SHA256); err != nil {
+			data, err := rulecatalog.FixedMRSBytes(name, artifact)
 			if err != nil {
-				return nil, fmt.Errorf("managed ruleset %s build failed: %w", def.name, err)
+				return nil, err
+			}
+			if _, err := verifyMRSBytes(data, behavior); err != nil {
+				return nil, fmt.Errorf("invalid embedded managed ruleset %s: %w", name, err)
 			}
 			if err := writeFileAtomic(fullPath, data, 0o600); err != nil {
-				return nil, fmt.Errorf("managed ruleset %s write failed: %w", def.name, err)
+				return nil, fmt.Errorf("managed ruleset %s write failed: %w", name, err)
 			}
-			manifest.Files[def.fileName] = sha256Hex(data)
+		}
+		if manifest.Files[fileName] != artifact.SHA256 {
+			manifest.Files[fileName] = artifact.SHA256
 			manifestDirty = true
-		} else {
-			return nil, fmt.Errorf("managed ruleset %s unavailable", def.name)
 		}
-		specs[def.name] = managedRuleSetSpec{
-			Behavior:  def.behavior,
-			Path:      filepath.ToSlash(filepath.Join(managedRulesDirName, def.fileName)),
-			Classical: def.classical,
+		specs[name] = managedRuleSetSpec{
+			Behavior:  behavior,
+			Path:      filepath.ToSlash(filepath.Join(managedRulesDirName, fileName)),
+			Classical: artifact.Classical,
 		}
 	}
-	if catalogChanged {
-		manifest.CatalogSHA256 = currentCatalogSHA
-		manifestDirty = true
-	}
+
 	if manifestDirty {
 		if err := writeManagedManifest(dir, manifest); err != nil {
 			return nil, fmt.Errorf("managed ruleset manifest write failed: %w", err)
 		}
 	}
 	return specs, nil
-}
-
-func prefixDomains(domains []string) []string {
-	out := make([]string, 0, len(domains))
-	for _, d := range domains {
-		d = strings.TrimSpace(strings.TrimPrefix(d, "."))
-		if d != "" {
-			out = append(out, "+."+d)
-		}
-	}
-	return out
 }

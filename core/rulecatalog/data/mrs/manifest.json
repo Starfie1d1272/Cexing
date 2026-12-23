@@ -1,0 +1,58 @@
+{
+  "cexing-ai": {
+    "sha256": "0061a27e834fae935790595713e7710c85a3072d28f87c0ad1acc59b244b2440",
+    "behavior": "Domain",
+    "bytes": 2059,
+    "classical": [
+      "DOMAIN-REGEX,^chatgpt-async-webps-prod-\\S+-\\d+\\.webpubsub\\.azure\\.com$"
+    ]
+  },
+  "cexing-anthropic": {
+    "sha256": "e322837df9aaa9321a507d737ebeaae36376408326cd7af593a2316e99e5a15c",
+    "behavior": "Domain",
+    "bytes": 194
+  },
+  "cexing-cn": {
+    "sha256": "4343fbc37560226da19c13b6b8e067abd495696a0e710ad60041a8d8adb7369b",
+    "behavior": "Domain",
+    "bytes": 55170,
+    "classical": [
+      "DOMAIN-REGEX,.+\\.awsdns-cn-[0-9][0-9]\\.(biz|com|net|top)$",
+      "DOMAIN-REGEX,.+\\.awsdns-cn-[0-9][a-e0-9]\\.cn$",
+      "DOMAIN-REGEX,^.+-mihayo\\.akamaized\\.net$"
+    ]
+  },
+  "cexing-cn-ip": {
+    "sha256": "b053866cf8db7e18605a23beddcbdbf226d5887f0434a6e8a12dd08be0f15039",
+    "behavior": "IPCIDR",
+    "bytes": 38613
+  },
+  "cexing-gemini": {
+    "sha256": "f535ec18987de96204ff705261d366d2af2f3300adf30b7a87f2e8745dd5c34d",
+    "behavior": "Domain",
+    "bytes": 575
+  },
+  "cexing-google-cn": {
+    "sha256": "3bf75092e8d60202a19cce99fa8c812614386f4cdeb7f5128d65766c07271f55",
+    "behavior": "Domain",
+    "bytes": 228
+  },
+  "cexing-local-ip": {
+    "sha256": "a08d5cc99c46d069d24e720fb13d57dd48b3e1be9511843da727376a4e9d21e4",
+    "behavior": "IPCIDR",
+    "bytes": 155
+  },
+  "cexing-openai": {
+    "sha256": "acc679f1e78844f45fd56d8be9c3e9f15788c15f0417b92156081245233f45ce",
+    "behavior": "Domain",
+    "bytes": 415,
+    "classical": [
+      "DOMAIN-REGEX,^chatgpt-async-webps-prod-\\S+-\\d+\\.webpubsub\\.azure\\.com$"
+    ]
+  },
+  "cexing-youtube": {
+    "sha256": "c802462b6e8c1c2647525b61c88c76df863736d454d6a2326cc3110204376f3a",
+    "behavior": "Domain",
+    "bytes": 159
+  }
+}

@@ -21,6 +21,16 @@
     }
   ],
   "fixedInputs": [
+    "core/rulecatalog/data/mrs/manifest.json",
+    "core/rulecatalog/data/mrs/cexing-ai.mrs",
+    "core/rulecatalog/data/mrs/cexing-anthropic.mrs",
+    "core/rulecatalog/data/mrs/cexing-cn-ip.mrs",
+    "core/rulecatalog/data/mrs/cexing-cn.mrs",
+    "core/rulecatalog/data/mrs/cexing-gemini.mrs",
+    "core/rulecatalog/data/mrs/cexing-google-cn.mrs",
+    "core/rulecatalog/data/mrs/cexing-local-ip.mrs",
+    "core/rulecatalog/data/mrs/cexing-openai.mrs",
+    "core/rulecatalog/data/mrs/cexing-youtube.mrs",
     "core/go.mod",
     "core/go.sum",
     "scripts/build-core.sh",

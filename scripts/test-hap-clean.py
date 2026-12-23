@@ -18,7 +18,9 @@ with tempfile.TemporaryDirectory(prefix='hap-clean-') as temporary:
     (project / 'entry/src/main/resources/rawfile/geodata').mkdir(parents=True)
     (project / 'entry/src/main/resources/rawfile/geodata/geoip.metadb').touch()
     (host / 'core').mkdir()
-    shutil.copytree(ROOT / 'third_party/geodata', host / 'third_party/geodata')
+    shutil.copytree(ROOT / 'third_party/routing-rules', host / 'third_party/routing-rules')
+    (host / 'third_party/geodata-candidate/inputs').mkdir(parents=True)
+    shutil.copyfile(ROOT / 'third_party/geodata-candidate/inputs/gaoyifan-LICENSE', host / 'third_party/geodata-candidate/inputs/gaoyifan-LICENSE')
     (host / 'third_party/zashboard').mkdir(parents=True)
     (host / 'third_party/zashboard/source.json').write_text('{}')
     (host / 'tests/smart').mkdir(parents=True)
@@ -81,7 +83,8 @@ fi
             for variant in ['default', 'no-acl']:
                 assert (report / f'entry-{variant}-unsigned.hap').read_text() == variant
         assert '"phase": "hvigor-clean"' in result.stdout, result.stdout
-        assert (project / 'entry/src/main/resources/rawfile/geodata-notices/NOTICE.md').read_bytes() == (host / 'third_party/geodata/NOTICE.md').read_bytes()
+        assert (project / 'entry/src/main/resources/rawfile/geodata-notices/NOTICE.md').read_bytes() == (host / 'third_party/routing-rules/NOTICE.md').read_bytes()
+        assert not (project / 'entry/src/main/resources/rawfile/geodata/geoip.metadb').exists()
         (host / 'events').unlink()
     (host / 'reject-prepare').touch()
     result = subprocess.run(['bash', str(scripts / 'build-hap.sh')], cwd=host, env=env, capture_output=True)

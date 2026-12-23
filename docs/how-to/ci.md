@@ -45,7 +45,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 
 有离线面板源码声明时，Full 校验已有缓存的完整 Zashboard 文件集及摘要；缓存未命中时以提交锁定的 pnpm 和一次性源码目录准备 Zashboard，验证实际 SHA、上游锁、宿主补丁（当前为空占位时要求源码与锁定提交零差异）及已有资源清单。生成的 manifest/Pin 必须与已审查 Git 输入相同，差异立即失败；不自动接受新的资源摘要。
 
-顺序是：模块完整性和许可证清单 → SDK mock 回归 → ohpm → 新编译 native core → 再次模块完整性 → 固定 GeoIP → 每个变体独立 Hvigor clean、未签名 HAP 构建及包内校验 → wrapper 版本。GeoIP 由固定的源码、数据快照和转换脚本生成；构建验证输入与结果摘要，并将身份记录与 HAP 内数据比较。输入、转换或摘要不符时失败，不以旧文件顶替。
+顺序是：模块完整性和许可证清单 → SDK mock 回归 → ohpm → 核对固定 MRS 并新编译 native core → 再次模块完整性 → 每个变体独立 Hvigor clean、未签名 HAP 构建及包内校验 → wrapper 版本。固定 MRS 由锁定的域清单、CN 双栈快照和 Mihomo 转换器生成；构建重生成校验，内核身份、两个 HAP 声明和发布源码绑定同一组摘要。输入、转换或摘要不符时失败，不以旧文件顶替。
 
 内核构建使用 `-trimpath` 和自行创建的临时模块缓存：Go 1.27 禁止 overlay 覆盖模块缓存，因此下载并验证原始依赖后，由 `scripts/ci/prepare-core-patches.py` 读取受跟踪的 `scripts/ci/core-patches.json` 清单，在专用缓存应用固定补丁集合（`mihomo-alpha-compat.patch`、`inbound-policy-race.patch`、`gvisor-fstat-eperm.patch`），不更改共享 Go 缓存，不触碰其他版本。`verify-hap.py` 读取同一清单核对实际补丁、模块身份、目标文件集合与补丁摘要。模块身份从 `core/go.mod` / `core/go.sum` 读取，源文件必须与上游归档一致；补丁或源摘要漂移即失败。构建后核对补丁/文件身份并写入 `core-build.json`（schemaVersion 2），再还原源码执行模块完整性检查。Android stub 每次由所选 NDK 重编译，避免继承旧 clang 产物。
 
@@ -54,7 +54,7 @@ Full 要求干净、已提交的 checkout。Go 解压模块、编译、npm 和 H
 - `build-identity.json`：commit/tree、固定工具组合、应用版本、输入 SHA-256、Go 实际版本/依赖图、两个 HAP 的摘要、共同原生库与默认包每个 ZIP entry 的摘要。
 - `module-notices.json`：已下载选定模块的许可证与 NOTICE 摘要，以及模块图中未下载和仅有子目录许可的依赖；发行授权明确标为未批准。
 
-校验 HAP CRC、路径和重复条目、证书形状文件、三个 ARM64 ELF DYN 库、四个生产 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`）及生成头文件原型、包内 Go metadata 与新编译库一致，且包内核心等于新核心经官方 `llvm-strip --strip-all` 的结果。从受跟踪 rawfile、固定 GeoIP、第三方声明目录（GeoData 与路由规则）与 Zashboard 清单构造期望 rawfile 集合，与 HAP 中 rawfile 条目集合完全相等后再逐项核对摘要；移除 `override.yaml` 门禁，旧说明/分类等额外残留会直接失败；核对固定 GeoIP、包内应用/SDK 版本与每个变体的权限和后台任务模式；两包必须共享来源与同一组原生库字节。strip 不改变内核身份的判断不能仅依赖 `/version`。
+校验 HAP CRC、路径和重复条目、证书形状文件、三个 ARM64 ELF DYN 库、四个生产 C ABI（`mihomoInit`、`mihomoStartTun`、`mihomoStop`、`mihomoFree`）及生成头文件原型、包内 Go metadata 与新编译库一致，且包内核心等于新核心经官方 `llvm-strip --strip-all` 的结果。从受跟踪 rawfile、固定规则摘要和第三方声明目录与 Zashboard 清单构造期望 rawfile 集合，与 HAP 中 rawfile 条目集合完全相等后再逐项核对摘要；移除 `override.yaml` 门禁，旧说明/分类等额外残留会直接失败；核对规则摘要、包内应用/SDK 版本与每个变体的权限和后台任务模式；两包必须共享来源与同一组原生库字节。strip 不改变内核身份的判断不能仅依赖 `/version`。
 
 这是可重复执行和可审计身份流程，**没有宣称 HAP 每次逐字节相同**。Hvigor ZIP 时间戳和 SDK 内部依赖等仍需单独研究；摘要记录实际产物，构建成功不证明 VPN 转发、后台稳定性、SDK 低版本兼容性或发行许可。
 
@@ -72,11 +72,11 @@ gh workflow run full.yml --ref main \
   -f runner=github-hosted -f authorized_sdk=true -f reviewed_sha="$sha"
 ```
 
-`build-timings-<SHA>-<run>-<attempt>` artifact 保存 SDK 准备、Go 下载、Smart 测试/内核编译、Zashboard、ohpm、GeoIP、Hvigor clean、NAPI/ArkTS/HAP 和验证阶段的秒数/退出码，失败也保留已有计时。NAPI 与 ArkTS 分项时间可从同一 Hvigor 日志读取；上传时间在 Actions steps 中读取。SDK 每次冷下载，GeoData 使用固定输入构建；所谓热缓存仅表示公开依赖与面板资源命中，不意味着复用 SDK。没有成功跑两次前，不给出本项目冷/热耗时承诺。来源调查、方案成本和实测见 [调查证据](https://github.com/Starfie1d1272/Cexing/blob/df757138/docs/evidence/2026-10-13-github-hosted-hap.md)。
+`build-timings-<SHA>-<run>-<attempt>` artifact 保存 SDK 准备、Go 下载、Smart 测试/内核编译、Zashboard、ohpm、Hvigor clean、NAPI/ArkTS/HAP 和验证阶段的秒数/退出码，失败也保留已有计时。NAPI 与 ArkTS 分项时间可从同一 Hvigor 日志读取；上传时间在 Actions steps 中读取。SDK 每次冷下载，离线规则用固定输入核验；所谓热缓存仅表示公开依赖与面板资源命中，不意味着复用 SDK。没有成功跑两次前，不给出本项目冷/热耗时承诺。来源调查、方案成本和实测见 [调查证据](https://github.com/Starfie1d1272/Cexing/blob/df757138/docs/evidence/2026-10-13-github-hosted-hap.md)。
 
 Full 成功完成所有检查后，将该次 CI 构建的两个未签名 HAP（旧发行 tag 仍单包）、build-identity.json、module-notices.json、GO-NOTICES.txt（已下载模块的声明全文）、项目 GPL 许可、第三方声明、HoKit 说明和 SHA256SUMS 保存为 Actions artifact，7 天后过期。上传前要求报告 commit 与 GITHUB_SHA 相同、signed=false，并核对 HAP 字节摘要与已验证产物一致；上传后在同一次工作流下载 artifact，复核每个文件的 SHA256SUMS、HAP 摘要及 commit。artifact 名包含完整源码 SHA、run ID 和 attempt；没有宣称与其他构建逐字节相同。
 
-下载方式：进入该次 Full run，在 Artifacts 下载 `cexing-unsigned-hap-<reviewed_sha>-<run_id>-<run_attempt>` 包并解压，核对 SHA256SUMS，然后用用户本地 HoKit 一键签名安装。HAP 包内包含所需原生库；不单独上传 SDK、工具、签名材料或用户配置。Quick 不生成 HAP。若 Full 排队等待 runner 或 environment 授权，尚无测试包，不能把 Quick 成功当成包已生成。GeoIP 数据源 notices 和分发义务仍需发行负责人核查。若镜像下载、版本、摘要或构建校验失败，Full 明确失败且不上传 HAP；Quick 可独立运行。签名仍遵循 [设备指南](device.md)，不属于 CI。
+下载方式：进入该次 Full run，在 Artifacts 下载 `cexing-unsigned-hap-<reviewed_sha>-<run_id>-<run_attempt>` 包并解压，核对 SHA256SUMS，然后用用户本地 HoKit 一键签名安装。HAP 包内包含所需原生库；不单独上传 SDK、工具、签名材料或用户配置。Quick 不生成 HAP。若 Full 排队等待 runner 或 environment 授权，尚无测试包，不能把 Quick 成功当成包已生成。规则数据源 notices 和分发义务仍需发行负责人核查。若镜像下载、版本、摘要或构建校验失败，Full 明确失败且不上传 HAP；Quick 可独立运行。签名仍遵循 [设备指南](device.md)，不属于 CI。
 
 机制参考：[Go overlay/trimpath](https://pkg.go.dev/cmd/go)、[GitHub Actions runner 与依赖固定](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions)。
 
@@ -94,7 +94,7 @@ Renovate 通过仓库根目录的共享预设跟踪依赖和 Actions。`toolchai
 
 发行调用同一个 Full 工作流，检出精确 tag commit，重跑完整构建与 HAP 校验；自 1.0 起两个变体同一 Release 发布，旧 tag 保留原单包契约。Full 的手动测试包入口继续保留。构建任务只有 `contents: read`；独立 publish job 才授予 `contents: write`，用于普通 Release 正文、状态与资产写入。全部使用本次 Actions 内置短期 GITHUB_TOKEN，不需要 PAT、新 secret 或账号设置变更。SDK 仍使用已有可选镜像配置，不缓存 SDK。
 
-仅发布 Full 在同一次 run 成功上传并下载复核的精确 artifact ID。publish job 不执行 HAP、应用代码或 artifact 内脚本；独立检查文件集合、SHA256SUMS、commit/tree、版本、构建 run/attempt 与发行控制源码身份。HAP、原 build-identity.json 和 notices 不改写；release-provenance.json 单列控制工作流 commit。源码包包含 tag 的项目源码、构建脚本/补丁、实际链接的 Go 依赖精确 ZIP/模块元数据、锁定 Zashboard 源码和发行控制脚本；各 Go Sum 必须匹配构建记录。额外提供 GeoIP、Go/LLVM/native 运行库与补充声明。原 CI 的发行批准标志不等同于许可授权，保持原值。
+仅发布 Full 在同一次 run 成功上传并下载复核的精确 artifact ID。publish job 不执行 HAP、应用代码或 artifact 内脚本；独立检查文件集合、SHA256SUMS、commit/tree、版本、构建 run/attempt 与发行控制源码身份。HAP、原 build-identity.json 和 notices 不改写；release-provenance.json 单列控制工作流 commit。源码包包含 tag 的项目源码、构建脚本/补丁、实际链接的 Go 依赖精确 ZIP/模块元数据、锁定 Zashboard 源码和发行控制脚本；各 Go Sum 必须匹配构建记录。额外提供离线规则数据、Go/LLVM/native 运行库与补充声明。原 CI 的发行批准标志不等同于许可授权，保持原值。
 
 publish 先读取现有 Release：API 错误不当成“不存在”；同名资产必须逐个名称、大小、SHA-256 完全相同，差异或未知资产直接失败，不使用 `--clobber`，不删除资产或修改 tag。允许继续上传同一构建剩余资产，全部匹配后才公开普通 Release。公开后匿名重新下载每个资产，核对字节摘要、latest API 与实时 tag commit；下载或授权失败仍使任务失败，不能宣称完成。
 

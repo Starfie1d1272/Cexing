@@ -79,8 +79,11 @@ def verify():
 def prepare_notices():
     target = ROOT / "cexing/entry/src/main/resources/rawfile/routing-rules"
     target.mkdir(parents=True, exist_ok=True)
-    for name in ["LICENSE", "source.json"]:
+    for name in ["LICENSE", "source.json", "NOTICE.md", "mrs-sources.json"]:
         shutil.copyfile(LOCK.parent / name, target / name)
+    shutil.copyfile(
+        ROOT / "core/rulecatalog/data/mrs/manifest.json", target / "mrs-manifest.json"
+    )
 
 
 def generate(revision):
