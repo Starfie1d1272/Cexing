@@ -32,7 +32,7 @@
 - `scripts/ci/prepare-core-patches.py` 是构建与 `scripts/test-smart.sh` 共用的唯一补丁准备/记录/恢复入口。它在专用模块缓存中校验 `core/go.mod` / `go.sum` 对应的原始归档后应用三份已审查补丁：
   - `core/patches/mihomo-alpha-compat.patch`：适配锁定 Alpha 的 `tls.BuildWebsocketHandshakeState` 签名。
   - `core/patches/inbound-policy-race.patch`：将入站允许 IP、禁止 IP 与跳过认证前缀改为原子快照，并复制公开读取切片。
-  - `core/patches/gvisor-fstat-eperm.patch`：仅当 gVisor 对 VPN fd 的 `Fstat` 返回 `EPERM` 时回退非 socket 的 readv 路径，不泛化到其他错误或其他 fd。
+  - `core/patches/gvisor-fstat-eperm.patch`：仅当 gVisor 对 VPN fd 的 `Fstat` 返回 `EPERM` 或 `EACCES` 时回退非 socket 的 readv 路径，不泛化到其他错误或其他 fd。
 - 补丁匹配或源文件摘要漂移会阻断构建；构建后核对补丁与源文件身份并记录到 `core-build.json`（schemaVersion 2），再还原源码复验模块完整性。旧 Smart 离线补丁、旧 gVisor 脚本及其缓存兼容已删除。
 - wrapper 在构造 Controller 前设置 `route.SetEmbedMode(true)`，保留上游 embed 限制；宿主注册受认证的安全 PUT/PATCH，危险操作仍拒绝。
 

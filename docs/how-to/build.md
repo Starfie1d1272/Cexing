@@ -29,7 +29,7 @@ bash scripts/build-hap.sh
 
 内核生成到 `cexing/entry/libs/arm64-v8a/`；未签名包位于 `cexing/entry/build/default/outputs/default/entry-default-unsigned.hap`。这些文件不入 Git。只改 ArkTS 时可复用同一模块图的内核；依赖变化须重建内核并核对模块元数据。`build-hap.sh` 在资源准备完成后、Hvigor clean 之前每次清空并从当前 `third_party/geodata` 重建生成的 `rawfile/geodata-notices/`；直接构建与 Full 共用此入口，避免打包旧缓存或旧 GeoData 通知残留。
 
-`build-core.sh` 使用 OHOS clang，以 `GOOS=android GOARCH=arm64` 和 `netgo ohos cmfa with_gvisor` 构建 c-shared。脚本每次重建 Android 日志 stub，并读取受跟踪的 `scripts/ci/core-patches.json` 清单；`prepare-core-patches.py` 与 `verify-hap.py` 共同使用清单中的补丁、模块与目标文件声明。构建脚本在专用临时模块缓存中验证原始模块后应用已审查的 alpha 兼容、inbound 并发快照与 gVisor EPERM 收窄补丁，记录实际补丁/源文件身份到 `core-build.json`，构建后还原源码复验模块完整性；不修改开发者共享缓存。原理与升级检查见 [平台参考](../reference/platform.md)。
+`build-core.sh` 使用 OHOS clang，以 `GOOS=android GOARCH=arm64` 和 `netgo ohos cmfa with_gvisor` 构建 c-shared。脚本每次重建 Android 日志 stub，并读取受跟踪的 `scripts/ci/core-patches.json` 清单；`prepare-core-patches.py` 与 `verify-hap.py` 共同使用清单中的补丁、模块与目标文件声明。构建脚本在专用临时模块缓存中验证原始模块后应用已审查的 alpha 兼容、inbound 并发快照与 gVisor Fstat 权限错误回退补丁，记录实际补丁/源文件身份到 `core-build.json`，构建后还原源码复验模块完整性；不修改开发者共享缓存。原理与升级检查见 [平台参考](../reference/platform.md)。
 
 GeoData 准备脚本验证固定输入和转换源码，构建 GeoIP（`geoip.metadb`）并核对结果摘要。来源与许可声明见 `third_party/geodata/NOTICE.md`；域名分流规则已改为编译内置的离线 `.mrs`（`core/rulecatalog`），不再构建或随包分发 `geosite.dat`。
 

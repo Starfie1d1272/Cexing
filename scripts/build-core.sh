@@ -10,7 +10,7 @@
 #            变 no-op），绕开 ohos 沙箱里不存在的 android PackageManager binder
 #   - android_stub: GOOS=android 链接隐式依赖 -llog，用空 liblog.a 打桩；
 #                   android/log.h 映射到 hilog（日志进 hilog，hdc hilog 可 grep）
-# 补丁:   构建专用模块缓存补丁（gVisor EPERM Fstat 回退、Alpha 兼容、
+# 补丁:   构建专用模块缓存补丁（gVisor EPERM/EACCES Fstat 回退、Alpha 兼容、
 #         inbound 快照），统一由 scripts/ci/prepare-core-patches.py 准备与恢复
 #
 # 用法: bash scripts/build-core.sh

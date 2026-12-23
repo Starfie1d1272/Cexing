@@ -13,7 +13,7 @@ bash scripts/ci/quick.sh
 
 宿主回归通过固定 TypeScript 7 CLI 转译真实 `.ets` 中可在宿主执行的逻辑，系统 API 使用既有 mocks。`transpile-arkts.cjs` 用官方命令行接口转译，**这不是 ArkTS 编译或 SDK/API 验证**。Quick 执行 Python 回归、`source-check`、C ABI 契约、全部 `scripts/test-*.cjs`、Go 格式/模块校验、Smart 补丁与 Go 测试；Full 执行 `private-stderr`/`release` 检查与全部 `scripts/test-*.cjs`，并由官方 SDK 编译工程，不改用 mock 结论替代真实编译。
 
-Go 在独立临时模块/构建缓存执行 `go mod download`、`go mod verify` 和 `go test ./...`，强制 `-mod=readonly`、`GOTOOLCHAIN=local`。`test-smart.sh` 在专用缓存通过同一 `prepare-core-patches.py` 应用已审查核心补丁（alpha 兼容、inbound 并发快照、gVisor EPERM 收窄），执行本仓内核与托管渲染回归；Smart 组固定禁用 LightGBM 与联网模型下载，不分发 `Model.bin`。已下载模块的许可证/NOTICE 相对路径及 SHA-256 形成清单，并按 Android 构建标签区分实际链接模块；实际链接模块完全缺少声明时失败，未参与构建的 graph-only 模块与只有子目录声明的模块、未下载的扩展模块图依赖单列待审查；清单不代表 GPL 或数据源分发义务已完成。
+Go 在独立临时模块/构建缓存执行 `go mod download`、`go mod verify` 和 `go test ./...`，强制 `-mod=readonly`、`GOTOOLCHAIN=local`。`test-smart.sh` 在专用缓存通过同一 `prepare-core-patches.py` 应用已审查核心补丁（alpha 兼容、inbound 并发快照、gVisor Fstat 权限错误回退），执行本仓内核与托管渲染回归；Smart 组固定禁用 LightGBM 与联网模型下载，不分发 `Model.bin`。已下载模块的许可证/NOTICE 相对路径及 SHA-256 形成清单，并按 Android 构建标签区分实际链接模块；实际链接模块完全缺少声明时失败，未参与构建的 graph-only 模块与只有子目录声明的模块、未下载的扩展模块图依赖单列待审查；清单不代表 GPL 或数据源分发义务已完成。
 
 Quick 与 Full 的覆盖不同：Go/module/Smart 测试和 Python 脚本回归只在 Quick 运行，真实 SDK 构建与包校验只在 Full 运行；两者合起来才覆盖宿主、内核与 HAP。
 
