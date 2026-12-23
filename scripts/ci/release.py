@@ -701,7 +701,29 @@ def package():
 - `{HAP_NO_ACL}`：兼容包，不需要此受限 ACL；普通签名仍须满足平台要求，深睡或低流量时实况窗可能被系统撤销。SHA-256：`{hap_hashes[HAP_NO_ACL]}`
 
 两包包名相同，不可并存。覆盖升级前须确保应用签名身份一致。"""
-    (target / "release-notes.md").write_text(f"""策星 Cexing {tag}
+    if fixed_mrs:
+        notes = f"""策星是为 HarmonyOS 打造的原生智能分流客户端。导入自己的订阅，即可开启日常连接与独立 AI 出口。
+
+### 主要功能
+
+- **智能分流与自动选线**：保留订阅中的可用节点与代理提供者，Mihomo Smart 搭配内置离线域名和中国大陆 IPv4/IPv6 规则，无需手动配置 YAML 或下载规则。
+- **独立 AI 出口**：通用出口组覆盖 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务，可自动选线、固定节点或暂停。OpenAI、Claude、Gemini 可分别设置；固定节点失效时会提示重新选择。
+- **原生界面与内置 Zashboard**：连接、订阅和设置使用原生 ArkUI，支持桌面卡片。在内置面板查看实时流量、连接、节点延迟、规则命中和日志，切换节点、管理策略。
+- **适合全天常驻**：针对 Wi-Fi 与蜂窝切换、锁屏及订阅更新做了优化。系统后台任务帮助维持连接；意外中断时按设置尝试恢复，主动断开后保持断开。
+
+### 下载与安装
+
+- **优先下载 `{HAP}`**：签名 Profile 获得计算任务权限后，可使用计算任务模式。
+- **兼容包 `{HAP_NO_ACL}`**：若签名工具提示缺少 `KEEP_BACKGROUND_RUNNING_SYSTEM` 权限，改用此包。深睡或低流量时，实况窗可能被系统撤销。
+
+两种 HAP 均需在本地签名后安装，选其一即可。覆盖升级请使用原安装的签名身份。
+
+- [签名与安装指南](https://github.com/{REPO}/blob/{sha}/docs/how-to/device.md) · [文件校验（SHA256SUMS）](https://github.com/{REPO}/releases/download/{tag}/SHA256SUMS)
+- [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz) · [分流规则来源与许可](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)
+- [构建记录](https://github.com/{REPO}/actions/runs/{expected["runId"]})
+"""
+    else:
+        notes = f"""策星 Cexing {tag}
 
 ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identity["app"]["versionCode"]}。
 
@@ -712,7 +734,8 @@ ARM64 未签名 HAP；包名 `com.starfie1d.cexing`，版本 {tag[1:]} / {identi
 [GeoIP 来源与许可声明](https://github.com/{REPO}/releases/download/{tag}/SOURCE-NOTICES.md)；
 [对应源码和补充声明](https://github.com/{REPO}/releases/download/{tag}/cexing-sources.tar.gz)。
 源码提交 [{sha}](https://github.com/{REPO}/tree/{sha})，构建记录 [CI {expected["runId"]}](https://github.com/{REPO}/actions/runs/{expected["runId"]})。
-""")
+"""
+    (target / "release-notes.md").write_text(notes)
     checksums(target, FILES | hap_hashes.keys())
     verify(target, expected)
     print("PASS: source/notice release bundle matches the clean tag build")
@@ -801,7 +824,8 @@ def publish(folder):
     os.environ["CONTROLLER_SHA"] = os.environ["GITHUB_WORKFLOW_SHA"]
     expected = expected_identity(tag, sha, tree)
     hashes = verify(folder, expected)
-    app = json.loads((folder / "build-identity.json").read_text())["app"]
+    identity = json.loads((folder / "build-identity.json").read_text())
+    app = identity["app"]
     require(
         str(app["versionCode"]) == os.environ["VERSION_CODE"],
         "Wrong preflight versionCode",
@@ -816,6 +840,11 @@ def publish(folder):
             and tuple(map(int, prior.groups())) <= tuple(map(int, current.groups())),
             "A newer or unrecognized latest Release exists; refusing to downgrade",
         )
+    release_title = (
+        "Cexing " + tag[1:]
+        if identity["geodata"].get("policy") == "fixed-mrs"
+        else "策星 Cexing " + tag
+    )
     remote = find_release(tag)
     if remote is not None:
         require(remote["tag_name"] == tag, "Wrong existing release")
@@ -828,7 +857,7 @@ def publish(folder):
             {
                 "tag_name": tag,
                 "target_commitish": sha,
-                "name": "策星 Cexing " + tag,
+                "name": release_title,
                 "draft": True,
                 "prerelease": False,
                 "body": (folder / "release-notes.md").read_text(),
@@ -849,7 +878,7 @@ def publish(folder):
                 "draft": False,
                 "prerelease": False,
                 "make_latest": "true",
-                "name": "策星 Cexing " + tag,
+                "name": release_title,
                 "body": (folder / "release-notes.md").read_text(),
             },
         )
