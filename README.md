@@ -26,9 +26,9 @@
 
 ## 简介
 
-策星是为 HarmonyOS 打造的开源原生智能分流客户端。导入自己的 Clash / Mihomo 订阅，即可开启日常连接与独立 AI 出口。
+策星是为 HarmonyOS 打造的开源原生智能分流客户端，围绕全天后台常驻、准确分流与原生体验设计。导入自己的 Clash / Mihomo 订阅，即可开启日常连接与独立 AI 出口。
 
-- **适合日常连接**：针对 Wi-Fi 与蜂窝网络切换、锁屏和订阅更新做了优化。支持系统后台任务；连接意外中断时，可按设置尝试恢复。主动断开后则保持断开。
+- **适合全天常驻**：针对 Wi-Fi 与蜂窝网络切换、锁屏和订阅更新做了优化。支持系统后台任务；连接意外中断时，可按设置尝试恢复。主动断开后则保持断开。
 - **Smart 自动分流**：支持链接、文件、剪贴板与扫码导入 Clash / Mihomo 订阅，保留可用节点与代理提供者（`proxy-providers`）。Mihomo Smart 搭配内置离线域名与中国大陆 IPv4/IPv6 规则自动分流，无需维护复杂的 YAML 或在运行时下载分流规则。分流策略为应走代理的流量设有兜底，避免线路异常时自动改成直连。
 - **AI 服务独立出口**：通用 AI 出口组覆盖 ChatGPT / OpenAI、Claude、Gemini、Copilot 等服务，默认自动选线，也可固定节点或暂停。OpenAI、Claude、Gemini 还能分别设置；如果固定节点失效，策星会提示重新选择，不会悄悄换地区或改用直连。
 - **原生 ArkUI 与离线面板**：连接、订阅、设置三个核心入口，支持系统后台通知与桌面卡片。通过随包内置的离线 Zashboard，可以查看实时连接、流量、节点延迟、规则命中与日志，也能切换节点和管理策略。面板基于 [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard) 的 `cexing-host` 分支，版本 v3.31.0。
@@ -73,9 +73,9 @@
 <details>
 <summary><strong>English Summary</strong></summary>
 
-**Cexing (策星)** is an open-source, native HarmonyOS client for smart routing. Bring your own Clash or Mihomo subscription; Cexing does not provide subscriptions or proxy nodes.
+**Cexing (策星)** is an open-source, native HarmonyOS client for all-day background connectivity and smart routing. Bring your own Clash or Mihomo subscription; Cexing does not provide subscriptions or proxy nodes.
 
-- **For everyday connections:** Designed for Wi-Fi and mobile-data changes, screen lock, and subscription updates. System background tasks help keep the VPN running. Cexing can try to reconnect after an unexpected interruption if enabled, and stays disconnected when you turn it off yourself.
+- **Designed for all-day background connectivity:** Designed for Wi-Fi and mobile-data changes, screen lock, and subscription updates. System background tasks help keep the VPN running. Cexing can try to reconnect after an unexpected interruption if enabled, and stays disconnected when you turn it off yourself.
 - **Smart routing by default:** Import by link, file, clipboard, or QR code. Cexing keeps the usable nodes and proxy providers from your subscription. Mihomo Smart uses bundled domain and mainland China IPv4/IPv6 rules without manual YAML editing or runtime rule downloads. Routing rules guard against silently sending proxied traffic direct if a route fails.
 - **Separate routes for AI:** The shared AI group covers ChatGPT/OpenAI, Claude, Gemini, Copilot, and other services. It selects a node automatically by default, or you can pin a node or pause the group. OpenAI, Claude, and Gemini can each have a separate setting. If a pinned node is no longer available, Cexing prompts you to choose another rather than silently changing regions or sending traffic direct.
 - **Native ArkUI and bundled Zashboard:** Connect, manage subscriptions, or change settings from three main tabs. Cexing supports system background notifications and home-screen widgets. The bundled offline panel shows live connections, traffic, node latency, rule matches, and logs, and lets you switch nodes and manage policies. It uses [Starfie1d1272/zashboard](https://github.com/Starfie1d1272/zashboard) v3.31.0 from the `cexing-host` branch.
