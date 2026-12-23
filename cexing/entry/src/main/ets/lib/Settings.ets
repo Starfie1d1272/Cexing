@@ -11,6 +11,7 @@ const STORE = 'cexing_settings_v1';
 
 export class AppSettings {
   keepAlive: boolean = true;
+  notificationGuideSeen: boolean = false;
   ipv6: boolean = false;
   allowLan: boolean = false;
   logLevel: string = 'warning';
@@ -61,7 +62,7 @@ export namespace Settings {
   let lanNeedsRevocation: boolean = false;
   const SAVE_KEYS: string[] = ['keepAlive', 'ipv6', 'logLevel', 'mixedPort', 'accessMode',
     'accessList', 'mode', 'autoUpdate', 'autoUpdateIntervalHours', 'autoRestore',
-    'vpnWasConnected', 'logToFile', 'directDns'];
+    'vpnWasConnected', 'logToFile', 'directDns', 'notificationGuideSeen'];
 
   function getStore(context: common.Context): preferences.Preferences {
     if (store === null) { store = preferences.getPreferencesSync(context, { name: STORE }); }
@@ -73,6 +74,7 @@ export namespace Settings {
     const s = new AppSettings();
     try {
       s.keepAlive = p.getSync('keepAlive', true) as boolean;
+      s.notificationGuideSeen = p.getSync('notificationGuideSeen', false) as boolean;
       s.ipv6 = p.getSync('ipv6', false) as boolean;
       // Legacy true included the old default; it cannot establish consent.
       s.allowLan = lanRevokeFailed || (!lanWriteFailed &&
@@ -119,7 +121,7 @@ export namespace Settings {
       'accessMode': s.accessMode, 'accessList': s.accessList.slice(), 'mode': s.mode,
       'autoUpdate': s.autoUpdate, 'autoUpdateIntervalHours': s.autoUpdateIntervalHours,
       'autoRestore': s.autoRestore, 'vpnWasConnected': s.vpnWasConnected, 'logToFile': s.logToFile,
-      'directDns': dnsList };
+      'directDns': dnsList, 'notificationGuideSeen': s.notificationGuideSeen };
     return result;
   }
   function validate(s: AppSettings): void {

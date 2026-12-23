@@ -313,6 +313,22 @@
       "value": "应用通知已关闭"
     },
     {
+      "name": "background_notification_guide_title",
+      "value": "开启通知"
+    },
+    {
+      "name": "background_notification_guide_message",
+      "value": "通知可以显示 VPN 运行状态，也有助于它在后台持续运行。你可以先继续使用，之后再到设置里开启。"
+    },
+    {
+      "name": "background_notification_later",
+      "value": "稍后"
+    },
+    {
+      "name": "background_notification_enable",
+      "value": "开启"
+    },
+    {
       "name": "background_notification_settings",
       "value": "通知设置"
     },

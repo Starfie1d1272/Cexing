@@ -7,8 +7,42 @@ const methods = (source.slice(0, source.indexOf('  build()')) + '\n}').split('\n
   .map(line => line.trimStart().startsWith('@') ? line.replace(/@\w+(?:\([^\n)]*\))?\s*/g, '') : line)
   .join('\n').replace('export struct ', 'export class ');
 const home = fs.readFileSync('cexing/entry/src/main/ets/pages/HomePage.ets', 'utf8');
-assert.match(home, /BackgroundNotice\(\{ status: this.status, visible: this.rootVisible && this.currentVisibleTab === 0 \}\)/);
-assert.ok(home.indexOf('BackgroundNotice({') < home.indexOf('Button(!this.hasProfile ?'), 'Feedback stays in scroll area above the bottom connection action');
+const diagnostics = fs.readFileSync('cexing/entry/src/main/ets/pages/DiagnosticsPage.ets', 'utf8');
+assert.doesNotMatch(home, /BackgroundNotice\(/, 'Connection screen has no repeated notification warning');
+assert.match(diagnostics, /BackgroundNotice\(/, 'Task diagnostics remain available');
+async function verifyNotificationGuide() {
+  const methods = home.slice(home.indexOf('  private notificationGuideAvailable()'), home.indexOf('  private refreshProfile()'));
+  const code = 'let notificationGuideShown = false; export class Guide { \n' +
+    'private notificationGuideChecked = false; active = true; isPageActive() { return this.active; }' +
+    'getUIContext() { return dialogContext; }' + methods + '}';
+  const saved = { keepAlive: true, notificationGuideSeen: false };
+  let resolve, requests = 0, shown = 0, dialog;
+  const runtime = {
+    ...uiFixture.globals, ...uiFixture.module, exports: {}, getContext: () => ({}),
+    VpnStatus: { Connected: 2 }, VpnController: { status: 2 },
+    dialogContext: { showAlertDialog: value => { dialog = value; shown++; } },
+    Settings: { load: () => ({ ...saved }), save: async (_, value) => { Object.assign(saved, value); } },
+    LiveViewKeeper: {
+      notificationEnabled: () => new Promise(done => { resolve = done; }),
+      requestNotificationPermission: async () => { requests++; return true; }
+    }
+  };
+  vm.runInNewContext(ts.transpileModule(code).outputText, runtime);
+  const guide = new runtime.exports.Guide();
+  const offscreen = guide.maybeShowNotificationGuide();
+  guide.active = false; resolve(false); await offscreen;
+  assert.equal(shown, 0, 'A permission callback must not open a guide on a background tab');
+  guide.active = true;
+  const visible = guide.maybeShowNotificationGuide();
+  await guide.maybeShowNotificationGuide();
+  resolve(false); await visible;
+  assert.equal(shown, 1);
+  dialog.primaryButton.action();
+  assert.equal(requests, 0, 'Later never requests permission');
+  assert.equal(saved.notificationGuideSeen, true);
+  await new runtime.exports.Guide().maybeShowNotificationGuide();
+  assert.equal(shown, 1, 'The guide is not repeated after reopening the page');
+}
 let state = { task: 'active', notification: 'ready', suspended: false }, observer, resolve, retries = 0, removed = 0;
 const modules = { './NativeTheme': {}, '../lib/VpnController': { VpnStatus: { Connected: 2, Disconnected: 0 } },
   '../lib/LiveViewKeeper': { LiveViewKeeper: { needsAttention: s => s.task === 'failed' || s.task === 'revoked' || s.suspended || s.notification === 'failed' } },
@@ -18,6 +52,7 @@ const c = { exports: {}, require: key => key.endsWith('/UiText') ? uiFixture.mod
 Object.assign(c, uiFixture.globals);
 vm.runInNewContext(ts.transpileModule(methods).outputText, c);
 (async () => {
+  await verifyNotificationGuide();
   const page = new c.exports.BackgroundNotice(); page.status = 2; page.aboutToAppear();
   assert.equal(page.attention(), false);
   observer(state = { task: 'failed', notification: 'unknown', suspended: false }); assert.equal(page.attention(), true);

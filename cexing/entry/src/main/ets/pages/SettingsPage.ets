@@ -47,7 +47,8 @@ export struct SettingsPage {
       title: UiText.get($r('app.string.settings_running')),
       rows: [
         { title: UiText.get($r('app.string.settings_auto_restore')), sub: '', hasToggle: true, dest: '', action: '', toggleKey: 'autoRestore' },
-        { title: UiText.get($r('app.string.settings_background')), sub: UiText.get($r('app.string.settings_background_hint')), hasToggle: true, dest: '', action: '', toggleKey: 'keepAlive' }
+        { title: UiText.get($r('app.string.settings_background')), sub: UiText.get($r('app.string.settings_background_hint')), hasToggle: true, dest: '', action: '', toggleKey: 'keepAlive' },
+        { title: UiText.get($r('app.string.background_notification_settings')), sub: '', hasToggle: false, dest: '', action: 'notification', toggleKey: '' }
       ]
     },
     {
@@ -254,6 +255,9 @@ export struct SettingsPage {
   private onRowTap(row: SettingRow): void {
     if (row.dest.length > 0) { this.navStack.pushPath({ name: row.dest }); return; }
     if (row.action === 'interval') { this.onIntervalTap(); }
+    if (row.action === 'notification') {
+      LiveViewKeeper.openNotificationSettings(getContext(this) as common.UIAbilityContext).catch(() => {});
+    }
   }
 
   @Builder
