@@ -100,6 +100,30 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.verify(self.root, self.expected)
 
+    def test_dual_release_requires_both_reported_payloads(self):
+        self.bundle()
+        expected = {**self.expected, 'tag': 'v1.0.0'}
+        identity_file = self.root / 'build-identity.json'
+        identity = json.loads(identity_file.read_text())
+        identity['app'].update(versionName='1.0.0', versionCode=3, buildVersion='3')
+        files = r.FILES | {r.HAP_NO_ACL}
+        compat = self.root / r.HAP_NO_ACL
+        compat.write_bytes(b'compat fixture')
+        identity['hapArtifacts'] = {
+            r.HAP: identity['hapSha256'],
+            r.HAP_NO_ACL: r.digest(compat),
+        }
+        identity_file.write_text(json.dumps(identity))
+        (self.root / 'release-provenance.json').write_text(json.dumps({
+            **expected, 'signed': False, 'deviceValidated': False,
+        }))
+        r.checksums(self.root, files)
+        self.assertEqual(set(r.verify(self.root, expected)), files | {'SHA256SUMS'})
+        compat.write_bytes(b'unauthorized replacement')
+        r.checksums(self.root, files)
+        with self.assertRaisesRegex(ValueError, 'HAP differs from build report'):
+            r.verify(self.root, expected)
+
     def test_geodata_source_and_notice_must_match_build_even_with_new_checksums(self):
         self.bundle()
         self.source_fixture(self.root / 'cexing-sources.tar.gz', b'wrong ip')

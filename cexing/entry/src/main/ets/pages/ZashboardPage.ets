@@ -9,6 +9,7 @@ import { VpnController, VpnStatus } from '../lib/VpnController';
 @Component
 export struct ZashboardPage {
   @Prop @Watch('visibilityChanged') visible: boolean = true;
+  @StorageLink('appForeground') @Watch('visibilityChanged') private appForeground: boolean = true;
   @State private url: string = '';
   @State private version: string = '';
   @State private error: string = '';
@@ -18,6 +19,7 @@ export struct ZashboardPage {
   private session: ZashboardSession = new ZashboardSession();
   private reopenTimer: number = -1;
   private active: boolean = false;
+  @State private webGeneration: number = 0;
   private listener: (status: VpnStatus) => void = (status: VpnStatus) => {
     if (status !== VpnStatus.Connected) { this.releaseWeb(); }
     if (this.active) { this.reopen(); }
@@ -44,17 +46,26 @@ export struct ZashboardPage {
   }
 
   private visibilityChanged(): void {
-    this.active = this.visible;
-    if (this.active) { this.reopen(); }
+    const next = this.visible && this.appForeground;
+    if (this.active === next) { return; }
+    this.active = next;
+    if (next) { this.reopen(); }
     else { this.session.stop(); this.releaseWeb(); }
   }
 
   private releaseWeb(): void {
     if (this.reopenTimer !== -1) { clearTimeout(this.reopenTimer); this.reopenTimer = -1; }
-    // Explicitly revoke reconnecting WS/HTTP before destroying the page. No native JS bridge.
-    try { this.controller.runJavaScript('window.__OHOS_PANEL_REVOKE__?.()').catch(() => {}); } catch (_) {}
-    try { this.controller.stop(); } catch (_) {}
-    this.open = false;
+    if (this.open) {
+      this.webGeneration++;
+      // Explicitly revoke reconnecting WS/HTTP before destroying the page. No native JS bridge.
+      try { this.controller.runJavaScript('window.__OHOS_PANEL_REVOKE__?.()').catch(() => {}); } catch (_) {}
+      try { this.controller.stop(); } catch (_) {}
+      this.open = false;
+      // Request reclaim; the Web component is removed by the conditional below.
+      try {
+        webview.WebviewController.trimMemoryByPressureLevel(webview.PressureLevel.MEMORY_PRESSURE_LEVEL_CRITICAL);
+      } catch (_) {}
+    }
     this.bootstrap = '';
     this.url = '';
     this.version = '';
@@ -84,6 +95,58 @@ export struct ZashboardPage {
     this.session.start(context, (view: ZashboardSessionView | null, error: string) => this.changed(view, error));
   }
 
+  @Builder
+  private panel(generation: number) {
+    Web({ src: `${this.url}versions/${this.version}/`, controller: this.controller })
+      .darkMode(WebDarkMode.Auto)
+      .forceDarkAccess(false)
+      .backgroundColor(UI.paper)
+      .javaScriptAccess(true)
+      .javaScriptOnDocumentStart([{ script: this.bootstrap, scriptRules: ['http://127.0.0.1:9090'] }])
+      .fileAccess(false)
+      .domStorageAccess(true)
+      .databaseAccess(false)
+      .mixedMode(MixedMode.None)
+      // HarmonyOS ArkWeb 中 CacheMode.None 等价于 LOAD_CACHE_ELSE_NETWORK（优先读缓存），
+      // 会导致 PUT /proxies 切节点后紧接着的 GET /proxies 命中旧缓存并闪回默认节点；
+      // CacheMode.Online 才是禁用 HTTP 缓存、始终走网络。
+      .cacheMode(CacheMode.Online)
+      .multiWindowAccess(false)
+      .onControllerAttached(() => {
+        if (generation !== this.webGeneration || !this.open) { return; }
+        try { this.controller.removeCache(true); }
+        catch (_) { this.releaseWeb(); this.error = UiText.get($r('app.string.panel_cache_failed')); }
+      })
+      .onInterceptRequest((event) => {
+        const target = event.request.getRequestUrl();
+        if (generation === this.webGeneration && this.validSession() && ZashboardPolicy.request(this.url, target)) {
+          return undefined;
+        }
+        const response = new WebResourceResponse();
+        response.setResponseData('Blocked by host');
+        response.setResponseCode(403);
+        response.setReasonMessage('Forbidden');
+        response.setResponseMimeType('text/plain');
+        return response;
+      })
+      .onLoadIntercept((event) => generation !== this.webGeneration || !this.allowedNavigation(event.data.getRequestUrl()))
+      .onOverrideUrlLoading((request) => generation !== this.webGeneration || !this.allowedNavigation(request.getRequestUrl()))
+      .onConsole(() => true)
+      .onRenderExited(() => {
+        if (generation !== this.webGeneration || !this.open) { return; }
+        this.releaseWeb();
+        this.error = UiText.get($r('app.string.panel_exited'));
+      })
+      .onErrorReceive((event) => {
+        if (generation === this.webGeneration && this.open && event.request.isMainFrame()) { this.error = UiText.get($r('app.string.panel_load_failed')); }
+      })
+      .onHttpErrorReceive((event) => {
+        if (generation === this.webGeneration && this.open && event.request.isMainFrame()) { this.error = UiText.get($r('app.string.panel_service_failed')); }
+      })
+      .width('100%')
+      .layoutWeight(1)
+  }
+
   build() {
     Column({ space: 12 }) {
       Text('Zashboard').fontSize(12).fontColor(UI.muted).width('100%')
@@ -106,49 +169,7 @@ export struct ZashboardPage {
           }.width('100%').alignItems(HorizontalAlign.Start)
         }
         if (this.open) {
-          Web({ src: `${this.url}versions/${this.version}/`, controller: this.controller })
-            .darkMode(WebDarkMode.Auto)
-            .forceDarkAccess(false)
-            .backgroundColor(UI.paper)
-            .javaScriptAccess(true)
-            .javaScriptOnDocumentStart([{ script: this.bootstrap, scriptRules: ['http://127.0.0.1:9090'] }])
-            .fileAccess(false)
-            .domStorageAccess(true)
-            .databaseAccess(false)
-            .mixedMode(MixedMode.None)
-            // HarmonyOS ArkWeb 中 CacheMode.None 等价于 LOAD_CACHE_ELSE_NETWORK（优先读缓存），
-            // 会导致 PUT /proxies 切节点后紧接着的 GET /proxies 命中旧缓存并闪回默认节点；
-            // CacheMode.Online 才是禁用 HTTP 缓存、始终走网络。
-            .cacheMode(CacheMode.Online)
-            .multiWindowAccess(false)
-            .onControllerAttached(() => {
-              try { this.controller.removeCache(true); }
-              catch (_) { this.releaseWeb(); this.error = UiText.get($r('app.string.panel_cache_failed')); }
-            })
-            .onInterceptRequest((event) => {
-              const target = event.request.getRequestUrl();
-              if (this.validSession() && ZashboardPolicy.request(this.url, target)) {
-                return undefined;
-              }
-              const response = new WebResourceResponse();
-              response.setResponseData('Blocked by host');
-              response.setResponseCode(403);
-              response.setReasonMessage('Forbidden');
-              response.setResponseMimeType('text/plain');
-              return response;
-            })
-            .onLoadIntercept((event) => !this.allowedNavigation(event.data.getRequestUrl()))
-            .onOverrideUrlLoading((request) => !this.allowedNavigation(request.getRequestUrl()))
-            .onConsole(() => true)
-            .onRenderExited(() => { this.releaseWeb(); this.error = UiText.get($r('app.string.panel_exited')); })
-            .onErrorReceive((event) => {
-              if (event.request.isMainFrame()) { this.error = UiText.get($r('app.string.panel_load_failed')); }
-            })
-            .onHttpErrorReceive((event) => {
-              if (event.request.isMainFrame()) { this.error = UiText.get($r('app.string.panel_service_failed')); }
-            })
-            .width('100%')
-            .layoutWeight(1)
+          this.panel(this.webGeneration)
         }
       }
     }.width('100%').height('100%').padding(12).backgroundColor(UI.paper)

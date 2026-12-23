@@ -47,13 +47,35 @@ python3 scripts/ci/timed.py ohpm bash -c 'cd cexing && "$CLT_ROOT/ohpm/bin/ohpm"
 python3 scripts/ci/timed.py mihomo-smart bash scripts/build-core.sh
 (cd core && go mod verify)
 python3 scripts/ci/timed.py geoip bash scripts/prepare-geodata.sh
-python3 scripts/ci/timed.py napi-arkts-hap bash scripts/build-hap.sh
-python3 scripts/ci/check-toolchain.py --after-build
+python3 scripts/ci/timed.py napi-arkts-hap env VARIANT=default bash scripts/build-hap.sh
 HAP=cexing/entry/build/default/outputs/default/entry-default-unsigned.hap
 REPORT=cexing/dist/ci
 python3 scripts/ci/timed.py hap-validation python3 scripts/ci/verify-hap.py "$HAP" "$REPORT"
 python3 tests/smart/hap_gate.py
 python3 tests/smart/source_gate.py
+cp "$HAP" "$REPORT/entry-default-unsigned.hap"
+python3 scripts/ci/timed.py napi-arkts-hap-no-acl env VARIANT=no-acl bash scripts/build-hap.sh
+NO_ACL_HAP="${HAP%entry-default-unsigned.hap}entry-no-acl-unsigned.hap"
+python3 scripts/ci/timed.py hap-validation-no-acl python3 scripts/ci/verify-hap.py "$NO_ACL_HAP" "$CI_BUILD_ROOT/no-acl" no-acl
+cp "$NO_ACL_HAP" "$REPORT/entry-no-acl-unsigned.hap"
+python3 - "$REPORT" "$CI_BUILD_ROOT/no-acl" <<'PYCODE'
+import json, pathlib, sys
+default_path, compat_path = [pathlib.Path(path) / "build-identity.json" for path in sys.argv[1:]]
+default, compat = [json.loads(path.read_text()) for path in (default_path, compat_path)]
+shared = {k: v for k, v in default.items() if k not in ("hapVariant", "hapSha256", "entries")}
+if shared != {k: v for k, v in compat.items() if k not in ("hapVariant", "hapSha256", "entries")}:
+    raise SystemExit("HAP variants have different source/build inputs")
+def native_files(identity):
+    return [e for e in identity["entries"] if e["path"].startswith("libs/")]
+if sorted(native_files(default), key=lambda e: e["path"]) != sorted(native_files(compat), key=lambda e: e["path"]):
+    raise SystemExit("HAP variants have different native libraries")
+default["hapArtifacts"] = {
+    "entry-default-unsigned.hap": default["hapSha256"],
+    "entry-no-acl-unsigned.hap": compat["hapSha256"],
+}
+default_path.write_text(json.dumps(default, indent=2) + "\n")
+PYCODE
+python3 scripts/ci/check-toolchain.py --after-build
 cp "$CI_BUILD_ROOT/licenses.json" "$REPORT/module-notices.json"
 cp "$CI_BUILD_ROOT/GO-NOTICES.txt" "$REPORT/GO-NOTICES.txt"
 if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then

@@ -16,6 +16,7 @@ from abi_contract import PROTOTYPES, check_header, check_source
 from go_identity import gvisor_identity, mihomo_identity
 
 hap, report = map(pathlib.Path, sys.argv[1:3])
+variant = sys.argv[3] if len(sys.argv) > 3 else "default"
 (report / "build-identity.json").unlink(missing_ok=True)
 root = pathlib.Path.cwd()
 sdk = pathlib.Path(os.environ["OHOS_SDK_HOME"])
@@ -25,6 +26,9 @@ readelf = sdk / "native/llvm/bin/llvm-readelf"
 def require(condition, message):
     if not condition:
         raise SystemExit("HAP validation failed: " + message)
+
+
+require(variant in ("default", "no-acl"), "unknown HAP variant")
 
 
 def sha(data):
@@ -216,6 +220,35 @@ with zipfile.ZipFile(hap) as archive, tempfile.TemporaryDirectory() as directory
             {"path": entry.filename, "bytes": len(data), "sha256": sha(data)}
         )
     module = json.loads(archive.read("module.json"))
+    source_manifest = json.loads(
+        (root / "cexing/entry/src/main/module.json5").read_text()
+    )["module"]
+    request_permissions = [
+        item["name"] for item in module["module"].get("requestPermissions", [])
+    ]
+    expected_permissions = [
+        item["name"] for item in source_manifest["requestPermissions"]
+    ]
+    acl = "ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM"
+    modes = next(
+        a["backgroundModes"]
+        for a in module["module"]["abilities"]
+        if a["name"] == "EntryAbility"
+    )
+    require(
+        sorted(request_permissions)
+        == sorted(
+            name for name in expected_permissions if variant == "default" or name != acl
+        )
+        and (acl in request_permissions) == (variant == "default")
+        and sorted(modes)
+        == (
+            ["dataTransfer", "taskKeeping"]
+            if variant == "default"
+            else ["dataTransfer"]
+        ),
+        "manifest permission/background mode identity: " + variant,
+    )
     app = json.loads((root / "cexing/AppScope/app.json5").read_text())["app"]
     for field in ["bundleName", "versionCode", "versionName", "buildVersion"]:
         require(module["app"][field] == app[field], "app identity: " + field)
@@ -390,6 +423,7 @@ identity = {
         k: app[k] for k in ["bundleName", "versionCode", "versionName", "buildVersion"]
     },
     "hapSha256": sha(hap.read_bytes()),
+    "hapVariant": variant,
     "freshCoreSha256": sha(
         (root / "cexing/entry/libs/arm64-v8a/libmihomo.so").read_bytes()
     ),

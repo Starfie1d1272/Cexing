@@ -41,7 +41,14 @@ export PATH="$REPO_ROOT/tools:$PATH"
     (ci / 'hvigor-wrapper').mkdir()
     (ci / 'hvigor-wrapper/package.json').write_text('{}')
     (ci / 'license-inventory.py').write_text('import pathlib,sys\npathlib.Path(sys.argv[1]).write_text("synthetic notice")\nprint("{}")\n')
-    (ci / 'verify-hap.py').write_text('import pathlib,sys\npathlib.Path(sys.argv[2]).mkdir(parents=True)\n')
+    (ci / 'verify-hap.py').write_text("""import hashlib, json, pathlib, sys
+hap, report = map(pathlib.Path, sys.argv[1:3])
+report.mkdir(parents=True, exist_ok=True)
+(report / 'build-identity.json').write_text(json.dumps({
+ 'hapVariant': sys.argv[3] if len(sys.argv) > 3 else 'default',
+ 'hapSha256': hashlib.sha256(hap.read_bytes()).hexdigest(), 'entries': [],
+}))
+""")
     for name in ['git', 'node', 'go', 'npm']:
         path = tools / name
         path.write_text('#!/bin/bash\nexit 0\n')
@@ -56,7 +63,7 @@ set -eu
 echo "$1" >> "$REPO_ROOT/events"
 if [ "$1" = assembleHap ]; then
   mkdir -p entry/build/default/outputs/default
-  touch entry/build/default/outputs/default/entry-default-unsigned.hap
+  printf "%s" "$VARIANT" > entry/build/default/outputs/default/entry-default-unsigned.hap
 fi
 ''')
     hvigor.chmod(0o755)
@@ -65,8 +72,14 @@ fi
         result = subprocess.run(['bash', str(scripts / entry)], cwd=host, env=env, text=True, capture_output=True)
         assert result.returncode == 0, result.stdout + result.stderr
         events = (host / 'events').read_text().splitlines()
-        assert events.count('clean') == 1 and events.count('assembleHap') == 1, (entry, events)
-        assert events.index('prepare') < events.index('clean') < events.index('assembleHap'), events
+        variants = 2 if entry == 'ci/full.sh' else 1
+        assert [e for e in events if e in {'prepare', 'clean', 'assembleHap'}][-3 * variants:] == [
+            'prepare', 'clean', 'assembleHap',
+        ] * variants, (entry, events)
+        if variants == 2:
+            report = project / 'dist/ci'
+            for variant in ['default', 'no-acl']:
+                assert (report / f'entry-{variant}-unsigned.hap').read_text() == variant
         assert '"phase": "hvigor-clean"' in result.stdout, result.stdout
         assert (project / 'entry/src/main/resources/rawfile/geodata-notices/NOTICE.md').read_bytes() == (host / 'third_party/geodata/NOTICE.md').read_bytes()
         (host / 'events').unlink()
@@ -74,4 +87,4 @@ fi
     result = subprocess.run(['bash', str(scripts / 'build-hap.sh')], cwd=host, env=env, capture_output=True)
     assert result.returncode != 0
     assert (host / 'events').read_text().splitlines() == ['prepare']
-print('PASS: real direct build-hap and Full each clean exactly once after prepare, timed logging and prepare failure stops packaging')
+print('PASS: real direct build-hap and Full each clean exactly once per variant after prepare, timed logging and prepare failure stops packaging')

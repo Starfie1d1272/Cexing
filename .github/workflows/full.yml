@@ -152,21 +152,32 @@ jobs:
           import hashlib, json, os, pathlib, shutil
           report = pathlib.Path('cexing/dist/ci')
           identity = json.loads((report / 'build-identity.json').read_text())
-          hap = pathlib.Path('cexing/entry/build/default/outputs/default/entry-default-unsigned.hap')
           def sha(path):
               return hashlib.sha256(path.read_bytes()).hexdigest()
           if identity['commit'] != os.environ['SOURCE_SHA'] or identity['signed'] is not False:
               raise SystemExit('Artifact identity does not match this unsigned CI build')
-          if sha(hap) != identity['hapSha256']:
+          haps = identity.get('hapArtifacts')
+          if haps is None:
+              # Older release tags used a single unsigned HAP.
+              name = 'entry-default-unsigned.hap'
+              shutil.copyfile(pathlib.Path('cexing/entry/build/default/outputs/default') / name, report / name)
+              haps = {name: identity['hapSha256']}
+          else:
+              if set(haps) != {'entry-default-unsigned.hap', 'entry-no-acl-unsigned.hap'}:
+                  raise SystemExit('Incomplete HAP variant set')
+          if haps['entry-default-unsigned.hap'] != identity['hapSha256'] or any(sha(report / name) != digest for name, digest in haps.items()):
               raise SystemExit('Artifact HAP differs from the verified CI output')
-          shutil.copyfile(hap, report / 'entry-default-unsigned.hap')
+          install_hint = (
+              '仅当签名 Profile 可合法授予 KEEP_BACKGROUND_RUNNING_SYSTEM 时优先选择默认包；缺少权限时选择 entry-no-acl-unsigned.hap。同包名，两者不能并存。'
+              if len(haps) == 2 else '使用 entry-default-unsigned.hap。'
+          )
           source = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/blob/{os.environ["SOURCE_SHA"]}'
           guide = f"""# HoKit 安装提示
 
           本包是本次提交 `{os.environ['SOURCE_SHA']}` 的未签名测试 HAP，CI 未签名、未安装或做真机验证。
 
           1. 解压 Artifact，在同一目录执行 `sha256sum -c SHA256SUMS`（macOS 可用 `shasum -a 256 -c SHA256SUMS`）。
-          2. 在用户自己的本地 HoKit 中选择 `entry-default-unsigned.hap`，按 HoKit 提示完成授权、签名及安装。
+          2. {install_hint} 用本地签名工具完成授权、签名及安装。
           3. 个人签名材料和设备授权只在用户本地处理，不能上传到本仓库或 Actions。
 
           完整要求见 [设备指南]({source}/docs/how-to/device.md)。安装成功不证明 VPN 或后台运行通过验收。
@@ -174,7 +185,7 @@ jobs:
           (report / 'HOKIT-QUICKSTART.md').write_text(guide)
           shutil.copyfile('THIRD_PARTY_NOTICES.md', report / 'THIRD_PARTY_NOTICES.md')
           shutil.copyfile('LICENSE', report / 'LICENSE')
-          files = ['entry-default-unsigned.hap', 'build-identity.json', 'module-notices.json', 'GO-NOTICES.txt', 'HOKIT-QUICKSTART.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE']
+          files = [*haps, 'build-identity.json', 'module-notices.json', 'GO-NOTICES.txt', 'HOKIT-QUICKSTART.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE']
           (report / 'SHA256SUMS').write_text(''.join(sha(report / name) + '  ' + name + '\n' for name in files))
           PYCODE
       - name: Prepare release source and license assets
@@ -203,10 +214,13 @@ jobs:
           import hashlib, json, os, pathlib
           downloaded = pathlib.Path('.')
           identity = json.loads((downloaded / 'build-identity.json').read_text())
-          hap = downloaded / 'entry-default-unsigned.hap'
           if identity['commit'] != os.environ['SOURCE_SHA'] or identity['signed'] is not False:
               raise SystemExit('Downloaded package has wrong build identity')
-          if hashlib.sha256(hap.read_bytes()).hexdigest() != identity['hapSha256']:
+          default = 'entry-default-unsigned.hap'
+          haps = identity.get('hapArtifacts', {default: identity['hapSha256']})
+          if haps.get(default) != identity['hapSha256'] or any(
+              hashlib.sha256((downloaded / name).read_bytes()).hexdigest() != digest for name, digest in haps.items()
+          ):
               raise SystemExit('Downloaded HAP differs from recorded identity')
           print('PASS: downloaded unsigned artifact SHA and commit identity')
           PYCODE
