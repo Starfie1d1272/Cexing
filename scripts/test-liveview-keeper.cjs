@@ -46,6 +46,8 @@ function fixture(options = {}) {
     '@kit.NotificationKit': { notificationManager: {
       ContentType: { NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW: 1 },
       SlotType: { LIVE_VIEW: 2 },
+      isNotificationEnabled: async () => options.notifications !== false,
+      openNotificationSettings: async () => { options.notifications = true; },
       publish: async request => { calls.publish++; requests.push(request); },
       cancel: async () => { calls.cancelNotification++; }
     } },
@@ -143,6 +145,14 @@ function fixture(options = {}) {
   assert.equal(await a.keeper.retry(a.uiCtx), true);
   assert.equal(a.calls.publish, 0);
   assert.equal(a.timers.size, 0);
+  const silent = fixture({ acl: true, notifications: false });
+  assert.equal(await silent.keeper.start(silent.uiCtx), true);
+  assert.equal(silent.keeper.state().mode, 'taskKeeping');
+  assert.equal(silent.keeper.state().notification, 'disabled');
+  assert.equal(await silent.keeper.openNotificationSettings(silent.uiCtx), true);
+  assert.equal(silent.keeper.state().notification, 'ready');
+  assert.equal(silent.calls.start, 1);
+  assert.equal(silent.calls.publish, 0);
   const denied = fixture({ acl: true });
   denied.failNextStart({ code: 201 });
   assert.equal(await denied.keeper.start(denied.uiCtx), true);

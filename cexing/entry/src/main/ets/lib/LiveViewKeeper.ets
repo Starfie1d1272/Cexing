@@ -34,9 +34,11 @@ interface TemplateDataExt extends Record<string, Object> {
 
 export type BackgroundTaskState = 'unknown' | 'disabled' | 'requesting' | 'active' | 'suspended' |
   'failed' | 'revoked' | 'user-stopped' | 'permission-denied';
-export type BackgroundNotificationState = 'unknown' | 'ready' | 'failed';
+export type BackgroundNotificationState = 'unknown' | 'ready' | 'failed' | 'disabled';
+export type BackgroundTaskMode = 'unknown' | 'taskKeeping' | 'dataTransfer';
 export interface BackgroundState {
   task: BackgroundTaskState;
+  mode: BackgroundTaskMode;
   notification: BackgroundNotificationState;
   suspendReason: number;
 }
@@ -48,7 +50,8 @@ export namespace LiveViewKeeper {
   const observers: ((state: BackgroundState) => void)[] = [];
 
   export function state(): BackgroundState {
-    return { task: taskState, notification: notificationState, suspendReason: suspendReason };
+    return { task: taskState, mode: isOwnedTask() ? (taskKeeping ? 'taskKeeping' : 'dataTransfer') : 'unknown',
+      notification: notificationState, suspendReason: suspendReason };
   }
 
   export function onChanged(listener: (state: BackgroundState) => void): () => void {
@@ -70,7 +73,7 @@ export namespace LiveViewKeeper {
 
   export function needsAttention(value: BackgroundState): boolean {
     return value.task === 'failed' || value.task === 'revoked' || value.task === 'suspended' ||
-      value.task === 'permission-denied' || (value.task === 'active' && value.notification === 'failed');
+      value.task === 'permission-denied' || (value.task === 'active' && (value.notification === 'failed' || value.notification === 'disabled'));
   }
 
   function recordDiagnostic(context: common.Context | null, stage: string, outcome: DiagnosticOutcome,
@@ -175,13 +178,39 @@ export namespace LiveViewKeeper {
     });
   }
 
+  async function refreshSystemNotification(): Promise<void> {
+    const generation = workGeneration;
+    if (!taskKeeping || !isActive(generation)) { return; }
+    let observed: BackgroundNotificationState = 'unknown';
+    try {
+      const enabled = await notificationManager.isNotificationEnabled();
+      observed = !enabled ? 'disabled' : (notificationId >= 0 ? 'ready' : 'unknown');
+    } catch (_) {} // 系统通知不可读不等于未创建或授权被拒。
+    if (isActive(generation)) { report('active', observed); }
+  }
+
+  /** Only called from the explicit settings action. Never reapply a running system task. */
+  export async function openNotificationSettings(context: common.UIAbilityContext): Promise<boolean> {
+    if (!foreground || notificationState !== 'disabled') { return false; }
+    try {
+      await notificationManager.openNotificationSettings(context);
+      await enqueue(refreshSystemNotification);
+      return true;
+    } catch (_) {
+      Logger.warn(TAG, 'cannot open notification settings');
+      return false;
+    }
+  }
+
   /** Explicit retry clears a user dismissal or authorization denial and retries the task. */
   export async function retry(context: common.UIAbilityContext): Promise<boolean> {
     rebindContext(context);
     if (!foreground || VpnController.status !== VpnStatus.Connected || !Settings.load(context).keepAlive) { return false; }
     if (taskState === 'active') {
       await enqueue(async (): Promise<void> => {
-        if (taskState === 'active') { await publishNow(workGeneration); }
+        if (taskState !== 'active') { return; }
+        if (taskKeeping) { await refreshSystemNotification(); }
+        else { await publishNow(workGeneration); }
       });
       return notificationState === 'ready';
     }
@@ -262,11 +291,14 @@ export namespace LiveViewKeeper {
         connectedAt = Date.now();
       }
       registerEvents();
-      report('active', taskKeeping ? (notificationId >= 0 ? 'ready' : 'failed') : 'unknown', 0);
+      report('active', 'unknown', 0);
       Logger.info(TAG, 'task started mode=' + (taskKeeping ? 'taskKeeping' : 'dataTransfer') +
         ' notificationId=' + notificationId + ' continuousTaskId=' + continuousTaskId);
-      recordDiagnostic(ctx, 'task_start', 'success');
-      if (taskKeeping) { return true; }
+      recordDiagnostic(ctx, 'task_start', 'success', taskKeeping ? 'taskKeeping' : 'dataTransfer');
+      if (taskKeeping) {
+        await refreshSystemNotification();
+        return isActive(generation);
+      }
       await publishNow(generation);
       if (!isActive(generation)) {
         return false;
@@ -298,9 +330,11 @@ export namespace LiveViewKeeper {
     if (taskState === 'user-stopped' || taskState === 'permission-denied') {
       return;
     }
-    if (taskState === 'active' || taskState === 'requesting') {
+    if (taskState === 'active') {
+      if (taskKeeping) { enqueue(refreshSystemNotification).catch(() => {}); }
       return;
     }
+    if (taskState === 'requesting') { return; }
     if (taskState === 'suspended') {
       return;
     }
@@ -439,7 +473,8 @@ export namespace LiveViewKeeper {
     Logger.info(TAG, 'task active id=' + info.id);
     recordDiagnostic(lastContext, 'task_resume', 'success', 'system_resumed');
     startUpdateTimer(workGeneration);
-    if (!taskKeeping) { updateTick(workGeneration).catch(() => {}); }
+    if (taskKeeping) { await refreshSystemNotification(); }
+    else { updateTick(workGeneration).catch(() => {}); }
   }
 
   function registerEvents(): void {

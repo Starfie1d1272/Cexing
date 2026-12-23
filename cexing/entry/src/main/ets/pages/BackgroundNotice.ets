@@ -1,3 +1,4 @@
+import { common } from '@kit.AbilityKit';
 import { UiText } from '../lib/UiText';
 import { AppRuntime } from '../lib/AppRuntime';
 import { BackgroundState, LiveViewKeeper } from '../lib/LiveViewKeeper';
@@ -49,7 +50,9 @@ export struct BackgroundNotice {
     if (!this.active || !this.attention() || this.busy) { return; }
     const generation = this.generation;
     this.busy = true;
-    const ok = await AppRuntime.retryBackground().catch(() => false);
+    const ok = this.backgroundObservation.notification === 'disabled'
+      ? await LiveViewKeeper.openNotificationSettings(getContext(this) as common.UIAbilityContext)
+      : await AppRuntime.retryBackground().catch(() => false);
     if (!this.active || !this.visible || generation !== this.generation) { return; }
     this.retryFailed = !ok;
     this.busy = false;
@@ -62,7 +65,10 @@ export struct BackgroundNotice {
   }
 
   private taskLabel(): string {
-    if (this.backgroundObservation.task === 'active') { return UiText.get($r('app.string.background_acquired')); }
+    if (this.backgroundObservation.task === 'active') {
+      return this.backgroundObservation.mode === 'taskKeeping' ? UiText.get($r('app.string.background_task_keeping'))
+        : UiText.get($r('app.string.background_acquired'));
+    }
     if (this.backgroundObservation.task === 'disabled') { return UiText.get($r('app.string.background_disabled')); }
     if (this.backgroundObservation.task === 'requesting') { return UiText.get($r('app.string.background_requesting')); }
     if (this.backgroundObservation.task === 'failed') { return UiText.get($r('app.string.background_failed')); }
@@ -74,6 +80,10 @@ export struct BackgroundNotice {
   }
 
   private notificationLabel(): string {
+    if (this.backgroundObservation.notification === 'disabled') { return UiText.get($r('app.string.background_notification_disabled')); }
+    if (this.backgroundObservation.mode === 'taskKeeping' && this.backgroundObservation.notification === 'ready') {
+      return UiText.get($r('app.string.background_system_notification'));
+    }
     return this.backgroundObservation.notification === 'ready' ? UiText.get($r('app.string.background_notification_ready')) :
       (this.backgroundObservation.notification === 'failed' ? UiText.get($r('app.string.background_notification_failed')) : UiText.get($r('app.string.background_notification_unknown')));
   }
@@ -83,9 +93,10 @@ export struct BackgroundNotice {
     Column({ space: 8 }) {
     if (this.attention()) {
       Column({ space: 8 }) {
-        Text(this.retryFailed ? UiText.get($r('app.string.background_still_limited')) : UiText.get($r('app.string.background_limited'))).fontSize(14).fontColor(UI.error).width('100%')
+        Text(this.backgroundObservation.notification === 'disabled' ? UiText.get($r('app.string.background_notification_disabled')) : this.retryFailed ? UiText.get($r('app.string.background_still_limited')) : UiText.get($r('app.string.background_limited'))).fontSize(14).fontColor(UI.error).width('100%')
         Row({ space: 12 }) {
-          Button(this.busy ? UiText.get($r('app.string.action_retrying')) : UiText.get($r('app.string.action_retry'))).constraintSize({ minHeight: 44 }).layoutWeight(1)
+          Button(this.busy ? UiText.get($r('app.string.action_retrying')) : this.backgroundObservation.notification === 'disabled'
+            ? UiText.get($r('app.string.background_notification_settings')) : UiText.get($r('app.string.action_retry'))).constraintSize({ minHeight: 44 }).layoutWeight(1)
             .enabled(!this.busy).backgroundColor(UI.soft).fontColor(UI.accentText).onClick(() => this.retry())
           Button(UiText.get($r('app.string.action_settings'))).constraintSize({ minHeight: 44 }).layoutWeight(1)
             .backgroundColor(UI.soft).fontColor(UI.accentText).onClick(() => this.settings())
